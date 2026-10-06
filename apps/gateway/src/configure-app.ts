@@ -1,0 +1,15 @@
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import cookieParser from 'cookie-parser';
+import rateLimit from 'express-rate-limit';
+import { Configuration } from './infrastructure/config/configuration.module.js';
+export function configureApp(app: INestApplication, config: Configuration) {
+  app.setGlobalPrefix('v1');
+  app.use(cookieParser());
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+  app.enableCors({ origin: config.webOrigins, credentials: true, methods: ['GET', 'POST', 'DELETE'], allowedHeaders: ['Content-Type', 'Authorization', 'X-Lens-Client'] });
+  app.use('/v1/auth', rateLimit({ windowMs: 15 * 60000, limit: 100, standardHeaders: 'draft-8', legacyHeaders: false,
+    message: { code: 'AUTH_RATE_LIMIT', message: 'Quá nhiều yêu cầu. Vui lòng thử lại sau.' } }));
+  // Không ghi body/header token/password vào log; limiter local cần shared/perimeter nếu scale API.
+  app.use('/v1/auth', (_request: unknown, response: any, next: () => void) => { response.setHeader('Cache-Control', 'no-store'); next(); });
+  app.enableShutdownHooks();
+}

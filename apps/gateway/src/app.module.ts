@@ -1,0 +1,10 @@
+import { Module } from '@nestjs/common';
+import { AuthModule } from './features/auth/auth.module.js';
+import { UsersModule } from './features/users/users.module.js';
+import { RbacModule } from './features/rbac/rbac.module.js';
+import { HealthModule } from './features/health/health.module.js';
+import { DatabaseModule } from './infrastructure/database/database.module.js';
+import { ConfigurationModule } from './infrastructure/config/configuration.module.js';
+import { AuthIndexesService } from './infrastructure/database/auth-indexes.service.js';
+@Module({ imports: [ConfigurationModule, DatabaseModule, AuthModule, UsersModule, RbacModule, HealthModule], providers: [AuthIndexesService] })
+export class AppModule {}
