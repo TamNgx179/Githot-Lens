@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="650" viewBox="0 0 1200 650">
+  <defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#28628a"/></marker></defs>
+  <rect width="1200" height="650" fill="white"/>
+  <g font-family="Segoe UI, Arial, sans-serif" fill="#243c56">
+    <text x="40" y="52" font-size="30" font-weight="700">CẬP NHẬT LỊCH — HAI TẦNG RIÊNG BIỆT</text>
+    <text x="40" y="87" font-size="19">Thiết kế mục tiêu · Không webhook Google, không worker server</text>
+    <rect x="30" y="120" width="1140" height="210" rx="18" fill="#fff8e6" stroke="#d3af56"/>
+    <text x="55" y="155" font-size="21" font-weight="700">1. BỘ ĐỒNG BỘ TÀI KHOẢN TRÊN ĐIỆN THOẠI</text>
+    <rect x="55" y="185" width="265" height="86" rx="12" fill="#fff" stroke="#b8cbdc"/>
+    <text x="83" y="220" font-size="22" font-weight="700">Google Calendar</text>
+    <text x="83" y="250" font-size="18">Thêm · Sửa · Xóa</text>
+    <rect x="455" y="185" width="275" height="86" rx="12" fill="#fff" stroke="#b8cbdc"/>
+    <text x="479" y="220" font-size="22" font-weight="700">Bộ đồng bộ tài khoản</text>
+    <text x="479" y="250" font-size="18">Đã cấu hình + bật đồng bộ</text>
+    <rect x="865" y="185" width="280" height="86" rx="12" fill="#fff" stroke="#b8cbdc"/>
+    <text x="892" y="220" font-size="22" font-weight="700">Kho lịch hệ điều hành</text>
+    <text x="892" y="250" font-size="18">CalendarContract / EventKit</text>
+    <path d="M325 226H447" fill="none" stroke="#28628a" stroke-width="3" marker-end="url(#arrow)"/>
+    <path d="M735 226H857" fill="none" stroke="#28628a" stroke-width="3" marker-end="url(#arrow)"/>
+    <text x="55" y="308" font-size="18">Phụ thuộc mạng và chính sách hệ thống. Lịch local không lên Google. Không cam kết độ trễ cloud.</text>
+    <rect x="30" y="355" width="1140" height="215" rx="18" fill="#edf7f2" stroke="#8fbba7"/>
+    <text x="55" y="390" font-size="21" font-weight="700">2. LENS ĐỌC LẠI DỮ LIỆU ĐÃ CÓ TRÊN MÁY</text>
+    <rect x="55" y="420" width="290" height="92" rx="12" fill="#fff" stroke="#b8cbdc"/>
+    <text x="78" y="454" font-size="21" font-weight="700">Mở app / vào lịch</text>
+    <text x="78" y="484" font-size="18">Làm mới / trước xác nhận</text>
+    <rect x="460" y="420" width="300" height="92" rx="12" fill="#fff" stroke="#b8cbdc"/>
+    <text x="483" y="454" font-size="21" font-weight="700">Bộ điều phối làm mới</text>
+    <text x="483" y="484" font-size="18">Kiểm quyền → đọc lịch OS</text>
+    <rect x="875" y="420" width="270" height="92" rx="12" fill="#fff" stroke="#b8cbdc"/>
+    <text x="899" y="454" font-size="21" font-weight="700">Giao diện Lens</text>
+    <text x="899" y="484" font-size="18">Dữ liệu + lúc đọc trên máy</text>
+    <path d="M350 466H452" fill="none" stroke="#28628a" stroke-width="3" marker-end="url(#arrow)"/>
+    <path d="M765 466H867" fill="none" stroke="#28628a" stroke-width="3" marker-end="url(#arrow)"/>
+    <text x="55" y="547" font-size="18">Đối chiếu nhắc riêng/journal khi xác minh được. Không tự ghi lại sự kiện hoặc đổi bản nháp.</text>
+    <text x="40" y="610" font-size="19" font-weight="700">Lens đóng: tầng 1 có thể tiếp tục; tầng 2 đọc lại khi mở app. Không hứa cập nhật tức thời.</text>
+  </g>
+</svg>
