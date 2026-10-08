@@ -6,9 +6,15 @@ Githot Lens là ứng dụng trợ lý AI trên điện thoại. Người dùng 
 
 ## Trạng thái
 
-Ngày 06/10/2026: đã triển khai **Auth BE NestJS/MongoDB và lớp session mobile**: đăng ký/xác minh/đăng nhập/Google identity/quên-reset-đổi mật khẩu/refresh/logout/RBAC/hồ sơ/xóa dữ liệu auth hiện có. AI/lịch/jobs/admin/worker/CD vẫn là khung/mục tiêu. Chưa production, chưa phát hành store, chưa màn hình tài khoản hoàn chỉnh hoặc kiểm native/provider thật.
+Ngày 08/10/2026: đã có **Auth BE NestJS/MongoDB và giao diện Auth mobile**: đăng ký/xác minh/đăng nhập/Google native Credential Manager/quên-reset-đổi mật khẩu/refresh/logout/RBAC/hồ sơ/xóa dữ liệu auth hiện có. Intro animation rồi bố cục ảnh 30%/form 70%, hỗ trợ giảm chuyển động. AI/lịch/jobs/admin/worker/CD vẫn là khung/mục tiêu. Chưa production/store hoặc kiểm Google/SMTP/native thật.
+
+Giao diện Auth dùng tiếng Anh, icon mắt và logo Google chính thức; minh họa có nền đào/cam được đóng gói offline. Intro dùng Lottie riêng từ kho chính thức LottieFiles (3 giây sau khi JS sẵn sàng), không dùng hình robot; giảm chuyển động bỏ qua intro, lỗi hoặc quá 3,5 giây chuyển vào Auth. Xem [nguồn asset và prompt minh họa](apps/mobile/assets/auth/README.md). Cần build lại development client sau khi thêm thư viện native Lottie.
+
+Layout Auth: ảnh nền tràn ngang phía trên và form trắng bo góc chồng nhẹ phía dưới. Login/register chuyển qua liên kết cuối form, không dùng thanh tab. Chỉ hiển thị đăng nhập email và Google đã có contract; không dựng nút Apple, Guest hoặc tùy chọn lưu phiên chưa có nghiệp vụ.
 
 ## Tài liệu
+
+Auth cập nhật 08/10/2026: đăng ký hợp lệ cấp phiên và vào ngay, không gửi mail xác minh; emailVerified=false, duplicate 409 không ghi đè account. Quên mật khẩu vẫn gửi mail khi SMTP/MAIL_FROM/PUBLIC_AUTH_URL đầy đủ. Google dùng cùng Web Client ID ở mobile/backend, Android client chỉ cấu hình package/SHA-1 trên Console. Đã kiểm backend 43 tests và mobile 32 tests, gồm mapping lỗi Nitro; provider thật chưa nghiệm thu.
 
 - [Đặc tả sản phẩm và hệ thống](docs/product-spec.md): bối cảnh, mục tiêu, phạm vi, giới hạn, quy tắc, tình huống xử lý và tiêu chí nghiệm thu.
 - [Kiến trúc tổng quan](docs/architecture.md): sơ đồ và các flow; lựa chọn backend NestJS chia module, cấu trúc source/DTO/schema/controller/service và các tầng kiểm thử.
@@ -17,11 +23,11 @@ Ngày 06/10/2026: đã triển khai **Auth BE NestJS/MongoDB và lớp session m
 - [Thiết kế DB](docs/database-design.md): vai trò SQLite/MongoDB/Redis, schema/index, transaction, TTL và tương thích rollback.
 - [Auth, platform admin và CD](docs/product-spec.md#tai-khoan-xac-thuc-va-phan-quyen): hợp nhất trong spec; tài khoản/OAuth, feature flags, 5 image và rollback.
 - [Quy định đóng góp](CONTRIBUTING.md) và [mẫu MR/PR bắt buộc](docs/mr-template.md): đọc trước khi làm, điền khi review.
-- [Danh sách kiểm tra phát hành](docs/store-release.md): Google Play, ứng dụng Store, quyền riêng tư, kiểm thử, ký ứng dụng và vận hành.
+- [Danh sách kiểm tra phát hành](docs/store-release.md): Google Play, quyền riêng tư, kiểm thử, ký ứng dụng và vận hành.
 
 Tài liệu gốc: “Đặc tả đề tài Githot Lens (bản 1.1).pdf”, do người dùng cung cấp. Không đưa bản PDF cá nhân vào kho mã. Những điều chỉnh so với bản gốc được giải thích trong tài liệu nghiên cứu.
 
-Hướng đề xuất: **React Native + Expo + TypeScript; SQLite lưu trên máy; nhận dạng chữ, xử lý PDF và lịch hệ thống; NestJS gọi Gemini; Redis/BullMQ và worker riêng cho tài liệu dài trên cloud.** Android là mục tiêu bắt buộc, iOS có điều kiện. Đề xuất bổ sung MongoDB phía server lưu trạng thái job/outbox và dữ liệu bảo mật; volume tệp riêng trên VPS lưu nội dung job tạm, không phải kho hội thoại cloud.
+Hướng đề xuất: **React Native + Expo + TypeScript; SQLite lưu trên máy; nhận dạng chữ, xử lý PDF và lịch hệ thống; NestJS gọi Gemini; Redis/BullMQ và worker riêng cho tài liệu dài trên cloud.** Chỉ triển khai Android. Đề xuất bổ sung MongoDB phía server lưu trạng thái job/outbox và dữ liệu bảo mật; volume tệp riêng trên VPS lưu nội dung job tạm, không phải kho hội thoại cloud.
 
 Đã chốt theo PDF 1.1: không Google Calendar OAuth/REST, không webhook Google và không worker đồng bộ lịch trên server trong MVP. Google Calendar ↔ lịch hệ điều hành do bộ đồng bộ tài khoản trên điện thoại xử lý; Lens đọc lại lịch khi mở/quay lại app, vào màn hình lịch hoặc người dùng làm mới. Thay đổi chỉ xuất hiện sau khi đã tới kho lịch trên máy, không cam kết thời gian đồng bộ cloud.
 
@@ -39,12 +45,32 @@ Scope mới: tài khoản email/password + Google đăng nhập do Tâm sở h�
 
 `.harness/` chỉ phục vụ công cụ local và đã được gitignore, không đưa vào MR. Mọi thay đổi còn lại phải qua MR/PR đúng mẫu và review, không push trực tiếp main.
 
-Node 22.13+; từ root repo: `npm install`, `npm run mobile:start`; backend: `npm run api:build` rồi `npm run api:start` (loopback 127.0.0.1:3000). Kiểm: `npm run verify`. Runtime phải được cấp biến môi trường theo apps/gateway/.env.example: MongoDB replica set, JWT secret ngẫu nhiên, SMTP và URL xử lý email HTTPS; Google cần audience đúng. Không tự đọc .env hoặc có secret mặc định. Xem [contract Auth và cách kiểm](docs/architecture.md#auth-runtime-hien-co).
+Node 22.13+; từ root repo: `npm install`, `npm run mobile:start`; backend: `npm run api:build` rồi `npm run api:start` (loopback 127.0.0.1:3000). Kiểm: `npm run verify`. Runtime cần MongoDB replica set và JWT secret ngẫu nhiên theo apps/backend/.env.example. Google/SMTP có thể cấu hình sau; chưa cấu hình Google trả 503, email phản hồi generic accepted không khẳng định đã gửi. Xem [contract Auth và cách kiểm](docs/architecture.md#auth-runtime-hien-co).
 
-Folder ngoài auth/OAuth/users/RBAC chủ yếu .gitkeep/module rỗng đúng yêu cầu. apps/admin, apps/worker, packages và deploy chỉ khung, không app/worker/pipeline đang chạy. Google native package cần development build và đúng public client ID/SHA; không Expo Go.
+### Chạy Android local bằng SDK của Android Studio
 
-Test hiện dùng Jest/ts-jest, không sinh dist-test. BE test HTTP + MongoDB replica set tạm (tải binary MongoDB lần đầu), SMTP/Google là external mocks; FE test session với storage/transport adapter giả, không chứng minh Keychain/Keystore trên máy thật. `npm audit` hiện còn 43 cảnh báo (27 moderate, 16 high), chưa xử lý bằng downgrade/force; phải rà trước production. Native build, Google/SMTP thật, UI tài khoản và account deletion phối hợp jobs/storage tương lai vẫn là gate chưa đạt.
+Từ root repo, chạy `npm run api:build` rồi `npm run api:start:local` trong terminal thứ nhất. Runner local nạp `apps/backend/.env`; nếu thiếu `MONGODB_URI`, nó tạo replica set test riêng ở port 27018, dữ liệu tạm sẽ mất khi dừng runner. Không thay đổi MongoDB đang chạy ở port 27017. Không dùng runner này cho production.
 
-Mobile: refresh token trong Expo SecureStore, access token chỉ memory; không SQLite/AsyncStorage/log. Web: refresh HttpOnly/Secure/SameSite cookie, access memory. BE `src/features` tổ chức theo nghiệp vụ; `src/infrastructure` chứa config/database. FE `src/features` chứa TypeScript/React, còn `modules` chỉ dành cho Expo native Kotlin/Swift, không phải lớp nghiệp vụ thứ hai.
+Trong terminal thứ hai, đặt `ANDROID_HOME` tới Android SDK và `JAVA_HOME` tới JBR của Android Studio. Mở máy ảo có Google Play, đặt `EXPO_PUBLIC_API_URL=http://127.0.0.1:3000` cho phiên development, chạy `adb reverse tcp:3000 tcp:3000` rồi `npm run mobile:android`. Lệnh Android sinh folder native được Git bỏ qua, build/cài development client và mở Metro; không dùng Expo Go. Android Studio mở folder `apps/mobile/android` sau khi sinh. Lần đầu cần tải Gradle/SDK/dependencies.
 
-Bằng chứng 06/10/2026: mobile typecheck + 7 session tests, backend build + 22 HTTP/transaction/Google-adapter tests đạt; docs links/fences và git diff --check đạt. Các test Google adapter vẫn mock SDK external call; không nhận đã login Google thật. Không commit/push hoặc deploy trong lượt này.
+Google OAuth phải đăng ký package `com.githotlens.app` và SHA-1 đúng chứng chỉ của variant trong Gradle `signingReport`, không mặc định coi chứng chỉ debug của máy và project giống nhau. Gửi link xác minh/quên mật khẩu cần `PUBLIC_AUTH_URL` là domain HTTPS thật truy cập được; không tự gửi mail khi khởi chạy runner.
+
+VS Code: mở chính folder repo Githot Lens, chọn Terminal → Run Task → `Lens: Start backend local`, rồi `Lens: Run Android` (không chạy trùng phiên đang hoạt động). Tasks giả định đường dẫn SDK/JBR Windows mặc định, đã mở đúng một emulator/device; nếu SDK nằm chỗ khác, sửa `options.env` và đường dẫn adb trong `.vscode/tasks.json`. Muốn màn hình emulator gọn, trong Android Studio bật File → Settings → Tools → Emulator → Launch in the Running Devices tool window, rồi khởi chạy AVD từ Device Manager. Không cần extension VS Code để nhúng emulator; web preview không thay thế việc test Google native, SecureStore và API Android.
+
+Máy dev hiện dùng JDK 21 ở `C:/Program Files/Java/jdk-21.0.10` cho task Android; sửa đường dẫn nếu máy khác. Không đổi Java toàn hệ thống. Nếu Android Studio tự sinh `android/gradle/gradle-daemon-jvm.properties` với `toolchainVersion=25`, Gradle sẽ bỏ qua lựa chọn `JAVA_HOME=21`; cần chọn tiêu chí daemon 21 cho project local và xác nhận bằng `gradlew.bat --version`. Folder native được Git bỏ qua; không sửa dependency hoặc xóa toàn bộ Android chỉ để xử lý lỗi chọn JDK.
+
+Build Windows trong đường dẫn repo dài đã cần cấu hình local ở `apps/mobile/android/app/build.gradle`: đặt `android.externalNativeBuild.cmake.buildStagingDirectory` thành `file("${System.getProperty('user.home')}/.cache/githot-lens/cxx")` và `android.defaultConfig.externalNativeBuild.cmake.arguments "-DCMAKE_OBJECT_PATH_MAX=240"`. Cache native ngắn giúp CMake rút gọn tên object, tránh lỗi Ninja `Filename longer than 260 characters`; không di chuyển source hoặc thay đổi thiết lập bảo mật Windows. Đây là chỉnh sửa folder Android sinh tự động, cần áp dụng lại nếu sinh lại native bằng prebuild clean.
+
+Bằng chứng Android local 08/10/2026: `npm run mobile:android` build APK debug thành công, cài package `com.githotlens.app` trên `Medium_Phone` API 36; Metro bundle và giao diện Auth hiển thị trong Running Devices. AVD hiện chọn `hw.gpu.mode=software` và đã Cold Boot (giữ dữ liệu), sau khi chế độ auto gặp màn hình đen/ANR. Đã nối `adb reverse` cổng 3000 và 8081; API readiness trả ready. Google/SMTP thật, thiết bị thật và bản release vẫn chưa được nghiệm thu. Backend local đang dùng DB tạm nên dữ liệu mất khi dừng runner.
+
+Folder ngoài auth/OAuth/users/RBAC chủ yếu .gitkeep/module rỗng. apps/admin, apps/worker, packages và deploy chỉ khung. Google dùng react-native-nitro-google-signin 2.3.0 + Nitro Modules 0.37.1; Android autolinking và Web Client ID tường minh, không Firebase. Cần rebuild development build; không Expo Go. Hướng dẫn: [tạo OAuth](docs/google-oauth-setup.md).
+
+Test dùng Jest/ts-jest, không sinh dist-test. BE test HTTP + MongoDB replica set tạm (tải binary lần đầu), SMTP/Google là external mocks; FE kiểm session và contract form/deep link, không chứng minh Keychain/Keystore trên máy thật. Sau cài dependencies ngày 08/10, npm báo 43 cảnh báo (27 moderate, 16 high), chưa xử lý bằng downgrade/force. Native build, Google/SMTP thật và deletion phối hợp jobs/storage tương lai vẫn là gate chưa đạt.
+
+Mobile: refresh token trong Expo SecureStore, access token chỉ memory; không SQLite/AsyncStorage/log. Web: refresh HttpOnly/Secure/SameSite cookie, access memory. BE `src/features` tổ chức theo nghiệp vụ; `src/infrastructure` chứa config/database. FE `src/features` chứa TypeScript/React, còn `modules` chỉ dành cho Expo native Kotlin, không phải lớp nghiệp vụ thứ hai.
+
+Cấu trúc source: `apps/mobile` là FE, `apps/backend` là NestJS API (tên cũ gateway). Mobile tổ chức theo tính năng: `screens`, `components`, `context` khi cần, `api`, `services`, `storage`, `types`, `tests`; `src/app` ghép providers/runtime, `src/shared` chứa HTTP client/component/storage dùng chung, `assets` giữ tài nguyên offline và giấy phép. Không dùng folder `repositories` ở cả FE và BE. BE vẫn module/controller/service/dto/schemas; service inject Mongoose Model. Xem [cấu trúc chi tiết](docs/architecture.md#auth-runtime-hien-co).
+
+Luồng Google: app xin challenge/nonce BE → Credential Manager hiện chọn tài khoản → app gửi ID token + challengeId → BE kiểm chữ ký/audience/nonce và consume một lần → access memory/refresh SecureStore. Không callback Google về BE hoặc client secret cho luồng mobile. Email HTTPS bridge vẫn cần domain thật.
+
+Bằng chứng sau sắp lại source 08/10/2026: verify:frontend (typecheck + 30 tests) exit 0; verify:backend (build + 39 tests) exit 0; harness validation và git diff --check đạt. Có thêm 6 test HTTP client chung: origin/route, bearer không cookie, 401/503 và timeout. Không đổi giao diện trong lượt refactor; các lượt UI trước đã xem trên web preview, không thay bằng chứng native. Expo bundled mapping kỳ vọng RN 0.86.3 trong khi source nền vẫn pin 0.86.0: cần rà compatibility trước native build, không nhận gate SDK/device đã đạt. Chưa commit/push/deploy trong lượt này.

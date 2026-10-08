@@ -8,7 +8,7 @@ Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ 
 - [ ] Chốt mã ứng dụng và kiểm quyền sử dụng tên/biểu tượng; không sao chép thương hiệu ChatGPT.
 - [ ] Chốt đối tượng từ 18 tuổi và thị trường Việt Nam ban đầu theo [điều khoản Gemini](https://ai.google.dev/gemini-api/terms) và [khu vực hỗ trợ](https://ai.google.dev/gemini-api/docs/available-regions). Đánh dấu độ tuổi cửa hàng không thay điều kiện nhà cung cấp.
 - [ ] Phê duyệt Gemini trả phí cho dữ liệu thật; có ngân sách, giới hạn cứng và người theo dõi. Chưa được duyệt chỉ dùng dữ liệu tổng hợp.
-- [ ] Dự trù Google Play, Apple, EAS, máy chủ, cơ sở dữ liệu và AI; kiểm giá, tiền tệ và gia hạn khi đăng ký: [Google Play](https://support.google.com/googleplay/android-developer/answer/6112435?hl=en), [Apple](https://developer.apple.com/programs/enroll/).
+- [ ] Dự trù Google Play, EAS, máy chủ, cơ sở dữ liệu và AI; kiểm phí khi đăng ký: [Google Play](https://support.google.com/googleplay/android-developer/answer/6112435?hl=en).
 
 ## Google Play
 
@@ -46,19 +46,6 @@ Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ 
 - [ ] Xử lý báo cáo trước phát hành, lỗi dừng ứng dụng, không phản hồi và tương thích; máy chủ/hạn mức đủ cho người thử và người duyệt.
 - [ ] Phân biệt tải lên, đã nộp, đã duyệt và đã phát hành. EAS Submit không thay việc cấu hình hoặc duyệt. [Hướng dẫn nộp](https://docs.expo.dev/deploy/submit-to-app-stores/).
 
-## ứng dụng Store — chỉ khi đủ điều kiện iOS
-
-- [ ] iPhone thật, tài khoản, quyền ký/cấu hình phân phối. EAS xây dựng từ Windows được nhưng không thay thử trên thiết bị.
-- [ ] Xcode 26+/SDK iOS 26+ khi tải lên theo yêu cầu hiện tại; mức iOS tối thiểu để cài là lựa chọn riêng. [Yêu cầu Apple](https://developer.apple.com/news/upcoming-requirements/).
-- [ ] Quyền EventKit đọc/ghi/chỉ ghi và thông báo mục đích đúng phiên bản; không xin đọc đầy đủ nếu chỉ tạo lịch.
-- [ ] ứng dụng Attest kiểm chữ ký, khóa, bộ đếm và yêu cầu lặp tại máy chủ; tách môi trường phát triển/phát hành, xác thực lỗi chỉ khóa AI trực tuyến.
-- [ ] Chính sách quyền riêng tư, khai báo dữ liệu và sự đồng ý rõ trước chia sẻ với AI bên thứ ba. [Hướng dẫn duyệt](https://developer.apple.com/app-store/review/guidelines/), [khai báo quyền riêng tư](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy/).
-- [ ] Kiểm bản kê quyền riêng tư SDK, lý do API và chữ ký SDK theo thư viện thật; không giả Expo xử lý hết. [Yêu cầu SDK](https://developer.apple.com/support/third-party-SDK-requirements/).
-- [ ] Có tài khoản Lens/Google login: kiểm Guideline 4.8, Sign in with Apple hoặc ngoại lệ hợp lệ trước nộp iOS; có in-app account deletion, không chỉ logout/xóa local.
-- [ ] TestFlight, duyệt người thử bên ngoài khi áp dụng, kiểm tính năng iOS, ghi chú, hỗ trợ, ảnh và biểu mẫu tuổi hiện hành.
-- [ ] Thể hiện chức năng di động thực: đọc ảnh, lịch, thiết bị và mất mạng; không chỉ bọc trang web.
-- [ ] Phạm vi thị trường và thỏa thuận theo bảng quản lý; nếu mở châu Âu kiểm khai báo chủ thể phù hợp. Không tự phân phối toàn cầu.
-
 ## Bản đồ dữ liệu để khai báo
 
 Đây là thiết kế, chưa phải biểu mẫu đã hoàn tất. Sau khi có thư viện thực tế phải kiểm dữ liệu truyền đi; định nghĩa thu thập/chia sẻ/xử lý tạm cần xét từng trường hợp.
@@ -95,14 +82,14 @@ Lưu phiên bản/thời điểm/phạm vi đồng ý; thu hồi làm yêu cầu
 
 ### Cổng phát hành cho cloud job
 
-- [ ] API và worker là hai process/container, không đăng ký processor ở API root; giới hạn CPU/RAM/concurrency, health/heartbeat/restart/graceful shutdown và deadline được kiểm thật.
+- [ ] API và worker là hai process/container; chỉ 1 worker instance consumer, `concurrency: 5`; thử ≥12 job không vượt 5 active, instance trùng bị chặn và CD không chạy hai consumer. CPU/RAM, health/heartbeat/restart/graceful shutdown và deadline được kiểm thật; không processor trong API.
 - [ ] Test upload dở, mất response create/submit, đóng app sau 202, tải result lặp, hủy/xóa/revoke offline và output muộn; không chỉ mock API.
 - [ ] Mọi route job kiểm owner userId/session; proof/auth/credential không đưa vào queue. JobId không là mật khẩu; status/result không qua cache công khai.
 - [ ] MongoDB job/outbox/lease/tombstone đã migration/backup metadata; Redis AOF/noeviction/private network và volume tệp riêng có quyền filesystem; không public dashboard/Redis/DB/thư mục tệp.
 - [ ] Input/checkpoint/result/provider file có hạn truy cập/dọn; cleanup/reconciliation hoạt động khi Redis ngừng và cảnh báo backlog; kiểm tệp mồ côi/upload dở nếu có. Không backup raw nội dung tạm dài hạn.
 - [ ] DB commit ↔ enqueue crash, stalled/worker restart, expired, quota/budget và duplicate được kiểm. Không quảng cáo bảo đảm thành công/exactly-once hoặc luôn chạy khi VPS ngừng.
 - [ ] Đường dẫn tệp nội bộ, tên tệp, raw provider errors, payload/result không lọt vào queue/log/crash SDK/ảnh dashboard. Metrics chỉ metadata giả danh và thời gian/lượng dùng.
-- [ ] Policy/Data safety/App Privacy phản ánh **lưu cloud tạm để lấy kết quả sau**, không mô tả mọi xử lý là chỉ trên máy hoặc chỉ forwarding không lưu. Xét phân loại dữ liệu theo hành vi/SDK/storage/provider thực tế, không mặc định miễn khai báo vì TTL ngắn.
+- [ ] Policy/Data safety phản ánh **lưu cloud tạm để lấy kết quả sau**, không mô tả mọi xử lý là chỉ trên máy hoặc chỉ forwarding không lưu. Xét phân loại dữ liệu theo hành vi/SDK/storage/provider thực tế, không mặc định miễn khai báo vì TTL ngắn.
 - [ ] Nút xóa job và xóa tất cả có biên nhận/trạng thái offline, credential tối thiểu đến hoàn tất; chỉ báo đã xóa server sau kiểm. Có account: xóa user/profile/identity/session/cloud qua receipt, không chỉ dữ liệu bản cài.
 - [ ] Hướng dẫn người duyệt có PDF/text tổng hợp, jobId sau tiếp nhận, đóng/mở app và trạng thái result/expiry; không bắt upload tài liệu cá nhân. Kết quả calendar-drafts vẫn xác nhận native.
 - [ ] Budget tính upload/storage/Redis/MongoDB/worker và AI retry/chunk; có tắt tiếp nhận cloud mới mà không phá status/delete/cleanup hoặc chat/local.
@@ -157,8 +144,8 @@ Chi tiết: [admin](product-spec.md#platform-admin-va-feature-flag), [DB](databa
 ## Gate auth/account/OAuth mới
 
 - [ ] In-app account deletion và web resource yêu cầu xóa cho Play, link store/policy đúng; account data retention/deletion exceptions minh bạch.
-- [ ] Email/profile/userId/session và OAuth identity bổ sung Data safety/App Privacy; không dùng khai báo không account cũ.
-- [ ] Google login development build/SHA/client/audience/issuer/expiry/cancel/replay đã test thật; không Calendar/Gmail/Drive scope.
+- [ ] Email/profile/userId/session và OAuth identity bổ sung Data safety; không dùng khai báo không account cũ.
+- [ ] Google login native Credential Manager: Android OAuth package/SHA-1 và Web Client ID audience; rebuild development binary, test nonce/audience/issuer/expiry/cancel/replay/app kill thật. Không client secret/callback BE cho native. Không Calendar/Gmail/Drive scope hoặc Google token trong URL; domain .example phải thay domain thật.
+- [ ] Email HTTPS bridge + fragment + custom scheme trên cold/warm start, scanner GET không consume; verify/reset expired/resend và SMTP delivery thật. Kiểm intro/Reduce Motion/form 30–70/keyboard/máy nhỏ; web preview không thay test native.
 - [ ] Password reset/verify email delivery/refresh rotation/revoke/RBAC/cross-user local isolation được kiểm; có review access instructions an toàn.
-- [ ] iOS Sign in with Apple/ngoại lệ Guideline 4.8 được đánh giá và implementation/test trước nộp; chưa có thì iOS chưa release-ready.
 - [ ] Test Auth API/MongoDB đã chạy không thay bằng chứng native/Google-SMTP thật/UI/xóa dữ liệu toàn sản phẩm; readiness auth-api không là store-ready.

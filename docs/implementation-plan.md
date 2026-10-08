@@ -1,6 +1,6 @@
 # Kế hoạch triển khai trong 8 tuần — Githot Lens
 
-Ngày 06/10/2026 · Kế hoạch nghiệm thu; Auth BE/session đã có code và tests, các feature khác còn triển khai. Nhóm có **3 người làm kỹ thuật: Tâm, Thanh, Phát**. **Nam chỉ phụ trách docs, báo cáo và slide cuối kỳ**, không nhận nhiệm vụ lập trình, kiểm thử kỹ thuật, vận hành, tuyển người thử hoặc thủ tục cửa hàng. Cả ba làm fullstack theo tính năng riêng; mỗi phần code có một chủ sở hữu, tích hợp qua hợp đồng; thời gian duyệt cửa hàng vẫn là yếu tố bên ngoài.
+Ngày 08/10/2026 · Kế hoạch nghiệm thu; Auth BE/session/UI/native Google đã có code và test local; Google/SMTP/native thật chưa nghiệm thu, các feature khác còn triển khai. Nhóm có **3 người làm kỹ thuật: Tâm, Thanh, Phát**. **Nam chỉ phụ trách docs, báo cáo và slide cuối kỳ**, không nhận nhiệm vụ lập trình, kiểm thử kỹ thuật, vận hành, tuyển người thử hoặc thủ tục cửa hàng. Cả ba làm fullstack theo tính năng riêng; mỗi phần code có một chủ sở hữu, tích hợp qua hợp đồng; thời gian duyệt cửa hàng vẫn là yếu tố bên ngoài.
 
 ## Thứ tự thực hiện
 
@@ -22,11 +22,11 @@ Một bảng công việc/đầu ra mỗi tuần, không tính thêm bảng ph�
 
 ## Tuần 1 — Chốt phạm vi và thử công nghệ
 
-- Xác nhận đối tượng từ 18 tuổi, ngân sách AI, Android bắt buộc/iOS có điều kiện, lịch hệ thống và tiêu chí môn học.
+- Xác nhận đối tượng từ 18 tuổi, ngân sách AI, Android-only, lịch hệ thống và tiêu chí môn học.
 - Tạo khung Expo, máy chủ NestJS, định nghĩa dữ liệu chung và cấu hình kiểm tra tự động; cố định phiên bản sau thử tương thích.
 - Cài lên máy yếu; đo bộ nhớ/hệ điều hành; thử nhận dạng chữ tiếng Việt, xác nhận tạo lịch và xử lý một trang PDF.
 - Thử câu trả lời xuất hiện dần và xác thực Play Integrity qua bản cài phân phối thật.
-- Kiểm mức API đích 36, trang bộ nhớ 16 KB; quyết định iOS dựa trên thiết bị/tài khoản thực tế.
+- Kiểm mức API đích 36, trang bộ nhớ 16 KB và thiết bị Android thực tế.
 - Phác thảo màn hình và trạng thái lỗi; chuẩn bị tài liệu quyền riêng tư, dữ liệu mẫu và ít nhất 12 người kiểm thử nếu thuộc diện bắt buộc.
 
 ### Phân công fullstack theo tính năng
@@ -53,7 +53,7 @@ Một bảng công việc/đầu ra mỗi tuần, không tính thêm bảng ph�
 
 | Người | Công việc trong tính năng sở hữu | Đầu ra cuối tuần |
 | --- | --- | --- |
-| Tâm | UI register/login/verify nối BE; FlagReader/default và POC transaction/outbox/worker riêng. | Auth email demo; flags an toàn mặc định; test nhận job bền vững/kill-publish. |
+| Tâm | UI register/login vào ngay, không mail xác minh; FlagReader/default và POC transaction/outbox/worker riêng. | Đăng ký cấp phiên/duplicate/rollback tests; flags an toàn mặc định; test nhận job bền vững/kill-publish. |
 | Thanh | Chat/API stream/lịch sử SQLite; chọn tệp/OCR, upload-submit-status nối fake processor. | Demo chat và tài liệu; tests stream hủy/quyền/giới hạn/cloud-off. |
 | Phát | UI sửa draft/timezone/Tools API; adapter dùng ở API và worker; Compose/TLS/mount/deploy lock. | Demo lịch/provider; cấu hình hai process với giới hạn tài nguyên và mount probe. |
 
@@ -63,7 +63,7 @@ Một bảng công việc/đầu ra mỗi tuần, không tính thêm bảng ph�
 
 - Camera, trình chọn tệp, sao chép có giới hạn và kiểm loại/kích thước.
 - PDF trên Android: lấy chữ nếu hệ điều hành hỗ trợ, nếu không thì chuyển từng trang thành ảnh rồi nhận dạng.
-- Tiến độ, hủy, giải phóng tài nguyên, xem và sửa chữ đã đọc; iOS chỉ làm khi điều kiện nền tảng đủ.
+- Tiến độ, hủy, giải phóng tài nguyên, xem và sửa chữ đã đọc trên Android.
 - Phương án gửi phần được chọn lên mạng có đồng ý rõ ràng và dọn tệp tạm.
 - Đo ban đầu trên ba nhóm máy; thử PDF hỏng, thiếu bộ nhớ và hết dung lượng.
 
@@ -124,7 +124,7 @@ Một bảng công việc/đầu ra mỗi tuần, không tính thêm bảng ph�
 - Kiểm yêu cầu lặp, tranh hạn mức, máy chủ khởi động lại và giới hạn chi phí toàn hệ thống.
 - Báo cáo/tiếp nhận/xử lý/xóa hoạt động thật; có người vận hành.
 - Kiểm thư viện, quyền, 16 KB, ký ứng dụng, sao lưu và yêu cầu SDK.
-- Đối chiếu luồng dữ liệu thực với khai báo Google Play/ứng dụng Store.
+- Đối chiếu luồng dữ liệu thực với khai báo Google Play.
 - Chuẩn bị trang quyền riêng tư, liên hệ hỗ trợ, mô tả và ảnh chụp bằng dữ liệu mẫu.
 - Xin quyền phát hành chính thức nếu đã đủ điều kiện 14 ngày; không chờ đến tuần 8 mới bắt đầu.
 
@@ -145,7 +145,7 @@ Một bảng công việc/đầu ra mỗi tuần, không tính thêm bảng ph�
 - Tối thiểu 100 phiên dùng thử, mục tiêu ≥98% không bị dừng đột ngột.
 - Kiểm tiếng Việt, múi giờ, đổi giờ mùa hè, lịch cả ngày, nền ứng dụng, quyền, cỡ chữ, trình đọc màn hình và bàn phím.
 - Kiểm lại 20 câu hỏi/20 ca lịch; tình huống lỗi dự kiến có tập riêng.
-- Bỏ phần mở rộng còn lại, sửa lỗi ưu tiên và phản hồi cửa hàng; iOS chỉ thử TestFlight nếu đủ điều kiện.
+- Bỏ phần mở rộng còn lại, sửa lỗi ưu tiên và phản hồi Google Play.
 
 ### Phân công fullstack theo tính năng
 
@@ -174,11 +174,11 @@ Một bảng công việc/đầu ra mỗi tuần, không tính thêm bảng ph�
 | Thanh | Khóa chat/tài liệu/job/mobile; video lỗi; ghép listing/hồ sơ do cả nhóm cung cấp. | Source/test/video chat-tài liệu; hồ sơ duyệt hoặc lý do chưa đủ điều kiện. |
 | Phát | Khóa lịch/AI/CI-CD; demo manual-auto rollback và bàn giao vận hành. | Source/test/video lịch-AI-CD; evidence ≤5 image, chi phí và runbook. |
 
-Điều kiện hoàn thành: Android chạy được, tài liệu và bằng chứng đầy đủ, biên nhận nếu đã nộp. Duyệt cửa hàng không được nghiệm thu bằng dự đoán; iOS là mục tiêu có điều kiện.
+Điều kiện hoàn thành: Android chạy được, tài liệu và bằng chứng đầy đủ, biên nhận nếu đã nộp. Duyệt cửa hàng không được nghiệm thu bằng dự đoán; chỉ phát hành Google Play.
 
 ## Thứ tự thu hẹp phạm vi nếu trễ
 
-1. Bỏ phát hành iOS, DOCX, tiện ích màn hình chính, bảng chia sẻ, giọng nói và tăng tốc nhiều trang.
+1. Bỏ DOCX, tiện ích màn hình chính, bảng chia sẻ, giọng nói và tăng tốc nhiều trang.
 2. PDF trên máy chưa đạt: giữ ảnh/TXT/MD trên máy, PDF trực tuyến có đồng ý; nhóm/giảng viên duyệt và sửa yêu cầu.
 3. Bỏ thông báo riêng nếu nhắc của lịch hệ thống đủ; công bố giới hạn.
 4. Hàng đợi AI chưa an toàn: giữ xem lịch sử/đọc chữ/thao tác thủ công, người dùng tự gửi lại; không mất nội dung.
@@ -197,7 +197,7 @@ Mỗi người làm UI → logic/dữ liệu → API/DTO/schema → test của g
 | Người | Gói fullstack | Phần phụ trợ có chủ duy nhất |
 | --- | --- | --- |
 | Tâm | Auth/email/Google login, tài khoản/RBAC; admin UI/API/MFA, flags/audit/trạng thái chỉ đọc | Scaffold/root tích hợp, transport/session, SQLite connection; JobRuntime/outbox/dispatcher/lease/cleanup và worker entrypoint |
-| Thanh | Chat/stream/lịch sử/offline; ảnh/tệp/OCR/PDF/DevicePolicy và cloud job từ UI/API tới processor | Repository/migration SQLite chat/tài liệu, upload/input/checkpoint/result/import và hàng đợi AI mobile |
+| Thanh | Chat/stream/lịch sử/offline; ảnh/tệp/OCR/PDF/DevicePolicy và cloud job từ UI/API tới processor | Storage/migration SQLite chat/tài liệu, upload/input/checkpoint/result/import và hàng đợi AI mobile |
 | Phát | Draft/lịch native/làm mới/nhắc/journal; báo cáo nội dung UI/API | GeminiAdapter/schema tool/provider; VPS/TLS/CI/MR gate/CD, catalog ≤5 image và rollback |
 | Nam | Docs, báo cáo và slide cuối kỳ | Không source, kiểm thử kỹ thuật hoặc vận hành |
 
@@ -209,20 +209,20 @@ Thanh sở hữu controller/service chat và tài liệu; Phát chỉ export ada
 
 | Chủ | Vùng sửa |
 | --- | --- |
-| Tâm | `apps/mobile/src/features/auth/**`; `apps/gateway/src/features/{auth,users,oauth,rbac,mail,feature-flags,platform-admin}/**`; `apps/admin/**`; `packages/{job-runtime,feature-flags}/**`; `apps/worker/src/maintenance/**` và entrypoint/root worker |
-| Thanh | `apps/mobile/src/features/{chat,documents}/**`; `apps/mobile/modules/documents/**`; `apps/gateway/src/features/{chat,documents,document-jobs}/**`; `apps/worker/src/features/document-analysis/**` |
-| Phát | `apps/mobile/src/features/{calendar,reports}/**`; `apps/mobile/modules/calendar/**`; `apps/gateway/src/features/{tools,reports,ai}/**`; `packages/ai-provider/**`; `deploy/**` và workflow CI/CD/MR gate |
+| Tâm | `apps/mobile/src/features/auth/**`; `apps/backend/src/features/{auth,users,oauth,rbac,mail,feature-flags,platform-admin}/**`; `apps/admin/**`; `packages/{job-runtime,feature-flags}/**`; `apps/worker/src/maintenance/**` và entrypoint/root worker |
+| Thanh | `apps/mobile/src/features/{chat,documents}/**`; `apps/mobile/modules/documents/**`; `apps/backend/src/features/{chat,documents,document-jobs}/**`; `apps/worker/src/features/document-analysis/**` |
+| Phát | `apps/mobile/src/features/{calendar,reports}/**`; `apps/mobile/modules/calendar/**`; `apps/backend/src/features/{tools,reports,ai}/**`; `packages/ai-provider/**`; `deploy/**` và workflow CI/CD/MR gate |
 
 Ký hiệu `{a,b}` nghĩa là hai thư mục riêng, không phải tên folder thực. Source/tests/DTO/schema/index/migration của feature luôn cùng chủ.
 
-**File dùng chung chỉ Tâm sửa:** manifest/lockfile workspace, cấu hình TypeScript/test nền, Expo config/entrypoint/navigation, gateway main/root/health/infrastructure chung, worker main/root, SQLite connection và Auth transport/session. Phát cung cấp yêu cầu/lệnh CI/build/native; Thanh và Phát yêu cầu package hoặc wiring qua MR của Tâm, không tự sửa manifest/root. Dockerfile/Compose/deployer chỉ đặt trong `deploy/**` do Phát sửa. Cấu hình feature-specific đặt trong vùng feature, không sửa cấu hình nền thay nhau.
+**File dùng chung chỉ Tâm sửa:** manifest/lockfile workspace, cấu hình TypeScript/test nền, Expo config/entrypoint/navigation, backend main/root/health/infrastructure chung, worker main/root, SQLite connection và Auth transport/session. Phát cung cấp yêu cầu/lệnh CI/build/native; Thanh và Phát yêu cầu package hoặc wiring qua MR của Tâm, không tự sửa manifest/root. Dockerfile/Compose/deployer chỉ đặt trong `deploy/**` do Phát sửa. Cấu hình feature-specific đặt trong vùng feature, không sửa cấu hình nền thay nhau.
 
-**Dữ liệu không đụng collection/table nhau:** Tâm quản lý Users/OAuth/AuthSessions/mail tokens/AdminSessions/flags/audit và JobMetadata/Outbox/lease/quota. Thanh quản lý chat/document SQLite tables, cloud input/checkpoint/result và schema tính năng tài liệu; gọi runtime repository qua contract, không ghi thẳng JobMetadata. Phát quản lý calendar/reminder/journal/report schemas, release catalog/deploy journal. Dùng một MongoDB không có nghĩa cùng sửa schema; migration feature riêng, registry chạy migration do Tâm ghép.
+**Dữ liệu không đụng collection/table nhau:** Tâm quản lý Users/OAuth/AuthSessions/mail tokens/AdminSessions/flags/audit và JobMetadata/Outbox/lease/quota. Thanh quản lý chat/document SQLite tables, cloud input/checkpoint/result và schema tính năng tài liệu; gọi runtime storage service qua contract, không ghi thẳng JobMetadata. Phát quản lý calendar/reminder/journal/report schemas, release catalog/deploy journal. Dùng một MongoDB không có nghĩa cùng sửa schema; migration feature riêng, registry chạy migration do Tâm ghép.
 
 ### Tích hợp mà không sửa chéo
 
 - Tuần 1 chốt contract version 1 và mock: Tâm export Auth/session/owner, FlagReader/default/freshness, JobRuntime/queue/storage/deletion; Thanh export SelectedContent/ChatEvent/DocumentJobResult; Phát export ToolCall/DraftRevision/CalendarService/AiProvider.
-- Thanh gọi adapter AI và chuyển tool-call qua contract của Phát; không sửa calendar/provider. Phát dùng nội dung/result qua contract Thanh; không đọc SQLite/repository tài liệu trực tiếp.
+- Thanh gọi adapter AI và chuyển tool-call qua contract của Phát; không sửa calendar/provider. Phát dùng nội dung/result qua contract Thanh; không đọc SQLite/storage service tài liệu trực tiếp.
 - Thanh export processor module; Tâm đăng ký vào worker root. Worker runtime xử lý queue/lease/retry, processor xử lý nội dung; cùng process worker nhưng khác vùng code và trách nhiệm.
 - Thanh tự tích hợp Auth/FlagReader vào chat/documents của mình; Phát tự tích hợp vào tools/reports; Tâm không sửa controllers của hai người để thêm guard.
 - Tâm ghép screen/module exports vào root, không sửa source feature. Có mock nên phát triển riêng trước; giữa tuần kiểm contract, cuối tuần demo tích hợp.
@@ -240,11 +240,13 @@ Cloud job đã được người dùng duyệt cho bản mục tiêu; worker b�
 
 ### Mốc kiểm soát cloud
 
+Yêu cầu 08/10/2026: Tâm làm singleton lease/fencing và consumer `concurrency: 5`; Thanh kiểm ≥12 job qua processor để active ≤5, UI phản ánh waiting; Phát khóa replicas=1, tài nguyên và CD drain/stop trước bật consumer mới. Tuần 2 chốt contract/cấu hình, tuần 3 kiểm giới hạn và instance trùng, tuần 6 diễn tập crash/deploy. Không thêm worker runtime trong API hoặc consumer maintenance thứ hai.
+
 Cuối tuần 2 phải có POC API/worker hai process, transaction/outbox và giới hạn tài nguyên; cuối tuần 4 demo thoát app sau tiếp nhận 202 rồi lấy lại kết quả. Các đầu ra runtime, processor và deploy đã nằm trong bảng tuần tương ứng. Nếu không đạt, giảm upload gốc trước, không giảm local mobile/bảo mật/xác nhận.
 
 ### Tích hợp, tải công việc và phát hành
 
-Cả ba tự kiểm UI/mobile/backend của feature và lưu bằng chứng cho Nam. Tâm làm Auth/admin/nền worker; Thanh làm chat/tài liệu/native/processor; Phát làm lịch/AI/hạ tầng. Đây là ba lát cắt nghiệp vụ, không phải ba tầng kiến trúc. Kiểm khả năng fullstack/React Native của cả ba tuần 1; thiếu thời gian thì giảm iOS/phần mở rộng, không chuyển việc kỹ thuật sang Nam.
+Cả ba tự kiểm UI/mobile/backend của feature và lưu bằng chứng cho Nam. Tâm làm Auth/admin/nền worker; Thanh làm chat/tài liệu/native/processor; Phát làm lịch/AI/hạ tầng. Đây là ba lát cắt nghiệp vụ, không phải ba tầng kiến trúc. Kiểm khả năng fullstack/React Native của cả ba tuần 1; thiếu thời gian thì giảm phần mở rộng, không chuyển việc kỹ thuật sang Nam.
 
 Tâm chuẩn bị AAB/ký/checklist nền; Thanh ghép listing/hồ sơ/trạng thái cửa hàng; Phát chuẩn bị server/chính sách vận hành/báo cáo nội dung. Mỗi người tự làm ảnh/video, khai báo dữ liệu/quyền và tuyển/theo dõi người thử của feature mình; Thanh chỉ tổng hợp, không làm thay toàn bộ nhóm. Chủ tài khoản chỉ định tuần 1, duyệt thanh toán/thỏa thuận/khai báo/nộp; không mặc định được dùng bí mật/tài khoản của Phát.
 

@@ -33,7 +33,7 @@ Githot Lens nối ba việc: hiểu nội dung → đề xuất hành động �
 
 ### Vì sao phù hợp môn lập trình di động?
 
-Ứng dụng có giao diện và điều hướng di động, camera, trình chọn ảnh/tệp, quyền hệ điều hành, xử lý ảnh/PDF, mã Kotlin/Swift, lịch và thông báo, SQLite, xử lý bất đồng bộ, mạng, hàng đợi khi mất mạng và phục hồi theo vòng đời ứng dụng.
+Ứng dụng có giao diện và điều hướng di động, camera, trình chọn ảnh/tệp, quyền hệ điều hành, xử lý ảnh/PDF, mã Kotlin, lịch và thông báo, SQLite, xử lý bất đồng bộ, mạng, hàng đợi khi mất mạng và phục hồi theo vòng đời ứng dụng.
 
 Phần thích nghi theo bộ nhớ, pin, nhiệt và mạng tạo cơ hội đo hiệu quả trên nhiều thiết bị. Nhóm còn thực hiện kiểm thử, ký ứng dụng và chuẩn bị phát hành. Máy chủ hỗ trợ bảo mật, AI và job tài liệu dài; không thay OCR/PDF trên máy hoặc ghi lịch native. Tính năng tiếp tục công việc sau khi rời app bổ sung bài toán vòng đời/phục hồi; ứng dụng không phải trang web được bọc lại. Cần đối chiếu tiêu chí cụ thể của môn học với giảng viên.
 
@@ -58,7 +58,7 @@ Phần thích nghi theo bộ nhớ, pin, nhiệt và mạng tạo cơ hội đo 
 
 ### Chức năng có điều kiện
 
-iOS chỉ thực hiện khi có thiết bị thật, tài khoản, khả năng ký ứng dụng và thời gian kiểm tra PDFKit/EventKit/ứng dụng Attest. DOCX, nhận nội dung qua bảng chia sẻ, tiện ích màn hình chính, chuyển giọng nói thành chữ trên máy và tăng tốc xử lý nhiều trang là phần mở rộng.
+Chỉ triển khai Android và Google Play. DOCX, nhận nội dung qua bảng chia sẻ, tiện ích màn hình chính, chuyển giọng nói thành chữ trên máy và tăng tốc xử lý nhiều trang là phần mở rộng.
 
 Sửa/xóa sự kiện, lịch lặp và công cụ tích hợp mới không thuộc bản đầu. Không bổ sung âm thầm trước nghiệm thu.
 
@@ -99,13 +99,23 @@ Một AI có hai khả năng: hỏi đáp/tóm tắt và đề xuất lịch. Ch
 | Tải lên | Qua API HTTPS, truyền theo luồng; phiên upload 15 phút; chưa hỗ trợ upload tiếp nối, lỗi thì tải lại cùng phiên còn hiệu lực |
 | Hạn mức | 1 job đã tiếp nhận chưa kết thúc/bản cài đặt, tối đa 5 job mới/ngày; job chờ vẫn chiếm chỗ; hạn mức cloud nằm trong ngân sách AI chung |
 | Chống lạm dụng upload | Tối đa 1 phiên upload còn hiệu lực/bản cài; kiểm rate limit/bytes dự phòng và dung lượng storage toàn hệ thống trước tạo phiên; các ngưỡng được đo/chốt tuần 1–2 |
-| Worker | 1 job phân tích đồng thời/worker khi thử; concurrency toàn hệ thống được giới hạn khi tăng replica; CPU/RAM được giới hạn riêng |
+| Worker | Duy nhất 1 instance consumer đang hoạt động toàn deployment, tách process/container khỏi API; BullMQ `concurrency: 5`, tối đa 5 job đồng thời; job còn lại ở trạng thái chờ; giới hạn CPU/RAM riêng |
 | Thời gian | Hạn job 15 phút từ tiếp nhận, gồm chờ/thử lại; mỗi lần gọi provider tối đa 90 giây; không áp timeout HTTP 90 giây của chat lên toàn job |
 | Thử lại | Tổng tối đa 3 lần thực thi có kiểm ngân sách; backoff tăng dần + jitter và Retry-After phù hợp; stalled được phục hồi có giới hạn, không lặp vô hạn |
 | Kết quả | ≤1 MiB, tóm tắt hoặc tối đa 5 bản nháp/lượt; phần không xử lý phải nêu rõ; vượt giới hạn thì yêu cầu chọn lại, không âm thầm cắt |
 | Làm mới trạng thái | Khi mở lại/vào màn hình job; polling 5 giây tăng tới 30 giây có jitter, dừng khi nền/offline/terminal hoặc sau 2 phút theo dõi rồi cho làm mới thủ công |
 
 Các ngưỡng trên có thể giảm sau POC/ngân sách. Không cam kết mọi tài liệu 50 trang xử lý được trong 15 phút. Kiểm trang/token/bộ nhớ phía server; tệp nhỏ không có nghĩa nhẹ. Không tự chia nhiều job để né hạn mức. Nếu chọn ít trang trong PDF mà không tạo được tệp chỉ chứa phần đã chọn, chặn upload gốc hoặc yêu cầu người dùng đồng ý **toàn tệp**; không mô tả sai dữ liệu gửi.
+
+### Một worker, tối đa 5 job đồng thời
+
+Chốt ngày 08/10/2026: chỉ một instance worker có quyền lấy job, không PM2 cluster/nhiều replicas hoặc tạo consumer trong API. `concurrency: 5` là số job đang xử lý tối đa, không phải tổng 5 job rồi dừng; hoàn thành một job thì worker được nhận job kế tiếp. Không tự kéo cả queue ra rồi dùng `Promise.all`. Một consumer xử lý các loại job; maintenance/quét đối soát giới hạn chạy trong cùng process, không dựng consumer thứ hai. Các tác vụ dọn cũng cần ngân sách tài nguyên, không chạy batch không giới hạn cạnh 5 job AI.
+
+Deployment khóa replicas ở 1 và dùng lease/fencing độc quyền trước claim. Instance thứ hai không được bắt đầu tiêu thụ; global concurrency 5 trên queue là lớp chặn bổ sung nếu BullMQ phiên bản triển khai hỗ trợ, không thay thế khóa instance. CD drain/stop worker cũ trước khi worker mới claim; candidate chỉ kiểm health, consumer chưa bật. Hết lease phải dừng claim, khóa commit kết quả bằng fencing; retry/TTL/owner/consent vẫn giữ nguyên. Một instance không có HA: khi worker dừng, job đã nhận nằm chờ/phục hồi sau restart, không chuyển xử lý sang API.
+
+Nghiệm thu: enqueue ít nhất 12 job bằng dữ liệu tổng hợp, chứng minh active không vượt 5 và phần còn lại waiting; thử khởi động instance thứ hai bị chặn; kiểm crash/restart và deploy chuyển giao không có hai consumer cùng claim. Concurrency không thay thế rate limit Gemini, deadline, quota hay giới hạn RAM; gặp 429 dùng backoff hữu hạn, không tăng số consumer. Worker hiện vẫn là scaffold; đây là yêu cầu triển khai, chưa phải runtime đã kiểm chứng.
+
+Nguồn hành vi concurrency: [BullMQ Worker concurrency](https://docs.bullmq.io/guide/workers/concurrency).
 
 ### Vòng đời và điểm xác nhận tiếp nhận
 
@@ -132,7 +142,7 @@ Redis chỉ giữ tham chiếu `jobId`, phiên bản và mã bước; không gi�
 | Metadata tối thiểu/tombstone | Tối đa 30 ngày cho vận hành/chống hồi sinh; không chứa nội dung/prompt/tên tệp nhạy cảm; xóa liên kết chủ sở hữu khi không còn cần |
 | Nội dung đã tải về máy | Theo lựa chọn xóa của người dùng, độc lập với hạn kết quả server |
 
-TTL là hạn truy cập/xóa theo thiết kế, không bảo đảm xóa vật lý khi hạ tầng đang ngừng; gateway/worker chặn đọc/xử lý quá hạn dù cleanup chưa chạy. Cleanup có vòng quét đối soát, cảnh báo backlog. Tệp/kết quả tạm không đưa vào backup dài hạn; bản sao tệp/ảnh sao lưu nếu có phải có chính sách xóa riêng. Tệp phía Gemini nếu được tạo phải theo dõi và yêu cầu xóa, nhưng không hứa thu hồi mọi dữ liệu nhà cung cấp đã xử lý.
+TTL là hạn truy cập/xóa theo thiết kế, không bảo đảm xóa vật lý khi hạ tầng đang ngừng; backend/worker chặn đọc/xử lý quá hạn dù cleanup chưa chạy. Cleanup có vòng quét đối soát, cảnh báo backlog. Tệp/kết quả tạm không đưa vào backup dài hạn; bản sao tệp/ảnh sao lưu nếu có phải có chính sách xóa riêng. Tệp phía Gemini nếu được tạo phải theo dõi và yêu cầu xóa, nhưng không hứa thu hồi mọi dữ liệu nhà cung cấp đã xử lý.
 
 Hủy là best-effort: ghi cờ bền vững, worker kiểm trước bước/gọi AI và trước commit kết quả; yêu cầu đã tới provider có thể còn chạy/tính phí. Xóa đánh dấu tombstone/generation, khóa đọc và phát kết quả ngay rồi dọn; worker cũ không được ghi lại sau xóa. Chỉ khi server xác nhận và việc dọn thuộc quyền kiểm soát đã xong mới báo “đã xóa trên server”; đang dọn hiện trạng thái riêng.
 
@@ -179,7 +189,7 @@ SQLite không mặc định được mã hóa. Bản đầu dựa vào vùng ri�
 
 Yêu cầu cửa hàng được đối chiếu ngày 06/10/2026, cần kiểm tra lại trước nộp. Android mới/cập nhật phải đáp ứng mức API đích 36, kiểm thư viện riêng nền tảng với trang bộ nhớ 16 KB và gói AAB thực tế.
 
-iOS cần bộ công cụ Xcode 26+/SDK iOS 26+ khi tải lên theo yêu cầu hiện tại; hệ điều hành tối thiểu để cài là vấn đề riêng. Với tài khoản Google Play cá nhân thuộc diện kiểm thử bắt buộc, ít nhất 12 người tham gia liên tục 14 ngày; bắt đầu tuần 4–5. Nộp ứng dụng không đồng nghĩa được duyệt.
+Với tài khoản Google Play cá nhân thuộc diện kiểm thử bắt buộc, ít nhất 12 người tham gia liên tục 14 ngày; bắt đầu tuần 4–5. Nộp ứng dụng không đồng nghĩa được duyệt.
 
 ## Quy tắc nghiệp vụ
 
@@ -358,14 +368,13 @@ Tất cả tiêu chí dưới đây **chưa được kiểm chứng**. Kiểm th
 | AC-11 | Mất mạng rồi mở lại có mạng: gửi một lần theo thứ tự; hết hạn/thu hồi cần xem lại | Đóng/mở/kết nối lại |
 | AC-12 | Máy yếu/trung bình/mạnh, pin thấp hoặc thiếu thông tin nhiệt: áp đúng chính sách, giải phóng tài nguyên, không ép tải lên | Bảng đo bộ nhớ/hệ điều hành |
 | AC-13 | Quá hạn mức/lỗi máy chủ/an toàn/hết ngân sách: chờ và thử có giới hạn, phương án trên máy | Bộ lỗi giả lập giao tiếp và gây lỗi có kiểm soát |
-| AC-14 | Thiếu/sai/gửi lại bằng chứng xác thực: 100% bị từ chối AI; bản thật hợp lệ được xác thực | Bản cài từ Play và ứng dụng Attest nếu có iOS |
+| AC-14 | Thiếu/sai/gửi lại bằng chứng xác thực: 100% bị từ chối AI; bản thật hợp lệ được xác thực | Bản cài từ Play  |
 | AC-15 | Kiểm gói cài/cấu hình/nhật ký: không có khóa AI/máy chủ hoặc nội dung lịch riêng tư | Quét bí mật và kiểm nhật ký |
 | AC-16 | Xóa khi tác vụ hoạt động: dọn nội dung local, giữ tối thiểu deletion outbox nếu cần, bỏ kết quả muộn; lịch OS còn | Kiểm dữ liệu trước/sau, offline chưa xác nhận xóa server |
 | AC-17 | Báo cáo câu trả lời: xem trước/đồng ý/gửi/xác nhận/mã theo dõi; có nơi xử lý thật | Kiểm toàn luồng và quy trình vận hành |
 | AC-18 | Không có thông báo, bị trì hoãn hoặc lịch ngoài ứng dụng thay đổi: hiển thị giới hạn, không nhắc hai lần | Ma trận thiết bị thực |
 | AC-19 | ≥100 phiên trên 3 nhóm máy: ≥98% không dừng đột ngột; 0 ghi trái phép hoặc bỏ qua đồng ý | Định nghĩa phiên và số đếm ẩn danh |
 | AC-20 | Bản đã ký, kiểm Play/16 KB/kiểm thử bắt buộc, khai báo khớp dữ liệu thực | AAB, dấu kiểm, khai báo quyền và ảnh |
-| AC-21 | Nếu có iOS: đạt thử thiết bị, ký, lịch/PDF/xác thực và TestFlight trước công bố hỗ trợ | Cổng nghiệm thu riêng |
 | AC-22 | Bàn giao 8 tuần: Android chạy được, tài liệu máy chủ/cấu hình, giới hạn và biên nhận nếu đã nộp | Không thay bằng tuyên bố “đã lên cửa hàng” |
 | AC-23 | Thêm/sửa/xóa trên Google: sau khi xác minh lịch OS đã nhận thay đổi, Lens phản ánh đúng khi làm mới/mở lại; không cần mở Lens để bộ đồng bộ tài khoản hoạt động | Ghi riêng thời điểm thay đổi cloud, nhận trên OS và đọc trong Lens; không đặt SLA cloud |
 | AC-24 | Local/tắt sync/mất mạng/thu hồi quyền/bỏ tài khoản: không báo sync thành công, không báo lịch trống giả hoặc tạo sự kiện lại | Ma trận tài khoản/quyền/vòng đời và test generation |
@@ -384,9 +393,9 @@ Tất cả tiêu chí dưới đây **chưa được kiểm chứng**. Kiểm th
 
 ## Nội dung cần xác nhận trước triển khai
 
-Đã chốt hướng kỹ thuật theo yêu cầu người dùng: Android bắt buộc, iOS có điều kiện; lịch native, có tài khoản Lens/Google đăng nhập, không Google Calendar OAuth/sync worker lịch server; bổ sung Redis/BullMQ và worker tài liệu riêng với lưu cloud tạm có consent. Đối tượng từ 18 tuổi, Gemini trả phí và ngân sách hạ tầng cần xác nhận; không chợ công cụ tải động.
+Đã chốt hướng kỹ thuật theo yêu cầu người dùng: Chỉ Android; lịch native, có tài khoản Lens/Google đăng nhập, không Google Calendar OAuth/sync worker lịch server; bổ sung Redis/BullMQ và worker tài liệu riêng với lưu cloud tạm có consent. Đối tượng từ 18 tuổi, Gemini trả phí và ngân sách hạ tầng cần xác nhận; không chợ công cụ tải động.
 
-Nhóm gồm Tâm, Thanh, Phát làm kỹ thuật fullstack và Nam làm docs/báo cáo/slide cuối kỳ theo kế hoạch. Chưa chốt ngân sách, tài khoản cửa hàng, thiết bị iOS và rubric môn học. Những việc trả phí, ký/phát hành hoặc mở rộng phạm vi cần chủ dự án xác nhận.
+Nhóm gồm Tâm, Thanh, Phát làm kỹ thuật fullstack và Nam làm docs/báo cáo/slide cuối kỳ theo kế hoạch. Chưa chốt ngân sách, tài khoản cửa hàng, thiết bị Android và rubric môn học. Những việc trả phí, ký/phát hành hoặc mở rộng phạm vi cần chủ dự án xác nhận.
 
 ## Lựa chọn lưu trữ đề xuất sau rà soát
 
@@ -447,15 +456,18 @@ Phần mở rộng người dùng yêu cầu: admin web nội bộ có xác th�
 <a id="tai-khoan-xac-thuc-va-phan-quyen"></a>
 ## Tài khoản, xác thực và phân quyền — Tâm sở hữu fullstack
 
-Yêu cầu mới thay quyết định không tài khoản của PDF 1.1: đăng ký email/mật khẩu, xác minh email, đăng nhập/đăng xuất, Google OAuth đăng nhập, refresh session, quên/reset/đổi mật khẩu, xem hồ sơ và xóa tài khoản. OAuth Google không xin Calendar/Gmail/Drive scope; lịch vẫn native. Hiện đã có nghiệp vụ Auth BE và mobile session/API adapter; UI tài khoản, email-link handler, native/provider thật và admin MFA chưa hoàn thiện.
+Yêu cầu mới thay quyết định không tài khoản của PDF 1.1: đăng ký email/mật khẩu và vào ngay, đăng nhập/đăng xuất, Google OAuth đăng nhập, refresh session, quên/reset/đổi mật khẩu, xem hồ sơ và xóa tài khoản. Không gửi email xác minh khi đăng ký. OAuth Google không xin Calendar/Gmail/Drive scope; lịch vẫn native. Đã có BE/UI tài khoản và Google native Android; chưa nghiệm thu Google/SMTP thật hoặc triển khai admin MFA.
+
+Quyết định cập nhật 08/10/2026: register hợp lệ tạo user `active`, `emailVerified=false` và session trong cùng transaction, commit rồi trả access/refresh/profile. Mobile lưu refresh SecureStore, access memory và chuyển sang trạng thái đã đăng nhập, không gọi login lần hai. Không coi email tự nhập là đã chứng minh sở hữu; phiên dựa trên mật khẩu và trạng thái active. Email trùng trả 409 `ACCOUNT_EXISTS`, không thay password hoặc cấp phiên cho tài khoản cũ. Điều này cho phép nhận biết email đã đăng ký ở register; login/forgot vẫn phản hồi generic và có rate limit. Mất response thì thử đăng nhập bằng mật khẩu đã đăng ký, không tự retry tạo account. User legacy `pending` không được tự kích hoạt hoặc ghi đè; cần xử lý chuyển đổi có kiểm soát. Link Google vẫn explicit, cần phiên hợp lệ và email đã được Google xác minh khớp account; link thành công mới đánh dấu emailVerified=true. Quên mật khẩu vẫn gửi link, không trả token trong API.
 
 ### Danh tính và bảo mật
 
 - Role user, viewer, operator, owner; user mặc định khi đăng ký/Google sign-in, admin roles cấp bằng thao tác đặc quyền có audit. Body đăng ký/profile không được nhận role/isAdmin. UI role không là authorization.
 - Access JWT 5 phút; refresh opaque 30 ngày tuyệt đối, SHA-256 hash phía server, rotation mỗi lần dùng và revoke khi phát hiện reuse. Access chỉ memory; refresh SecureStore trên mobile (WHEN_UNLOCKED_THIS_DEVICE_ONLY), không SQLite/AsyncStorage/log. Web dùng cookie HttpOnly/Secure/SameSite=Strict, host-only/path /v1/auth; origin allowlist + custom header chống CSRF, không trả raw refresh vào JSON web. Admin MFA/re-auth riêng vẫn cần triển khai; Google không tự bypass MFA.
-- Password hash Argon2id, không plaintext/encrypt reversible; đề xuất 12–128 ký tự, giới hạn bytes/chi phí hash và rate limit. Login/forgot không lộ tồn tại email. Verify/reset token random, hash, single-use, TTL kiểm trực tiếp; TTL index không thay expiry check.
+- Password hash Argon2id, không plaintext/encrypt reversible; tối thiểu 8 ký tự cho đăng ký/đặt lại/đổi mật khẩu, không bắt buộc ký tự đặc biệt; giữ trần 128 ký tự để giới hạn chi phí xử lý và rate limit. Giao diện không hiển thị dòng hướng dẫn 12–128. Login/forgot không lộ tồn tại email. Verify/reset token random, hash, single-use, TTL kiểm trực tiếp; TTL index không thay expiry check.
+- Sau đăng nhập email, đăng ký hoặc Google thành công, app vào màn Home tạm chỉ hiển thị `helloworld`, không vào trang quản lý tài khoản. Các API quản lý tài khoản vẫn giữ nguyên; cần bố trí lại lối vào cài đặt/xóa tài khoản trước khi phát hành.
 - Đổi mật khẩu local cần current password + recent auth; reset có token hợp lệ, thu hồi sessions/refresh; không lưu mật khẩu Google. User Google-only đổi mật khẩu phải qua flow đặt mật khẩu đã xác minh, không tự có password.
-- Google native sign-in dùng package React Native + Expo development build; server google-auth-library xác minh chữ ký/issuer/audience/expiry, yêu cầu email_verified/sub. Native SignInParams của package hiện không có nonce, nên chưa có nonce challenge do Lens cấp; không nhận đã chống replay ID token bằng nonce. Flow browser/OIDC riêng về sau phải có state/PKCE/nonce phù hợp. Lấy sub làm provider identity, không tin email/userId client. Scope chỉ identity, không hardcode secret, không Google trong WebView hoặc giả token.
+- Google dùng Credential Manager qua react-native-nitro-google-signin. BE cấp challenge/nonce 5 phút, claim một lần trước xác minh ID token bằng google-auth-library (chữ ký/issuer/audience/expiry/email_verified/sub/nonce). Login cấp phiên Lens; link/reauth cần Bearer, đúng owner/session/version. Không tin email/userId client. Không offline access hoặc Calendar scope, không tự mở browser fallback.
 - Không tự gộp tài khoản chỉ vì email trùng. Google identity chưa liên kết nhưng email trùng: yêu cầu đăng nhập/re-auth tài khoản cũ rồi link explicit; dùng unique (provider, subject), kiểm verified email và race trong transaction.
 - userId là owner job; installationId chỉ integrity/rate limit. Quota có cả user và installation để chống cài lại; mọi route kiểm owner/session/account status. Integrity không thay auth và auth không thay integrity.
 - SQLite/file local partition theo userId; logout/switch account dừng stream/queue/import, invalidate generation, không gửi job user cũ bằng token user mới. Job accepted vẫn chạy cho owner cũ đến cancel/TTL; login lại cùng user có thể tra jobs còn hạn, không có cloud history backup.
@@ -467,18 +479,28 @@ Yêu cầu mới thay quyết định không tài khoản của PDF 1.1: đăng 
 
 Email endpoints phản hồi generic accepted, không khẳng định email delivered. SMTP fail ghi cảnh báo không PII/token; người dùng có thể resend sau khi dịch vụ hồi phục. Đây chưa là durable mail queue/retry tự động. Verify token gắn password hash của lần đăng ký, single-use và transaction; reset/change/logout-all tăng authVersion/revoke. Native refresh single-flight, lưu refresh mới thành công rồi mới công bố access; SecureStore fail thì best-effort revoke và báo storage-error. Response cũ bị chặn theo generation khi logout/switch; 401 chỉ retry một lần. Mất response sau server rotation/crash trước lưu token mới có thể yêu cầu đăng nhập lại, không tự retry token cũ.
 
-DELETE hiện xóa transaction dữ liệu auth đang tồn tại (user/session/reset/verification/Google identity). Chưa có jobs/storage runtime, nên không nhận đã đạt deletion toàn sản phẩm; khi bổ sung các feature này phải thêm tombstone/outbox/cleanup và UI xóa local theo policy trước store. Chưa có link explicit Google/email hoặc đặt password cho Google-only; trả lỗi an toàn thay vì auto-merge.
+DELETE hiện xóa transaction dữ liệu auth đang tồn tại (user/session/reset/verification/Google identity/OAuth attempt/grant). Chưa có jobs/storage runtime, nên không nhận đã đạt deletion toàn sản phẩm; khi bổ sung các feature này phải thêm tombstone/outbox/cleanup và UI xóa local theo policy trước store. Đã có link explicit Google cùng verified email, chỉ ghi identity sau exchange bằng phiên hợp lệ. Google-only xác minh lại đúng subject, nhận proof 2 phút dùng một lần để tạo password hoặc xóa account; proof gắn user/authVersion, đổi mật khẩu thu hồi mọi phiên.
+
+<a id="google-callback-email-va-giao-dien-auth"></a>
+### Google native Android, email và giao diện Auth
+
+- POST `/v1/auth/google/native/start`: purpose login/link/reauth; BE trả challengeId/nonce/expiry. POST `/v1/auth/google/native`: gửi challengeId + ID token, challenge consume một lần. Link/reauth dùng Bearer phiên hiện tại; reauth trả proof 2 phút dùng một lần, không thay phiên đăng nhập.
+- Tạo OAuth client Android: package com.githotlens.app + SHA-1 của đúng khóa ký; tạo thêm Web Client ID trong cùng Cloud project làm audience. FE EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID và BE GOOGLE_CLIENT_IDS phải khớp. Không cần Web origins/redirect URI/client secret cho native. Xem [hướng dẫn](google-oauth-setup.md). Route browser cũ chỉ tương thích, không dùng trong app.
+- Callback app cố định: `githotlens://auth/google`; chỉ state + mã bàn giao/error. App kiểm đúng scheme/host/path/state, giữ verifier trong memory. Custom scheme có rủi ro app khác nhận URI nhưng không đổi mã nếu thiếu verifier; production nên đánh giá verified App Links/Universal Links. App bị kill giữa OAuth phải bắt đầu lại, không lưu verifier/token trong URL/storage tùy tiện.
+- Email tạm: `PUBLIC_AUTH_URL=https://api.githotlens.example/v1/auth/action`; SMTP_URL/MAIL_FROM cấu hình sau. Token nằm fragment, bridge HTML CSP/hash không reflect query, người dùng bấm mở `githotlens://auth/action#purpose=...&token=...`. Verify cần bấm xác nhận, reset cần nhập password, không consume token bằng GET hay email scanner. Token thiếu/hết hạn thì xin link mới; email accepted không nghĩa đã delivered.
+- UI Auth dùng tiếng Anh, gồm nhãn, lỗi, thông báo, email và trang mở liên kết. Intro Lottie độc lập (JSON vector từ kho chính thức LottieFiles, một lượt 3 giây), không dùng hình robot; bỏ qua khi Reduce Motion. Renderer lỗi hoặc quá 3,5 giây chuyển vào Auth, hoàn tất một lần và dọn timer/listener khi unmount. JSON đóng gói offline, không tải animation qua mạng. Native dùng lottie-react-native, web preview dùng lottie-web; cần build lại development client khi thêm native dependency. Đây không phải animation splash native trước khi JS tải. Auth luôn mount để nhận deep link/restore trong intro. Minh họa PNG gốc là nhân vật hoạt họa dạng mô hình đồ chơi cầm điện thoại lệch phải, tỉ lệ đầu tròn/thân/tay đơn giản, khối nhựa mờ nhẹ theo ảnh mẫu; không phải người thật hoặc người vẽ gần thật. Thẻ chat AI/prompt và lịch cạnh điện thoại, bên trái thoáng cho logo, nền đào/kem; chỉ dùng ở form. Phía trên khoảng 30% là ảnh tràn ngang, dưới 70% là form trắng bo góc chồng nhẹ; chuyển login/register qua liên kết cuối form, không dùng tab. Không có badge phụ hoặc hai dòng footer về quyền kiểm soát/lịch. Ẩn/hiện mật khẩu dùng icon mắt có nhãn accessibility, Google dùng logo chính thức. Cuộn trên máy nhỏ/keyboard, vùng bấm tối thiểu 44. Có login/register/verify/forgot/reset/profile/change/delete, busy chống double-submit, restore offline/storage-error với thử lại hoặc xóa phiên explicit. Web chỉ preview UI, không nhận mobile refresh token trong browser; animation và keyboard trên native cần kiểm trên thiết bị thật. Nguồn và giấy phép asset nằm trong apps/mobile/assets/auth/README.md.
+- Log/reverse proxy phải che body/token và query code/state ở callback, no-store/no-referrer; không third-party analytics trên callback/email bridge. Chưa cấu hình Google trả 503; thiếu SMTP không chặn API startup nhưng không giả gửi mail. Readiness auth-api không là readiness provider/store.
 
 ### Ca lỗi auth bắt buộc
 
 | Mã | Ca lỗi | Xử lý |
 | --- | --- | --- |
 | AUTH-01 | Email/password sai format/quá dài, field role lạ | 400 validation whitelist; không ghi DB |
-| AUTH-02 | Email trùng/register hai lần | Unique normalized email, transaction; phản hồi không dò tài khoản |
-| AUTH-03 | Login sai/unverified/disabled, brute force | Generic error/rate limit, không phân biệt lý do nhạy cảm |
+| AUTH-02 | Email trùng/register đồng thời hoặc tạo session lỗi | Unique normalized email; chỉ một account/session; 409 không cấp phiên hoặc đổi password; session lỗi rollback account |
+| AUTH-03 | Login sai/pending/disabled, brute force | Generic error/rate limit; tài khoản active không bị chặn chỉ vì emailVerified=false |
 | AUTH-04 | Verify/reset token hết hạn/replay | Hash + expiry + conditional consume, báo link không hợp lệ |
 | AUTH-05 | Email provider fail hoặc mail tới chậm | Retry delivery có giới hạn; resend rate limit, không log token hoặc hứa đã tới |
-| AUTH-06 | Google cancel/offline/Play Services/SHA-clientId sai | Không session; retry theo user action, hướng dẫn config, không Calendar fallback |
+| AUTH-06 | Google cancel/offline/redirect URI/client sai | Không session; bắt đầu lại theo user action, hướng dẫn cấu hình BE/Console, không Calendar fallback |
 | AUTH-07 | Google token sai aud/iss/signature/expiry/nonce | Từ chối server, không tin email client |
 | AUTH-08 | Google email trùng local/subject liên kết nơi khác | Không auto merge, recent-auth/link explicit; unique identity |
 | AUTH-09 | Refresh replay/2 refresh đồng thời/logout | Rotation transaction/reuse protection; single-flight client, re-login khi session revoke |
@@ -486,10 +508,15 @@ DELETE hiện xóa transaction dữ liệu auth đang tồn tại (user/session/
 | AUTH-11 | Switch user nhưng còn localqueue/result callback | Generation + owner check, dừng callback; không rò chat/job giữa user |
 | AUTH-12 | User tự sửa role hoặc admin token dùng mobile route sai quyền | Server guard/allowlist, 403, audit; không UI-only control |
 | AUTH-13 | Delete account offline/cleanup down/restore backup | Pending receipt, deny account, tombstone, cleanup/reconcile trước reopen; không hồi sinh |
-| AUTH-14 | OAuth/email/MongoDB chưa cấu hình | Scaffold 501/production readiness fail closed; không in credentials |
+| AUTH-14 | OAuth/email/MongoDB chưa cấu hình | Google 503; email generic accepted + cảnh báo không PII; MongoDB/JWT thiếu chặn startup; không in credentials |
 | AUTH-15 | Guest dữ liệu trước login hoặc app reinstall | Không auto merge qua user khác; import local explicit, reinstall không hứa history restore |
+| AUTH-16 | Challenge native sai/hết hạn/replay hoặc request sai DTO | 400/401 trước cấp phiên; thử lại bằng challenge mới |
+| AUTH-17 | Token sai chữ ký/audience/issuer/expiry/nonce hoặc email chưa xác minh | 401, không cấp phiên; challenge đã consume thì xin mới |
+| AUTH-18 | App đóng trong picker, SDK chưa được rebuild, sai SHA-1 hoặc thiếu Play Services | Không lưu ID token/challenge; mở lại bấm Google; lỗi cấu hình/SDK/GMS hướng dùng email |
+| AUTH-19 | Logout/đổi user giữa link hoặc reauth; proof expired/cross-user | Phiên hợp lệ + owner/authVersion kiểm lại; không ghi link hoặc đổi/xóa account bằng proof sai |
+| AUTH-20 | Link email mở lúc intro/foreground; malformed/query token | Chỉ nhận đúng scheme/path/fragment; explicit verify/reset, không tự consume GET |
 
-Nghiệm thu AUTH: forbidden roles, Google token invalid/cancel, password/refresh/reset replay, mail failure, owner-crossuser, logout/switch-generation, account deletion/restore; có bằng chứng trên development build và backend test. iOS có Google login phải đánh giá Guideline 4.8 và phương án Sign in with Apple/ngoại lệ trước nộp. Android có account phải có in-app delete và web resource yêu cầu xóa; privacy/listing/account review đổi theo scope mới.
+Nghiệm thu AUTH: forbidden roles, Google token invalid/cancel, password/refresh/reset replay, mail failure, owner-crossuser, logout/switch-generation, account deletion/restore; có bằng chứng trên development build và backend test. Android có account phải có in-app delete và web resource yêu cầu xóa; privacy/listing/account review đổi theo scope mới.
 
 <a id="platform-admin-va-feature-flag"></a>
 ## Platform admin và feature flag — chi tiết
