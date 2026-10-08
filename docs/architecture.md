@@ -1,6 +1,6 @@
 # Kiến trúc kỹ thuật — Githot Lens
 
-Trạng thái · 06/10/2026: **Auth BE và lớp session mobile đã có code nghiệp vụ**; phần AI/lịch/jobs/admin/worker/CD vẫn là mục tiêu/khung. Auth có MongoDB models, transaction, JWT guard, RBAC và external adapters; chưa UI tài khoản/native/provider thật/production. Phần mô tả sản phẩm nằm trong [đặc tả](product-spec.md).
+Trạng thái · 08/10/2026: **Auth BE, session và UI mobile đã có code**; AI/lịch/jobs/admin/worker/CD vẫn mục tiêu/khung. Auth có MongoDB/transaction/JWT/RBAC, native Google Credential Manager/nonce challenge và email deep link; chưa native/provider thật/production. Phần mô tả sản phẩm nằm trong [đặc tả](product-spec.md).
 
 ## Kiến trúc tổng quan
 
@@ -24,7 +24,7 @@ flowchart LR
     draft["DraftService / CalendarService"]
     doc["DocumentService / DevicePolicy"]
     queue["OfflineQueueRunner"]
-    repo["LocalRepository / FileStore"]
+    repo["LocalStorage / FileStore"]
     secure["SecureStore"]
     native["NativeAdapters"]
     facade --> coordinator
@@ -46,7 +46,7 @@ flowchart LR
     controller["ChatController / ReportsController"]
     chat["ChatService / ToolSchemaValidator"]
     adapter["GeminiAdapter"]
-    security["SecurityRepository"]
+    security["SecurityService / Mongoose Model"]
     guards --> controller
     controller --> chat
     chat --> adapter
@@ -83,14 +83,14 @@ flowchart LR
 
 ## Cách tổ chức kỹ thuật
 
-**Quyết định MVP đã chốt:** lịch native là nguồn chuẩn trên thiết bị; không Google Calendar OAuth/REST/webhook hoặc sync worker lịch server. OCR/PDF thích ứng thiết bị giữ nguyên. Gateway NestJS có thêm API tiếp nhận/theo dõi job tài liệu dài; worker BullMQ độc lập, không quản lý lịch cá nhân hoặc ghi lịch server.
+**Quyết định MVP đã chốt:** lịch native là nguồn chuẩn trên thiết bị; không Google Calendar OAuth/REST/webhook hoặc sync worker lịch server. OCR/PDF thích ứng thiết bị giữ nguyên. Backend NestJS có thêm API tiếp nhận/theo dõi job tài liệu dài; worker BullMQ độc lập, không quản lý lịch cá nhân hoặc ghi lịch server.
 
 | Thành phần | Nội dung | Giao tiếp |
 | --- | --- | --- |
 | Giao diện | Màn hình chat, tài liệu, bản nháp, cài đặt; component và hook | Lệnh/sự kiện typed qua dịch vụ ứng dụng |
-| Dịch vụ mobile | Chat, tài liệu, lịch; consent, generation, hàng đợi và repository | API client, SQLite/tệp và native adapter |
-| Mã nền tảng | Kotlin/Swift cho OCR/PDF, lịch, quyền và integrity | API hệ điều hành; xác nhận trước ghi |
-| Gateway | Controller/service theo tính năng, guard, schema, GeminiAdapter | HTTPS v1; không truy cập lịch/SQLite trên thiết bị |
+| Dịch vụ mobile | Chat, tài liệu, lịch; consent, generation, hàng đợi và storage service | API client, SQLite/tệp và native adapter |
+| Mã nền tảng | Kotlin cho OCR/PDF, lịch, quyền và integrity | API hệ điều hành; xác nhận trước ghi |
+| Backend | Controller/service theo tính năng, guard, schema, GeminiAdapter | HTTPS v1; không truy cập lịch/SQLite trên thiết bị |
 | Worker tài liệu | Dispatcher outbox, consumer phân tích và cleanup/đối soát | BullMQ/Redis, MongoDB, volume tệp riêng và Gemini; không có API public hoặc Calendar token |
 | Hạ tầng | VPS/HTTPS, MongoDB/Redis/volume tệp riêng và giám sát | Chat thường không lưu server; job lưu tạm sau consent |
 
@@ -104,7 +104,7 @@ Không dựng thêm platform service registry, service discovery, manifest/insta
 
 Đây là **lựa chọn thiết kế của đề tài**, không phải yêu cầu bắt buộc của NestJS. Lý do: 3 người làm fullstack, phần lớn dữ liệu nằm trên điện thoại, giới hạn 8 tuần và còn kiểm thử/phát hành. Tách microservice lúc này làm tăng vận hành, xác thực liên dịch vụ, retry phân tán và kiểm thử mà chưa giải quyết nhu cầu cụ thể.
 
-Giữ AI adapter trong package dùng chung cho API và worker, mỗi process khởi tạo client/giới hạn riêng qua interface. Không gọi lại route public của gateway từ worker. Việc tách worker là tách runtime vì job dài; không cần thêm dịch vụ AI riêng. Nest hỗ trợ producer/consumer trên các process khác nhau qua Redis/BullMQ. [Queues](https://docs.nestjs.com/techniques/queues).
+Giữ AI adapter trong package dùng chung cho API và worker, mỗi process khởi tạo client/giới hạn riêng qua interface. Không gọi lại route public của backend từ worker. Việc tách worker là tách runtime vì job dài; không cần thêm dịch vụ AI riêng. Nest hỗ trợ producer/consumer trên các process khác nhau qua Redis/BullMQ. [Queues](https://docs.nestjs.com/techniques/queues).
 
 ## Cấu trúc project dự kiến
 
@@ -125,24 +125,24 @@ githot-lens/
           navigation.tsx
         features/
           chat/
-            ui/
-              screens/ChatScreen.tsx
-              components/MessageList.tsx
-              hooks/useChat.ts
+            screens/ChatScreen.tsx
+            components/MessageList.tsx
+            hooks/useChat.ts
             services/chat.service.ts
             api/chat.api.ts
-            repositories/chat.repository.ts
+            storage/chat.storage.ts
             schemas/chat-event.schema.ts
             types/chat.types.ts
             tests/chat.service.spec.ts
             tests/ChatScreen.spec.tsx
-          documents/       # local + UI/API/repository theo dõi cloud job
+          documents/       # local + screens/components/API/storage theo dõi cloud job
           calendar/        # cùng cấu trúc theo tính năng
-          reports/         # không cần repository nếu không lưu cục bộ
+          reports/         # không cần storage nếu không lưu cục bộ
         shared/
-          ui/              # Button, Input, Dialog, theme
+          components/      # Button, Input, Dialog dùng ở nhiều tính năng
+          theme/           # token màu, khoảng cách, typography khi triển khai
           facade/          # hợp đồng lệnh/sự kiện dùng chung
-          transport/       # http client, parser, abort
+          api/             # http-client.ts, parser, abort; không giữ token
           consent/         # phạm vi đồng ý, generation
           queue/           # OfflineQueueRunner, trạng thái yêu cầu trên máy
           storage/
@@ -152,14 +152,14 @@ githot-lens/
           types/
           utils/
       modules/
-        documents/         # Expo native module: Kotlin/Swift OCR/PDF
+        documents/         # Expo native module: Kotlin OCR/PDF
         calendar/          # lịch, quyền, xác nhận và nhắc
         integrity/         # bằng chứng bản cài
       test/
         integration/       # SQLite, FileStore, native adapter
         contracts/         # API envelope/schema
         e2e/               # kịch bản đầu-cuối trên máy thật
-    gateway/
+    backend/
       package.json
       src/
         main.ts
@@ -212,11 +212,11 @@ githot-lens/
             reports.controller.ts
             reports.service.ts
             dto/create-report.dto.ts
-            repositories/report.repository.ts
-            persistence/report.model.ts
+            services/report-storage.service.ts
+            schemas/report.schema.ts
             reports.service.spec.ts
-          auth/            # module/controller/service/dto/repository/test
-          quota/           # module/service/repository/test
+          auth/            # module/controller/service/dto/schemas/test
+          quota/           # module/service/schemas/test
           ai/
             ai.module.ts
             # facade: import package ai-provider, không sao chép adapter
@@ -225,7 +225,7 @@ githot-lens/
             health.controller.ts
       test/
         integration/
-          security-repository.integration-spec.ts
+          security-persistence.integration-spec.ts
           quota.integration-spec.ts
         contracts/
           chat-stream.contract-spec.ts
@@ -256,7 +256,7 @@ githot-lens/
         contracts/         # payload tham chiếu và resultVersion
         e2e/               # job được giao lại, hủy/xóa/TTL; provider giả
   packages/
-    job-runtime/           # hợp đồng/trạng thái, repository MongoDB/Mongoose, queue producer,
+    job-runtime/           # hợp đồng/trạng thái, storage service MongoDB/Mongoose, queue producer,
                            # FileJobStore interface, quota lease, fencing; chủ: Tâm
     ai-provider/           # AiModule, interface, GeminiAdapter, test; chủ: Phát
   deploy/                  # API/worker/Redis/MongoDB/storage/TLS, không chứa khóa thật
@@ -274,27 +274,27 @@ Tên thư mục là quy ước tổ chức, không phải yêu cầu cứng củ
 | `*.service.ts` | Điều phối nghiệp vụ, consent/phạm vi, kết quả, timeout | Không phụ thuộc UI hoặc ghi lịch thiết bị |
 | `dto/*.dto.ts` | Lớp dữ liệu đầu vào HTTP và validation decorators | Không phải model DB, không chứa secret |
 | `schemas/*.schema.ts` | Schema persistence MongoDB/Mongoose của feature có dữ liệu lưu | Không đưa model DB vào DTO public; runtime AI contract đặt riêng `contracts/` |
-| `interfaces/*.interface.ts` | Kiểu nội bộ và interface adapter/repository | Không thay validation dữ liệu từ mạng |
-| `repositories/*.repository.ts` | Truy cập kho bảo mật/job/outbox qua interface, giao dịch và conditional commit | Không gọi UI hoặc provider AI |
+| `interfaces/*.interface.ts` | Kiểu nội bộ và interface adapter/storage service | Không thay validation dữ liệu từ mạng |
+| `services/*-storage.service.ts` (khi cần) | Provider dữ liệu nội bộ cho feature lớn; giao dịch và conditional commit | Không gọi UI; không thêm lớp này nếu service hiện tại đã đủ gọn |
 | `contracts/*.schema.ts` | Runtime Zod/schema kiểm đầu ra AI/tool/event khi triển khai | Không thay bằng TypeScript interface hoặc bỏ kiểm dữ liệu mạng |
 | `*.spec.ts` | Test đơn vị gần lớp sở hữu | Không tự gọi provider trả phí mặc định |
 
-`dto/` và schema Zod kiểm hợp đồng/runtime; `schemas/*.schema.ts` của repository server là schema MongoDB/Mongoose, tách riêng model persistence khỏi DTO public. MongoDB là lựa chọn đề xuất bổ sung cho job/outbox; phiên bản driver/Mongoose và deployment replica set cần POC tuần 1. Có unique compound index theo owner + clientRequestId, không chỉ kiểm bằng code. Drizzle mobile/TanStack Query là đề xuất trước đó chưa tự động trở thành dependency đã cài.
+`dto/` và schema Zod kiểm hợp đồng/runtime; `schemas/*.schema.ts` của storage service server là schema MongoDB/Mongoose, tách riêng model persistence khỏi DTO public. MongoDB là lựa chọn đề xuất bổ sung cho job/outbox; phiên bản driver/Mongoose và deployment replica set cần POC tuần 1. Có unique compound index theo owner + clientRequestId, không chỉ kiểm bằng code. Drizzle mobile/TanStack Query là đề xuất trước đó chưa tự động trở thành dependency đã cài.
 
-Luồng request chi tiết: **middleware/giới hạn request → Guard → ValidationPipe(DTO) → Controller → Service → AI adapter hoặc Repository**. Tách kiểm output AI bằng runtime schema trước phát về mobile. Thứ tự Guard/Pipe theo vòng đời Nest. [Request lifecycle](https://docs.nestjs.com/faq/request-lifecycle).
+Luồng request chi tiết: **middleware/giới hạn request → Guard → ValidationPipe(DTO) → Controller → Service → AI adapter hoặc Mongoose Model**. Tách kiểm output AI bằng runtime schema trước phát về mobile. Thứ tự Guard/Pipe theo vòng đời Nest. [Request lifecycle](https://docs.nestjs.com/faq/request-lifecycle).
 
 DTO dùng class thay interface để validation runtime có thông tin; dự kiến `ValidationPipe` bật `whitelist` và `forbidNonWhitelisted`, kiểm giới hạn trường/nội dung và cấu trúc lồng. Transform chỉ dùng với kiểu đã định nghĩa và kiểm tra, không ép kiểu tùy ý. [Validation](https://docs.nestjs.com/techniques/validation).
 
-Public exports tối thiểu: các feature backend dùng `AiModule`, `AuthModule`, `QuotaModule` qua provider/interface; không import service nội bộ hoặc repository của feature khác. Mobile giữ nguyên feature UI/service/client/repository, không dùng NestJS controller/DTO decorator trên giao diện.
+Public exports tối thiểu: các feature backend dùng `AiModule`, `AuthModule`, `QuotaModule` qua provider/interface; không import service nội bộ hoặc storage service của feature khác. Mobile giữ nguyên feature UI/service/client/storage service, không dùng NestJS controller/DTO decorator trên giao diện.
 
 ## Tổ chức test và tiêu chí ghép
 
 | Loại | Vị trí | Các ca cần có |
 | --- | --- | --- |
 | Backend unit | Cạnh controller/service/adapter, `*.spec.ts` | DTO/schema sai, tool ngoài danh sách, timeout, normalization; mock provider |
-| Backend integration | `gateway/test/integration/` | Kho thật dành riêng test, quota đồng thời/replay/restart; không dùng production |
+| Backend integration | `backend/test/integration/` | Kho thật dành riêng test, quota đồng thời/replay/restart; không dùng production |
 | API contract | `test/contracts/` cả hai app | Envelope v1, stream bị chia nhỏ, partial/complete/error, schema tool |
-| Backend HTTP e2e | `gateway/test/e2e/` | Route + guard + pipe + service; proof sai, 429, reports; fake Gemini |
+| Backend HTTP e2e | `backend/test/e2e/` | Route + guard + pipe + service; proof sai, 429, reports; fake Gemini |
 | Worker integration/e2e | `worker/test/` và `job-runtime` tests | Hai process, MongoDB/outbox/Redis/storage/lease, publish crash/stalled/retry/cancel/delete/TTL; fake Gemini |
 | Mobile unit/UI | Feature tests | Render/trạng thái, gọi service, cancel/revoke/generation, bản nháp revision |
 | Mobile integration | `mobile/test/integration/` | SQLite migration/claim queue, FileStore cleanup và native adapter |
@@ -308,11 +308,13 @@ Chỉ khai báo script/package/CI thực tế khi scaffold tồn tại. Kiểm j
 
 ### Ranh giới tác vụ và worker
 
+Yêu cầu cập nhật 08/10/2026: một instance consumer duy nhất, tách khỏi API, BullMQ `concurrency: 5` (tối đa 5 job đồng thời, không giới hạn tổng 5 job). Queue dư giữ waiting; không bulk dequeue rồi `Promise.all`. Maintenance giới hạn cùng process, không mở worker thứ hai. Replicas=1 và lease/fencing độc quyền chặn instance trùng; worker candidate chưa claim trước khi worker cũ drain/stop. Global queue cap 5 là phòng vệ bổ sung, không bảo đảm singleton. Chi tiết và fault tests ở [spec](product-spec.md#mot-worker-toi-da-5-job-dong-thoi); runtime chưa triển khai.
+
 | Thành phần dự kiến | Nơi chạy | Trách nhiệm / giới hạn |
 | --- | --- | --- |
 | `OfflineQueueRunner` | Trong app mobile, kích hoạt khi foreground + online | Claim SQLite, gửi AI chưa gửi, kiểm consent/expiry/generation và backoff; không chạy CPU nặng, không đồng bộ Google |
 | `CalendarRefreshCoordinator` | Feature lịch trên mobile | Đọc lại kho lịch OS, cập nhật snapshot màn hình và đối chiếu journal/nhắc do app quản lý; không gọi Google REST |
-| Bộ thực thi native OCR/PDF | Kotlin/Swift, ngoài luồng giao diện | Xử lý trang tuần tự, hủy, checkpoint, giới hạn bộ nhớ; Promise/async ở JS không tự chuyển CPU sang luồng khác |
+| Bộ thực thi native OCR/PDF | Kotlin, ngoài luồng giao diện | Xử lý trang tuần tự, hủy, checkpoint, giới hạn bộ nhớ; Promise/async ở JS không tự chuyển CPU sang luồng khác |
 | Bộ đồng bộ tài khoản | Hệ thống/tài khoản đã cấu hình trên điện thoại | Trao đổi Google ↔ lịch OS, có lịch chạy/độ trễ riêng; không phải worker Lens sở hữu |
 | Worker cloud tài liệu | Process/container riêng trên server | Phân tích tài liệu dài, dispatcher, cleanup và đối soát; không ghi lịch, không thay bộ chạy AI offline trên máy |
 
@@ -335,7 +337,7 @@ Chỉ khai báo script/package/CI thực tế khi scaffold tồn tại. Kiểm j
 
 UI không gọi HTTP, SQLite hoặc native trực tiếp. Core phát sự kiện qua `subscribe()`; UI hook chỉ chuyển sự kiện thành trạng thái hiển thị. Xác nhận trong UI vẫn phải qua kiểm bản nháp và cổng native cuối.
 
-### Core → gateway
+### Core → backend
 
 | API dự kiến | Dữ liệu / trách nhiệm |
 | --- | --- |
@@ -360,17 +362,17 @@ UI không gọi HTTP, SQLite hoặc native trực tiếp. Core phát sự kiện
 
 Client không gửi owner tùy ý, đường dẫn tệp server, Redis config hoặc URL tải tùy ý. 401: auth; 404: không tồn tại/không có quyền để tránh dò; 409: version/đầu vào/trạng thái; 410: hết hạn được kiểm owner; 413/422: đầu vào; 429: quota; 503: hạ tầng chưa tiếp nhận. Chỉ lỗi dữ liệu/phiên bản xác định mới hiện lỗi vĩnh viễn; mất response cần tra clientRequestId trước tạo lại. Proof một lần không được lưu trong queue rồi replay mỗi lần retry; worker tin việc đã tiếp nhận trong DB và kiểm consent/cancel/deadline/budget hiện hành.
 
-App lưu `CloudJobRefs`, `CloudResultImports`, `PendingRemoteDeletions` trong repository feature tương ứng qua hợp đồng xóa chung. Status polling chỉ khi foreground/online, gộp theo jobId và dừng terminal; QueueEvents không là nguồn trạng thái duy nhất. Không thêm websocket/push bắt buộc.
+App lưu `CloudJobRefs`, `CloudResultImports`, `PendingRemoteDeletions` trong storage service feature tương ứng qua hợp đồng xóa chung. Status polling chỉ khi foreground/online, gộp theo jobId và dừng terminal; QueueEvents không là nguồn trạng thái duy nhất. Không thêm websocket/push bắt buộc.
 
-Khóa Gemini chỉ ở gateway. Mọi API nội dung đều qua kiểm cấu trúc, xác thực và hạn mức. Luồng chat dùng envelope có mã yêu cầu/lượt, loại sự kiện và kết thúc rõ; framing, credential và mã lỗi cụ thể phải được chốt trong schema v1, không suy từ hình.
+Khóa Gemini chỉ ở backend. Mọi API nội dung đều qua kiểm cấu trúc, xác thực và hạn mức. Luồng chat dùng envelope có mã yêu cầu/lượt, loại sự kiện và kết thúc rõ; framing, credential và mã lỗi cụ thể phải được chốt trong schema v1, không suy từ hình.
 
 ## Luồng 1 — Chat và API streaming
 
-![Sequence kỹ thuật UI đến core, gateway, Gemini và chiều phản hồi](images/luong-api-tro-chuyen.png)
+![Sequence kỹ thuật UI đến core, backend, Gemini và chiều phản hồi](images/luong-api-tro-chuyen.png)
 
 `UI → MobileFacade → RequestCoordinator → ChatApi/HttpClient → Guard → Controller → ChatService → GeminiAdapter`.
 
-Core kiểm consent/generation và lưu trạng thái. Gateway chuẩn hóa đầu ra provider; parser core phát ChatEvent. Chỉ tool-call hoàn chỉnh, hợp schema mới được dispatch. Hủy/xóa/thu hồi đồng ý: abort và vô hiệu generation; phần trả lời gián đoạn không tự gửi lại.
+Core kiểm consent/generation và lưu trạng thái. Backend chuẩn hóa đầu ra provider; parser core phát ChatEvent. Chỉ tool-call hoàn chỉnh, hợp schema mới được dispatch. Hủy/xóa/thu hồi đồng ý: abort và vô hiệu generation; phần trả lời gián đoạn không tự gửi lại.
 
 ## Luồng 2 — Tool-call và ghi lịch
 
@@ -384,9 +386,9 @@ Công cụ đọc lịch: `ToolDispatcher → Permission → CalendarAdapter.rea
 
 ## Luồng 3 — Ảnh/PDF trên máy
 
-![Sequence DocumentService, native OCR/PDF và repository](images/luong-du-lieu-tren-may.png)
+![Sequence DocumentService, native OCR/PDF và storage service](images/luong-du-lieu-tren-may.png)
 
-`UI → MobileFacade → DocumentService → DevicePolicy → Native OCR/PDF → LocalRepository → DocumentEvent`.
+`UI → MobileFacade → DocumentService → DevicePolicy → Native OCR/PDF → LocalStorage → DocumentEvent`.
 
 Kiểm loại/kích thước trước đọc; PDF theo trang, checkpoint và giải phóng tài nguyên. Máy yếu giảm kích thước/lượt trang, nóng thì tạm dừng. UI cho sửa và chọn chữ; gửi AI là lệnh riêng có consent, không mặc định upload tệp gốc.
 
@@ -420,10 +422,10 @@ sequenceDiagram
   C-->>U: Dữ liệu trên máy + thời điểm đọc / chưa xác minh
 ```
 
-`calendar/` dự kiến có `services/calendar-refresh-coordinator.ts`, `services/reminder-reconciliation.service.ts`, `native/calendar-change-source.ts` và tests riêng; tất cả thuộc Phát. Tâm chỉ cung cấp hợp đồng vòng đời app; không sửa file feature lịch. Không tạo module sync phía gateway.
+`calendar/` dự kiến có `services/calendar-refresh-coordinator.ts`, `services/reminder-reconciliation.service.ts`, `native/calendar-change-source.ts` và tests riêng; tất cả thuộc Phát. Tâm chỉ cung cấp hợp đồng vòng đời app; không sửa file feature lịch. Không tạo module sync phía backend.
 
 - Mốc bắt buộc: khởi động/quay lại foreground, vào lịch, làm mới, trước đọc bận/rảnh và trước xác nhận nếu có quyền đọc. Luôn kiểm quyền ghi/lịch đích/revision trước ghi; chỉ có quyền ghi thì không giả đã kiểm xung đột.
-- Tín hiệu native chỉ đánh dấu snapshot cần đọc lại: Android có thể dùng `ContentObserver`, iOS thử thông báo thay đổi EventKit. Không giả thư viện Expo đã có listener dùng được; cố định phiên bản/thử bản thật tuần 1. Listener là tối ưu có điều kiện, không thay mốc làm mới bắt buộc. [ContentObserver](https://developer.android.com/reference/android/database/ContentObserver), [Expo Calendar](https://docs.expo.dev/versions/latest/sdk/calendar/).
+- Tín hiệu native chỉ đánh dấu snapshot cần đọc lại: Android có thể dùng `ContentObserver`. Không giả thư viện Expo đã có listener dùng được; cố định phiên bản/thử bản thật tuần 1. Listener là tối ưu có điều kiện, không thay mốc làm mới bắt buộc. [ContentObserver](https://developer.android.com/reference/android/database/ContentObserver), [Expo Calendar](https://docs.expo.dev/versions/latest/sdk/calendar/).
 - Gộp tín hiệu dồn, chỉ một lần đọc đang chạy/khoảng; nếu có tín hiệu mới thì đánh dấu cần đọc lại. Loại kết quả cũ bằng generation khi đổi khoảng, thu hồi quyền hoặc rời feature. Không polling liên tục. Lỗi đọc tạm thời retry tối đa 2 lần trong phiên active, không retry lỗi quyền; người dùng vẫn có nút làm mới.
 - Snapshot ở bộ nhớ, không sao chép toàn bộ lịch vào SQLite. Không thấy sự kiện trong khoảng đọc không đủ kết luận đã xóa: đối chiếu eventId/journal bằng lookup khi có quyền, kể cả khi sự kiện đã dời ngoài khoảng.
 - Nhắc OS để hệ thống quản lý. Với nhắc riêng của Lens, chỉ sửa/hủy sau khi xác minh sự kiện đổi/xóa; lỗi quyền/đọc giữ trạng thái chưa xác minh. Không sửa nhắc của app khác, không tự ghi đè bản nháp hoặc tái tạo sự kiện.
@@ -499,9 +501,9 @@ API/worker có entrypoint, health, resource limits, restart và graceful shutdow
 
 ## Khởi tạo và bảo mật
 
-`App entrypoint → migrations → repository → recover journal/queue → Facade Provider → UI`.
+`App entrypoint → migrations → storage service → recover journal/queue → Facade Provider → UI`.
 
-Khi dùng AI: `consent → network → challenge/proof → gateway verify → quota → AI`. Xác thực production không đạt thì AI bị chặn; cục bộ vẫn dùng được. Android dùng hướng Play Integrity; iOS App Attest chỉ làm khi đủ điều kiện.
+Khi dùng AI: `consent → network → challenge/proof → backend verify → quota → AI`. Xác thực production không đạt thì AI bị chặn; cục bộ vẫn dùng được. Android dùng hướng Play Integrity.
 
 ## Dữ liệu và nguồn chuẩn
 
@@ -536,7 +538,7 @@ Các tên trên là mô hình khái niệm, chưa phải schema thật. Xóa Len
 
 ## Triển khai dự kiến
 
-Mobile: Expo development build có module native; Android bắt buộc, iOS có điều kiện. API NestJS và worker độc lập trên VPS; MongoDB/Redis/volume tệp riêng, HTTPS và giám sát lỗi/chi phí. Chưa chốt phiên bản driver/Mongoose, cổng, reverse proxy, cấu hình volume tệp hoặc lệnh deploy; không coi là đã cấu hình. `deploy/**` phải biểu diễn resource limits/volumes/private networking, không chứa credential thật.
+Mobile: Expo development build có module native; Chỉ Android. API NestJS và worker độc lập trên VPS; MongoDB/Redis/volume tệp riêng, HTTPS và giám sát lỗi/chi phí. Chưa chốt phiên bản driver/Mongoose, cổng, reverse proxy, cấu hình volume tệp hoặc lệnh deploy; không coi là đã cấu hình. `deploy/**` phải biểu diễn resource limits/volumes/private networking, không chứa credential thật.
 
 Kiểm phiên bản/SDK, quyền, chữ ký và 16 KB theo [checklist phát hành](store-release.md). Môi trường thử và production tách riêng; không dùng mock integrity hoặc khóa phát triển cho bản thật.
 
@@ -559,9 +561,9 @@ Chi tiết: [DB](database-design.md), [admin/flags](product-spec.md#platform-adm
 | Vùng source dự kiến | Trách nhiệm |
 | --- | --- |
 | apps/admin/src/features/flags, releases, audit | UI flags/audit/metrics; releases chỉ đọc, không nút rollback hoặc Docker command |
-| gateway/src/features/auth (admin session/MFA) | Login/MFA/session/RBAC/CSRF, tách installation auth |
-| gateway/src/features/feature-flags | DTO/schema/controller/service/repository MongoDB, revision/audit transaction |
-| gateway/src/features/platform-admin | Metrics/release/status chỉ đọc và audit; không rollback route hoặc Docker socket |
+| backend/src/features/auth (admin session/MFA) | Login/MFA/session/RBAC/CSRF, tách installation auth |
+| backend/src/features/feature-flags | DTO/schema/controller/service/storage service MongoDB, revision/audit transaction |
+| backend/src/features/platform-admin | Metrics/release/status chỉ đọc và audit; không rollback route hoặc Docker socket |
 | packages/feature-flags | Reader/contracts/default/freshness cho API/worker; không UI/admin mutation |
 | deploy/deployer | CD runner gọi host: lock/journal/digest/mount/health/routing/retention/rollback |
 
@@ -571,11 +573,11 @@ Flow admin và CD nằm trong hai mục tương ứng của spec; không tạo P
 
 ## Ranh giới source hiện có và mục tiêu
 
-Hiện có npm workspaces apps/mobile và apps/gateway. Auth public đã có nghiệp vụ, guard verify JWT và đối chiếu session/user MongoDB; không còn trả 501 scaffold. Mobile có AuthProvider/session manager/API/SecureStore/Google native adapter, chưa màn hình tài khoản đầy đủ. Admin/worker/deploy/packages và AI/lịch/tài liệu vẫn khung, không nhận đã triển khai.
+Hiện có npm workspaces apps/mobile và apps/backend. Auth có nghiệp vụ và UI login/register/verify/forgot/reset/profile/change/delete, IntroAnimation/LensIllustration, AuthProvider/session/API/SecureStore và Google native adapter. Guard đối chiếu session/user MongoDB. Admin/worker/deploy/packages và AI/lịch/tài liệu vẫn khung, không nhận đã triển khai.
 
-Quy ước NestJS gọn: mỗi feature có feature.module.ts, controller/service tại root feature khi chỉ một controller/service; dto/ cho request validation, schemas/ cho Mongoose persistence, repositories/ và tests/. Không tạo controller/service hoặc repository giả cho feature chưa làm. Không ép module stateless có MongoDB collection chỉ vì cần folder schemas.
+Quy ước NestJS gọn: mỗi feature có feature.module.ts, controller/service tại root feature khi chỉ một controller/service; dto/ cho request validation, schemas/ cho Mongoose persistence và tests/. Không dùng thư mục repositories; service inject Mongoose Model và giữ nguyên transaction/index/ownership. Feature lớn có thể tách provider dữ liệu trong services/ nhưng không thêm abstraction rỗng. Không tạo controller/service giả cho feature chưa làm hoặc ép module stateless có collection.
 
-Google identity: mobile native sign-in → ID token → HTTPS AuthController → OAuthService verify → user/session/roles → MongoDB, không Calendar API. Admin web → admin/session/RBAC → flags/audit/release chỉ đọc. Rollback: người có quyền CD → manual job → deployer host; không qua admin API. Backend không đọc SQLite mobile.
+Google identity: mobile → BE challenge/nonce → Credential Manager chọn account → ID token về app → BE kiểm claims/nonce → user/session, không Calendar API. Admin web → admin/session/RBAC → flags/audit/release chỉ đọc. Rollback: người có quyền CD → manual job → deployer host; không qua admin API. Backend không đọc SQLite mobile.
 
 <a id="auth-runtime-hien-co"></a>
 ## Auth runtime hiện có
@@ -602,22 +604,48 @@ flowchart LR
 
 Luồng login: validate DTO → kiểm password Argon2id/Google identity → session transaction có authVersion fence → mobile nhận access + refresh, web chỉ nhận access và Set-Cookie. Mobile ghi refresh vào SecureStore thành công rồi mới công bố access/user trong memory. Cookie host-only, Secure/HttpOnly/Strict, path /v1/auth; web Origin chính xác + X-Lens-Client:web, mobile X-Lens-Client:mobile và không Origin. Hai loại session không đổi transport cho nhau.
 
-Luồng request bảo vệ: Bearer → verify chữ ký/HS256/iss/aud/exp/type → kiểm session expiry/revoked và user active/emailVerified/authVersion → role lấy DB → controller. Không query user/role từ body. Access 5 phút; refresh opaque có expiry tuyệt đối 30 ngày.
+Luồng request bảo vệ: Bearer → verify chữ ký/HS256/iss/aud/exp/type → kiểm session expiry/revoked và user active/authVersion → role lấy DB → controller. Email chưa xác minh không chặn phiên tài khoản active; emailVerified vẫn phản ánh bằng chứng thật. Không query user/role từ body. Access 5 phút; refresh opaque có expiry tuyệt đối 30 ngày.
 
 Luồng refresh: mobile đọc SecureStore, web browser gửi cookie → atomic CAS hash hiện tại → thêm hash cũ vào usedHashes và xoay secret → trả token mới. Reuse token cũ revoke session kể cả access chưa hết hạn. Session tối đa 2000 rotations, không gia hạn vô hạn. FE single-flight, retry request 401 đúng một lần; generation chặn response user cũ. Không tự retry refresh sau timeout mất response: server có thể đã xoay, lần sau có thể cần login lại.
 
-Luồng password: register tạo token gắn pendingPasswordHash; verify transaction activate đúng password của link đó/consume mọi link còn lại. Forgot generic accepted; reset single-use transaction cập nhật hash, tăng authVersion và revoke. Change cần Bearer + currentPassword. Logout dùng refresh credential (không cần access còn hạn); logout-all dùng Bearer và tăng authVersion. DELETE /users/me re-auth bằng currentPassword hoặc ID token của Google identity đã liên kết, transaction xóa dữ liệu auth hiện có. Jobs/file cleanup toàn sản phẩm là phần chưa có.
+Luồng password: register → DTO/rate limit → Argon2id → transaction tạo user active/emailVerified=false + session → commit → tokens/profile → SecureStore/memory → signed-in. Không mail/verification/login thứ hai; duplicate 409 không ghi đè, session lỗi rollback account. Route verify/resend còn cho dữ liệu pending legacy, không thuộc đăng ký mới. Forgot generic accepted; reset transaction cập nhật hash, tăng authVersion và revoke. Change/DELETE cần Bearer và currentPassword hoặc Google reauth proof một lần 2 phút, gắn user/version. Google-only dùng proof tạo password. Logout dùng refresh credential; logout-all dùng Bearer và tăng authVersion. DELETE transaction xóa dữ liệu auth; jobs/file cleanup toàn sản phẩm chưa có.
+
+### Luồng Google native Android
+
+```mermaid
+sequenceDiagram
+  participant M as App Android
+  participant N as Credential Manager
+  participant B as API NestJS
+  participant D as MongoDB
+  M->>B: POST google/native/start (purpose)
+  B->>D: Challenge hash + nonce + hạn 5 phút
+  B-->>M: challengeId + nonce
+  M->>N: Hiện bảng chọn tài khoản (Web Client ID, nonce)
+  N-->>M: Google ID token hoặc hủy/lỗi
+  M->>B: POST google/native (challengeId, ID token)
+  B->>D: Claim challenge một lần, kiểm owner/session/expiry
+  B->>B: Xác minh chữ ký, issuer, audience, expiry, nonce, verified email
+  B-->>M: Login: access + refresh; reauth: proof một lần; link: ok
+  M->>M: Access memory, refresh SecureStore
+```
+
+Không mở browser qua Expo WebBrowser; không Calendar scope, offline grant, client secret hoặc callback BE cho mobile. Nonce claim phải khớp nonce BE cấp; ID token chỉ đi qua HTTPS, không log/lưu SQLite. Link/reauth dùng Bearer và challenge gắn session/user/version. SDK provider session được signOut sau lấy token; phiên Lens do SessionManager quản lý. Hủy/lỗi không cấp phiên, không fallback browser. Android không có Play Services dùng email.
+
+Các route browser cũ còn code/test tương thích nhưng UI không gọi; để GOOGLE_OAUTH_CLIENT_ID/SECRET trống. Endpoint ID-token không challenge bị khóa mặc định; chỉ test compatibility override, không có env bật. Xem [tạo OAuth Android](google-oauth-setup.md).
+
+Email: SMTP gửi HTTPS `/v1/auth/action#purpose=...&token=...` → bridge CSP → người dùng bấm mở scheme app → explicit POST verify hoặc reset. GET không consume token, bridge không reflect query. Callback/bridge no-store/no-referrer; proxy phải redaction query code/state, không analytics. URI/env placeholder và fallback chi tiết trong [spec](product-spec.md#google-callback-email-va-giao-dien-auth).
 
 ```text
-apps/gateway/src/
+apps/backend/src/
   main.ts / app.module.ts / configure-app.ts
   infrastructure/
     config/       # kiểm cấu hình, không secret mặc định
     database/     # kết nối replica set và indexes
   features/
-    auth/         # module/controller/service, dto/, schemas/, security/
+    auth/         # module/controller/service, controllers/, services/, dto/, schemas/, security/
     users/        # profile/controller/service/schema
-    oauth/        # Google verifier + identity schema
+    oauth/        # Google adapter + identity/attempt/grant schema
     rbac/         # enum, access/roles guards và decorator
     mail/         # SMTP adapter
     health/       # liveness/readiness auth scope
@@ -625,17 +653,29 @@ apps/gateway/src/
 apps/mobile/
   src/app/        # khởi tạo một session manager
   src/features/auth/
-    api/ · services/ · repositories/ · types/ · ui/ · tests/
-  src/shared/     # TypeScript dùng chung
-  modules/        # chỉ local Expo native module Kotlin/Swift cho OCR/lịch
+    screens/      # AuthScreen: bố cục và điều phối trạng thái màn hình
+    components/   # GoogleButton, icons, hero, IntroAnimation và Lottie
+    context/      # AuthProvider, đăng ký trạng thái phiên
+    api/          # auth.api.ts: endpoint và request/response của Auth
+    services/     # session manager, Google native, validation/deep link
+    storage/      # refresh-token.storage.ts: SecureStore, không access token
+    types/ · tests/
+  src/shared/
+    api/          # HTTP client: HTTPS, timeout, bearer per-request, lỗi; không tự retry
+    components/   # chỉ component thật sự dùng chung, hiện còn khung
+    storage/      # kết nối SQLite dùng chung khi triển khai; hiện còn khung
+  assets/auth/    # ảnh, logo, animation, giấy phép; require đường dẫn tĩnh
+  modules/        # chỉ local Expo native module Kotlin cho OCR/lịch
 ```
 
-FE modules/ là vị trí autolinking local native của Expo, không phải code React trùng với src/. src/shared/native chứa interface/adapter gọi native; logic/UI vẫn trong src/features. Hiện modules chỉ .gitkeep, chưa implementation Kotlin/Swift. BE features vẫn dùng Nest @Module, không đổi sang microservice. AuthPersistenceModule chia sẻ model cho Auth/Users; SecurityModule chia sẻ SessionService; không copy schema giữa feature.
+FE modules/ là vị trí autolinking local native của Expo, không phải code React trùng với src/. src/shared/native chứa interface/adapter gọi native khi triển khai; logic/UI vẫn trong src/features. Hiện modules chỉ .gitkeep, chưa implementation Kotlin. BE features vẫn dùng Nest @Module, không đổi sang microservice. AuthPersistenceModule chia sẻ model cho Auth/Users; SecurityModule chia sẻ SessionService; không copy schema giữa feature. apps/backend là tên thư mục/package mới, vai trò API backend không thay đổi. Các feature FE khác giữ cùng quy ước screens/components/api/services/storage/types/tests; schemas chỉ dành cho kiểm dữ liệu runtime khi cần, không phải schema MongoDB trên FE. Không bắt buộc tạo mọi folder cho feature đơn giản.
+
+Luồng FE: App → AppProviders → màn hình → service/SessionManager → API theo feature → shared/api/http-client → HTTPS backend. Adapter SecureStore chỉ thuộc Auth; shared không import ngược feature. Component trình bày không tự giữ token hoặc gọi fetch. HTTP client không tự refresh/retry; SessionManager giữ single-flight refresh và retry có giới hạn như trước. Chỉ đưa code sang shared khi nhiều tính năng thật sự dùng; không import implementation riêng của feature khác.
 
 Kiểm từ root repo: npm install → npm run verify. Backend test Jest ESM/ts-jest và MongoMemoryReplSet (binary 7.0.24 tải lần đầu), HTTP thật qua Supertest; Google/SMTP boundary được mock. Mobile test SessionManager với storage/transport adapter giả. Test không emit dist-test; build mới sinh dist. Node VM modules warning của Jest không phải test failure.
 
-Runtime: cấp env theo apps/gateway/.env.example, MongoDB replica set/mongos; không tự đọc .env. npm run api:build → npm run api:start. Startup kiểm config, replica set và createIndexes, không drop index/data; duplicate index phải xử lý có kiểm soát. Readiness kiểm MongoDB/ping, scope auth-api; không chứng minh SMTP/Google/admin/worker/store ready. Backend vẫn loopback, deployment cần HTTPS reverse proxy. Mobile API URL là origin (không thêm /v1), HTTP chỉ cho development; production bắt buộc HTTPS.
+Runtime: cấp env theo apps/backend/.env.example, MongoDB replica set/mongos; không tự đọc .env. npm run api:build → npm run api:start. Startup kiểm config, replica set và createIndexes, không drop index/data; duplicate index phải xử lý có kiểm soát. Readiness kiểm MongoDB/ping, scope auth-api; không chứng minh SMTP/Google/admin/worker/store ready. Backend vẫn loopback, deployment cần HTTPS reverse proxy. Mobile API URL là origin (không thêm /v1), HTTP chỉ cho development; production bắt buộc HTTPS.
 
-Giới hạn: SMTP đồng bộ, accepted không đảm bảo delivered; fail ghi warning không PII/token, người dùng resend, chưa mail queue bền vững. Limiter local cần shared/per-account và proxy trust theo topology trước production. Chưa admin MFA, explicit link Google/email, đặt password Google-only, UI/email-link handler, hoặc native build. SecureStore không bảo vệ tuyệt đối trên máy root/jailbreak; iOS Keychain có thể tồn tại sau reinstall, cần chốt UX/reset dữ liệu và kiểm trên thiết bị. Không dùng requireAuthentication để refresh nền tránh prompt, chính sách biometric là tính năng riêng.
+Giới hạn: SMTP đồng bộ, accepted không đảm bảo delivered; người dùng resend, chưa mail queue bền vững. Limiter local cần shared/per-account và proxy trust theo topology trước production. UI/native Google/link/Google-only password đã có code nhưng chưa native build/Google-SMTP thật; admin MFA chưa làm. Custom scheme cần đánh giá verified links trước production. SecureStore không bảo vệ tuyệt đối trên máy root/jailbreak. Không requireAuthentication cho silent refresh; biometric là tính năng riêng.
 
 Tâm sở hữu Auth/mobile auth, admin UI/API/flags/FlagReader/MFA và nền worker; admin dùng chung danh tính Auth, không có hệ password thứ hai. Thanh sở hữu chat, tài liệu mobile/API và processor; Phát sở hữu lịch/báo cáo nội dung, AI adapter và CI/CD/deploy, không triển khai rollback trong admin. Root tích hợp chỉ Tâm sửa, feature chỉ chủ feature sửa; giao tiếp qua contract/mock theo [kế hoạch triển khai](implementation-plan.md). Vai trò user/viewer/operator/owner không tự cấp từ request body.

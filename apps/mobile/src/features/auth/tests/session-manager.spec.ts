@@ -54,4 +54,17 @@ describe('Mobile session — access memory / refresh secure adapter', () => {
     await manager.logout(); await manager.login({ email: 'next@example.com', password: 'synthetic' });
     expect(saved()).toBe('refresh-1'); expect(manager.getSnapshot().status).toBe('signed-in');
   });
+  it('offline restore không bị login ghi đè refresh cũ nếu chưa xóa phiên explicit', async () => {
+    const { manager, transport, saved } = setup();
+    (transport.refresh as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    await manager.restore();
+    await expect(manager.login({ email: 'next@example.com', password: 'synthetic' })).rejects.toThrow('LOGOUT_REQUIRED');
+    expect(saved()).toBe('initial-refresh'); expect(transport.login).not.toHaveBeenCalled();
+  });
+  it('SecureStore read fail không giả offline và không gửi refresh', async () => {
+    const { manager, storage, transport } = setup();
+    (storage.get as jest.Mock).mockRejectedValueOnce(new Error('device locked'));
+    await manager.restore(); expect(manager.getSnapshot().status).toBe('storage-error');
+    expect(transport.refresh).not.toHaveBeenCalled();
+  });
 });

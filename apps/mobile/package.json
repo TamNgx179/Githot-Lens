@@ -5,14 +5,22 @@
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
+    "android": "expo run:android",
     "typecheck": "tsc --noEmit",
     "test": "jest --runInBand"
   },
   "dependencies": {
+    "react-native-nitro-google-signin": "2.3.0",
+    "react-native-nitro-modules": "0.37.1",
+    "lottie-react-native": "~7.3.8",
+    "lottie-web": "^5.13.0",
     "expo": "57.0.27",
     "react": "19.2.3",
     "react-native": "0.86.0",
-    "@react-native-google-signin/google-signin": "16.1.5",
+    "react-native-svg": "15.15.4",
+    "react-native-safe-area-context": "~5.7.0",
+    "react-dom": "19.2.3",
+    "react-native-web": "~0.21.0",
     "expo-dev-client": "~57.0.19",
     "expo-secure-store": "~57.0.4",
     "expo-sqlite": "~57.0.4"

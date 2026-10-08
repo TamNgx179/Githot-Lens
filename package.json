@@ -4,17 +4,19 @@
   "private": true,
   "workspaces": [
     "apps/mobile",
-    "apps/gateway"
+    "apps/backend"
   ],
   "engines": {
     "node": ">=22.13.0"
   },
   "scripts": {
     "mobile:start": "npm run start --workspace @githot-lens/mobile",
+    "mobile:android": "npm run android --workspace @githot-lens/mobile",
     "mobile:check": "npm run typecheck --workspace @githot-lens/mobile && npm run test --workspace @githot-lens/mobile",
-    "api:build": "npm run build --workspace @githot-lens/gateway",
-    "api:test": "npm run test --workspace @githot-lens/gateway",
-    "api:start": "npm run start --workspace @githot-lens/gateway",
+    "api:build": "npm run build --workspace @githot-lens/backend",
+    "api:test": "npm run test --workspace @githot-lens/backend",
+    "api:start": "npm run start --workspace @githot-lens/backend",
+    "api:start:local": "node --env-file=apps/backend/.env scripts/dev/backend-local.mjs",
     "verify": "npm run mobile:check && npm run api:build && npm run api:test"
   }
 }

@@ -3,7 +3,7 @@ export interface AuthTokens { accessToken: string; refreshToken: string; expires
 export interface RefreshStorage { get(): Promise<string | null>; set(token: string): Promise<void>; clear(): Promise<void> }
 export interface AuthTransport { login(input: LoginInput): Promise<AuthTokens>; google(idToken: string): Promise<AuthTokens>; refresh(token: string): Promise<AuthTokens>; logout(token: string): Promise<unknown> }
 export interface AuthSnapshot { user: UserProfile | null; status: 'signed-out' | 'restoring' | 'signed-in' | 'offline' | 'storage-error' }
-export class AuthFailure extends Error { constructor(public readonly status: number) { super('AUTH_REQUEST_FAILED'); } }
+export class AuthFailure extends Error { constructor(public readonly status: number, public readonly code = 'AUTH_REQUEST_FAILED') { super(code); } }
 export class StaleSessionError extends Error { constructor() { super('SESSION_CHANGED'); } }
 
 /** Chỉ một instance trong app; access token không bao giờ đi qua storage. */
@@ -45,9 +45,10 @@ export class SessionManager {
   }
   async login(input: LoginInput) { return this.signIn(() => this.transport.login(input)); }
   async google(idToken: string) { return this.signIn(() => this.transport.google(idToken)); }
+  async completeOAuth(action: () => Promise<AuthTokens>) { return this.signIn(action); }
   private async signIn(action: () => Promise<AuthTokens>) {
     // Không switch account ngầm; phải logout hoàn tất trước.
-    if (this.snapshot.user || this.refreshing) throw new Error('LOGOUT_REQUIRED');
+    if (this.snapshot.status !== 'signed-out' || this.refreshing) throw new Error('LOGOUT_REQUIRED');
     const generation = ++this.generation;
     this.accessToken = null; await this.write(() => this.storage.clear());
     return this.accept(await action(), generation);
@@ -65,7 +66,12 @@ export class SessionManager {
     const generation = this.generation;
     const task = (async () => {
       await this.writes;
-      const token = await this.storage.get();
+      let token: string | null;
+      try { token = await this.storage.get(); }
+      catch (error) {
+        if (generation === this.generation) { this.accessToken = null; this.update(null, 'storage-error'); }
+        throw error;
+      }
       if (generation !== this.generation) throw new StaleSessionError();
       if (!token) { this.accessToken = null; this.update(null, 'signed-out'); throw new AuthFailure(401); }
       try { return await this.accept(await this.transport.refresh(token), generation); }

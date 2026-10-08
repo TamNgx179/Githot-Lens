@@ -8,17 +8,17 @@ Ngày đối chiếu: **06/10/2026**. Dựa trên PDF 1.1 và tài liệu kỹ t
 
 ### Quyết định đã chốt: lịch native và làm mới trên máy
 
-Theo yêu cầu người dùng ngày 06/10/2026, MVP giữ lõi PDF 1.1; Google OAuth/Calendar REST và sync worker lịch vẫn ngoài phạm vi. **Job tài liệu dài bằng Redis/BullMQ và worker riêng đã được duyệt bổ sung**, không thay xử lý local. Lựa chọn giữ OCR/PDF/thích ứng/quyền/vòng đời/store giúp giữ trọng tâm mobile; không bảo đảm điểm số khi chưa có rubric.
+Theo yêu cầu người dùng, MVP giữ lõi PDF 1.1; Google Calendar OAuth/REST và sync worker lịch ngoài phạm vi, Google OAuth danh tính đã bổ sung. **Job tài liệu dài bằng Redis/BullMQ và worker riêng đã được duyệt bổ sung**, không thay xử lý local. Lựa chọn giữ OCR/PDF/thích ứng/quyền/vòng đời/store giúp giữ trọng tâm mobile; không bảo đảm điểm số khi chưa có rubric.
 
 Google Calendar ↔ kho lịch hệ điều hành do bộ đồng bộ tài khoản quản lý. Lens đọc lại kho đó sau foreground/vào lịch/làm mới và trước thao tác liên quan. Cần lịch thuộc tài khoản đã cấu hình, bật sync và khả năng đọc phù hợp; lịch local không đồng bộ server. Không coi snapshot native là dữ liệu cloud mới nhất. Mốc làm mới là quyết định thiết kế của Lens, không phải bảo đảm Google cập nhật trong bao nhiêu giây. [Calendar Provider](https://developer.android.com/identity/providers/calendar-provider).
 
 Hàng đợi AI foreground, checkpoint tài liệu và làm mới lịch native không đồng nhất với Redis/BullMQ/process độc lập. Query native/CPU nặng phải ngoài luồng UI. Worker server phục vụ đúng job dài đã duyệt: phân tích tài liệu, lưu kết quả tạm để lấy sau, cleanup/đối soát. Không queue hóa chat streaming, ghi lịch native hoặc Google sync để đủ thành phần kiến trúc.
 
-`ContentObserver` là ứng viên nhận tín hiệu kho dữ liệu thay đổi trên Android [S41]. Chưa cài Expo, chưa kiểm bridge/EventKit trên máy thật; không kết luận đã có API listener tương thích. Bắt buộc giữ fallback đọc lại theo vòng đời và thủ công. Không hứa chạy liên tục khi app đóng [S18].
+`ContentObserver` là ứng viên nhận tín hiệu kho dữ liệu thay đổi trên Android [S41]. Chưa cài Expo, chưa kiểm bridge Android trên máy thật; không kết luận đã có API listener tương thích. Bắt buộc giữ fallback đọc lại theo vòng đời và thủ công. Không hứa chạy liên tục khi app đóng [S18].
 
-Đề tài khả thi có điều kiện trong 8 tuần: React Native/Expo/local OCR/PDF/lịch native; API NestJS + worker riêng; Redis/BullMQ, MongoDB và volume tệp riêng trên VPS. Cần POC tuần 1–2, demo thoát app tuần 4 và ưu tiên cắt iOS/phần mở rộng nếu tải công việc tăng.
+Đề tài khả thi có điều kiện trong 8 tuần: React Native/Expo/local OCR/PDF/lịch native; API NestJS + worker riêng; Redis/BullMQ, MongoDB và volume tệp riêng trên VPS. Cần POC tuần 1–2, demo thoát app tuần 4 và ưu tiên cắt phần mở rộng nếu tải công việc tăng.
 
-Android bắt buộc, iOS có điều kiện. Nhóm đã có Tâm, Thanh, Phát làm fullstack và Nam làm docs/báo cáo cuối kỳ. Khả thi còn phụ thuộc thời gian mỗi tuần và kinh nghiệm native/queue. Tuổi, Gemini trả phí/ngân sách và chủ vận hành cần xác nhận.
+Chỉ Android. Nhóm đã có Tâm, Thanh, Phát làm fullstack và Nam làm docs/báo cáo cuối kỳ. Khả thi còn phụ thuộc thời gian mỗi tuần và kinh nghiệm native/queue. Tuổi, Gemini trả phí/ngân sách và chủ vận hành cần xác nhận.
 
 ### Mở rộng so với PDF: job dài server
 
@@ -40,12 +40,12 @@ Các ngưỡng 1 job/bản cài, 5/ngày, 15 phút deadline, 3 lần thực thi,
 | 2. Thay đổi | React Native, lịch hệ thống, không tài khoản | Giữ mobile/lịch native; tài khoản đổi theo yêu cầu mới, không phải PDF bắt buộc |
 | 3. Bối cảnh | Nhiều loại đầu vào, máy yếu, riêng tư | Giữ vấn đề và kế hoạch đo thiết bị |
 | 4. Giải pháp | Đọc chữ → AI → bản nháp → xác nhận | Sơ đồ tạo lịch, xác nhận tại phần mã nền tảng |
-| 5. Công nghệ | Gateway mỏng, PDF trên máy | Giữ local; mở rộng job cloud lưu nội dung tạm có consent, không còn stateless hoàn toàn |
+| 5. Công nghệ | Backend mỏng, PDF trên máy | Giữ local; mở rộng job cloud lưu nội dung tạm có consent, không còn stateless hoàn toàn |
 | 6. Thích nghi | Bộ nhớ/pin/nhiệt/mạng | Ngưỡng thử nghiệm, xử lý tuần tự trước |
 | 7. Chỉ số | Trò chuyện 90%, lịch 18/20, xác nhận 100%, lỗi ≤2% | Tiêu chí có dữ liệu chuẩn và mẫu đếm rõ |
 | 8. Phạm vi | Ảnh/tài liệu/lịch/mất mạng/báo cáo | Giữ yêu cầu; thêm job tài liệu, lấy kết quả sau đóng app và ca JOB-01–36 |
 | 9. Riêng tư | Xác thực, xác nhận, dữ liệu lịch tối thiểu | Tách quyền và sự đồng ý; thời gian bận mặc định |
-| 10. Cửa hàng | Android/iOS, quyền riêng tư, người thử | Danh sách phát hành và yêu cầu nền tảng |
+| 10. Cửa hàng | Android, quyền riêng tư, người thử | Danh sách phát hành và yêu cầu nền tảng |
 | 11. 8 tuần | Thử nền tảng trước, bảo mật/phát hành sau | Xác thực thử từ tuần 1, kiểm thử giới hạn tuần 4–5 |
 | 12. Môn học | Lịch, mã nền tảng, SQLite, thiết bị, phát hành | Giải thích năng lực di động cần thực hiện |
 
@@ -56,18 +56,17 @@ Các ngưỡng 1 job/bản cài, 5/ngày, 15 phút deadline, 3 lần thực thi,
 | R-01 | Lưu/đọc lịch native không bảo đảm dữ liệu cloud mới nhất | Chỉ báo dữ liệu trên máy; Google ↔ OS do bộ đồng bộ tài khoản, OS → Lens qua coordinator làm mới; kiểm local/tắt sync/mất mạng/thu hồi quyền |
 | R-02 | Android cũ không có khả năng lấy chữ PDF mới | API 35+ lấy chữ nếu hỗ trợ; cũ hơn chuyển trang thành ảnh rồi đọc chữ [S07] |
 | R-03 | Không mở nhiều trang trên cùng bộ kết xuất | Tuần tự mặc định; tăng tốc chỉ sau đo và giới hạn tài nguyên [S06] |
-| R-04 | Máy chủ không trạng thái không đủ cho bảo mật hoặc job bền vững | Chat không lưu mặc định; security/job/outbox ở MongoDB, input/result job tạm trong storage riêng [S15–17,S42–46] |
+| R-04 | Máy chủ không trạng thái không đủ cho bảo mật hoặc job bền vững | Chat không lưu mặc định; security/job/outbox ở MongoDB, input/result job tạm trong storage riêng [S15,S16,S42–46] |
 | R-05 | Gói Gemini miễn phí không chỉ cần chính sách quyền riêng tư | Dữ liệu thật dùng trả phí; miễn phí dùng dữ liệu tổng hợp phù hợp điều khoản [S21] |
 | R-06 | Một số sinh viên có thể dưới 18 tuổi | Bản đầu cho người từ 18; phục vụ người nhỏ hơn cần nghiên cứu nhà cung cấp và chính sách mới |
 | R-07 | Mã bản nháp không bảo đảm ghi lịch đúng một lần tuyệt đối | Nhật ký thao tác, trạng thái chưa rõ và kiểm lịch trước thử lại |
 | R-08 | Thư viện xác thực Expo còn thay đổi | Cố định phiên bản, thử sớm; thay bằng mã nền tảng nếu cần, không bỏ xác thực bản thật [S15] |
-| R-09 | Quyền đọc/ghi khác giữa hệ điều hành | Kiểm theo phiên bản; không đọc được không có nghĩa lịch trống [S10–12] |
+| R-09 | Quyền đọc/ghi khác giữa phiên bản Android | Kiểm theo phiên bản; không đọc được không có nghĩa lịch trống [S10,S11] |
 | R-10 | “Ứng dụng không có bí mật” quá tuyệt đối | Không có khóa nhà cung cấp; thông tin bản cài vẫn cần SecureStore và xử lý cài lại [S14] |
 | R-11 | SQLite/vùng riêng không tự là mã hóa đầu cuối | Công bố giới hạn, kiểm sao lưu; mã hóa thêm cần thử tương thích [S13] |
 | R-12 | Có mạng lại khi ứng dụng đóng không bảo đảm gửi ngay | Gửi khi mở lại, có hạn chờ và hỏi lại sự đồng ý [S18] |
 | R-13 | Nhắc việc không chắc đúng phút | Một cơ chế nhắc, kiểm quyền và giới hạn hệ điều hành [S19] |
 | R-14 | Chữ đọc ít không là độ tin cậy được chuẩn hóa | Xem/sửa/chụp lại và xác nhận lịch, không giả chỉ số chính xác |
-| R-15 | Xây dựng iOS từ Windows không thay kiểm mã/thiết bị | EAS hỗ trợ xây dựng; iPhone thật và ký/kiểm vẫn cần [S02,S32] |
 | R-16 | Mở kiểm thử tuần 6 dễ trễ 8 tuần | Chuẩn bị tài khoản tuần 1, đợt giới hạn tuần 4–5 [S29] |
 | R-17 | Nút báo cáo không đủ nếu không ai tiếp nhận | Hộp tiếp nhận, người xử lý, thời hạn lưu và mã yêu cầu xóa [S28] |
 | R-18 | Gửi PDF có thể gửi cả nội dung chưa chọn | Xem rõ dữ liệu/trang được gửi; lưu tệp tại AI nếu có cần quy trình riêng [S40] |
@@ -89,21 +88,18 @@ Tên sản phẩm, thư viện và mã API giữ nguyên để tra cứu; phần
 | --- | --- | --- |
 | S01 | [Bản xây dựng phát triển Expo](https://docs.expo.dev/develop/development-builds/introduction/) | Cần bản riêng để kiểm mã nền tảng; Expo Go không đại diện gói phát hành. |
 | S02 | [Câu hỏi về bản phát triển Expo](https://docs.expo.dev/develop/development-builds/faq/) / [Xây dựng trên dịch vụ EAS](https://docs.expo.dev/build/introduction/) | Có quy trình xây dựng từ Windows; thiết bị và ký ứng dụng vẫn cần chuẩn bị. |
-| S03 | [Tùy chỉnh mã nền tảng](https://docs.expo.dev/workflow/customizing/) | Mô-đun Expo và cấu hình bổ sung phù hợp mã Kotlin/Swift. |
+| S03 | [Tùy chỉnh mã nền tảng](https://docs.expo.dev/workflow/customizing/) | Mô-đun Expo và cấu hình bổ sung phù hợp mã Kotlin. |
 | S04 | [Nhận dạng chữ trên Android](https://developers.google.com/ml-kit/vision/text-recognition/v2/android) | Chọn mô hình Latin đóng gói để dùng khi mất mạng; xét mức Android tối thiểu cùng Expo. |
 | S05 | [Ngôn ngữ nhận dạng chữ](https://developers.google.com/ml-kit/vision/text-recognition/v2/languages) | Có tiếng Việt; chất lượng trên ảnh cụ thể vẫn phải đo. |
 | S06 | [Kết xuất PDF trên Android](https://developer.android.com/reference/android/graphics/pdf/PdfRenderer) | Kiểm vòng đời trang, đóng tài nguyên và giới hạn xử lý đồng thời. |
 | S07 | [Trang PDF trên Android](https://developer.android.com/reference/android/graphics/pdf/PdfRenderer.Page) | Lấy chữ trực tiếp có từ API 35; kiểm hệ điều hành đang chạy, không dựa vào API đích. |
-| S08 | [Trang PDF trên iOS](https://developer.apple.com/documentation/pdfkit/pdfpage) | Ứng viên xử lý PDF; trang Apple cần JavaScript nên chi tiết phải xác minh bằng bộ công cụ thực tế. |
-| S09 | [Trạng thái nhiệt Android](https://developer.android.com/reference/android/os/PowerManager) / [Trạng thái nhiệt iOS](https://developer.apple.com/documentation/foundation/processinfo/thermalstate-swift.enum) | Dùng mức cảnh báo nhiệt, không giả nhiệt độ °C; phần iOS cần thử thực tế. |
+| S09 | [Trạng thái nhiệt Android](https://developer.android.com/reference/android/os/PowerManager) | Dùng mức cảnh báo nhiệt, không giả nhiệt độ °C. |
 | S10 | [Lịch trong Expo](https://docs.expo.dev/versions/latest/sdk/calendar/) | Giao tiếp hiện hành và cũ khác nhau; kiểm quyền và phiên bản thư viện. |
 | S11 | [Lịch hệ thống Android](https://developer.android.com/identity/providers/calendar-provider) | Đọc/ghi trực tiếp và biểu mẫu hệ thống khác quyền; tài khoản/đồng bộ thuộc hệ điều hành. |
-| S12 | [Quyền lịch trên iOS](https://developer.apple.com/documentation/eventkit/accessing-calendar-using-eventkit-and-eventkitui) | Cần kiểm quyền đọc/ghi/chỉ ghi trên các phiên bản iOS. |
 | S13 | [SQLite trong Expo](https://docs.expo.dev/versions/latest/sdk/sqlite/) | Kiểm giao dịch bất đồng bộ và ghi đồng thời; mã hóa không mặc định bật. |
 | S14 | [Lưu thông tin bảo mật](https://docs.expo.dev/versions/latest/sdk/securestore/) | Hành vi sao lưu/gỡ ứng dụng khác nền tảng; không dùng làm kho hội thoại. |
 | S15 | [Xác thực ứng dụng trong Expo](https://docs.expo.dev/versions/latest/sdk/app-integrity/) | Thư viện còn thử nghiệm sớm, có thể thay đổi; cố định phiên bản và thử bản phân phối thật. |
 | S16 | [Yêu cầu Play Integrity](https://developer.android.com/google/play/integrity/standard) | Máy chủ phải kiểm kết quả và dấu kiểm nội dung; kiểm ở ứng dụng không bảo vệ máy chủ. |
-| S17 | [Thiết lập ứng dụng Attest](https://developer.apple.com/documentation/devicecheck/establishing-your-app-s-integrity) / [Kiểm ứng dụng tại máy chủ](https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server) | Cần quản lý khóa/bộ đếm; xác minh chi tiết bằng thiết bị và bộ công cụ Apple. |
 | S18 | [Tác vụ nền Expo](https://docs.expo.dev/versions/latest/sdk/background-task/) | Hệ điều hành quyết định lịch chạy; không bảo đảm gửi ngay khi ứng dụng bị đóng. |
 | S19 | [Thông báo Expo](https://docs.expo.dev/versions/latest/sdk/notifications/) | Kiểm quyền, cấu hình và giới hạn thời điểm nhận trên thiết bị. |
 | S20 | [Thông tin thiết bị](https://docs.expo.dev/versions/latest/sdk/device/) / [Thông tin pin](https://docs.expo.dev/versions/latest/sdk/battery/) / [Thông tin mạng](https://docs.expo.dev/versions/latest/sdk/netinfo/) | Đo tín hiệu thực; thiếu thông tin thì xử lý bảo thủ, không suy hiệu năng từ tên máy. |
@@ -118,13 +114,9 @@ Tên sản phẩm, thư viện và mã API giữ nguyên để tra cứu; phần
 | S29 | [Kiểm thử tài khoản cá nhân](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en) | Tài khoản thuộc diện cần 12 người liên tục 14 ngày; không tự động được quyền chính thức. |
 | S30 | [Khai báo an toàn dữ liệu](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en) | Xét dữ liệu rời thiết bị và SDK; khai báo khớp hành vi thực tế. |
 | S31 | [Trang bộ nhớ Android 16 KB](https://developer.android.com/guide/practices/page-sizes) | Kiểm thư viện và đóng gói/chạy thực tế, không chỉ xây dựng thành công. |
-| S32 | [Đăng ký Apple](https://developer.apple.com/programs/enroll/) / [Đăng ký Google Play](https://support.google.com/googleplay/android-developer/answer/6112435?hl=en) | Tham khảo Apple 99 USD/năm, Play 25 USD đăng ký; kiểm giá/miễn giảm lúc thanh toán. |
-| S33 | [Hướng dẫn duyệt ứng dụng Store](https://developer.apple.com/app-store/review/guidelines/) | Xin đồng ý trước gửi AI bên thứ ba; xét quyền riêng tư và chức năng thực. |
-| S34 | [Khai báo quyền riêng tư Apple](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy/) | Xét toàn bộ SDK/máy chủ/AI, không chọn không thu thập chỉ vì lưu trên máy. |
-| S35 | [Yêu cầu nộp ứng dụng Apple](https://developer.apple.com/news/upcoming-requirements/) | Xcode 26+/SDK iOS 26+ theo yêu cầu từ 28/04/2026; mức cài tối thiểu là vấn đề riêng. |
+| S32 | [Đăng ký Google Play](https://support.google.com/googleplay/android-developer/answer/6112435?hl=en) | Kiểm phí đăng ký và điều kiện tài khoản lúc thanh toán. |
 | S36 | [Nộp ứng dụng qua EAS](https://docs.expo.dev/deploy/submit-to-app-stores/) | Tải gói lên không tương đương được duyệt hoặc phát hành. |
 | S37 | [Chọn ảnh](https://docs.expo.dev/versions/latest/sdk/imagepicker/) / [Chọn tài liệu](https://docs.expo.dev/versions/latest/sdk/document-picker/) / [Quản lý tệp](https://docs.expo.dev/versions/latest/sdk/filesystem/) | Kiểm quyền đọc, tệp từ nhà cung cấp và sao chép; không giả luôn có đường dẫn cục bộ. |
-| S38 | [Yêu cầu SDK Apple](https://developer.apple.com/support/third-party-SDK-requirements/) | Kiểm bản kê quyền riêng tư, lý do API và chữ ký theo thư viện thật. |
 | S39 | [Chuẩn bị xét duyệt Play](https://support.google.com/googleplay/android-developer/answer/9859455?hl=en) | Khai báo nội dung, độ tuổi, quảng cáo và hướng dẫn truy cập. |
 | S40 | [Quản lý tệp Gemini](https://ai.google.dev/gemini-api/docs/files) | Nếu dùng lưu tệp phía AI phải bổ sung vòng đời và dọn tệp. |
 | S41 | [ContentObserver Android](https://developer.android.com/reference/android/database/ContentObserver) | Cơ chế thông báo thay đổi dữ liệu; bridge lịch cụ thể và xử lý tín hiệu phải thử trên máy thật, không thay fallback đọc lại. |
@@ -134,7 +126,7 @@ Tên sản phẩm, thư viện và mã API giữ nguyên để tra cứu; phần
 | S45 | [Job idempotent](https://docs.bullmq.io/patterns/idempotent-jobs) | Retry cần kết quả nhất quán; provider billing exactly-once không được suy ra. |
 | S46 | [BullMQ production](https://docs.bullmq.io/guide/going-to-production) | Cấu hình persistence/AOF và noeviction, kiểm reconnect/graceful shutdown và giới hạn dữ liệu queue. |
 
-Các trang Apple S08/S09/S12/S17 không trả đầy đủ nội dung trong công cụ đọc do yêu cầu JavaScript. Chi tiết mã, quyền, khóa và bộ đếm cần xác minh bằng tài liệu/bộ công cụ Apple khi thử nghiệm. Không coi chúng là tính năng đã kiểm bằng mã thực thi.
+Phạm vi và nghiệm thu hiện chỉ áp dụng Android; không có cổng phát hành nền tảng khác.
 
 ## Thử nghiệm bắt buộc và phương án nếu không đạt
 
@@ -145,7 +137,6 @@ Các trang Apple S08/S09/S12/S17 không trả đầy đủ nội dung trong côn
 | Trả lời xuất hiện dần | Tuần 1–2 | Máy thật nhận dữ liệu/hủy/lỗi, không thực hiện đề xuất chưa đầy đủ | Dùng kết nối đã kiểm hoặc phản hồi đầy đủ, công bố thay đổi |
 | Play Integrity | Bắt đầu tuần 1, kiểm tuần 2 | Bản thật hợp lệ, nội dung sai/gửi lại bị chặn | Sửa cấu hình/mã nền tảng; chưa đạt chỉ gọi bản thử |
 | Quyền lịch và phục hồi ghi | Tuần 1/4 | Từ chối/chỉ ghi/thu hồi/ứng dụng đóng sau lưu | Biểu mẫu thủ công, không báo kết quả giả |
-| iOS | Quyết định cuối tuần 1 | Thiết bị/tài khoản/EAS/lịch/PDF/xác thực | Chỉ Android, không dành tuần 8 cứu iOS |
 | Thích nghi thiết bị | Tuần 3–5 | Ba nhóm máy, số liệu và cách xử lý cố định để so | Hạ giới hạn bảo thủ, không khẳng định tăng tốc chưa đo |
 | Gemini trả phí/ngân sách | Trước dữ liệu thật | Chủ thanh toán, thị trường/tuổi/mô hình/giới hạn | Dữ liệu tổng hợp đến khi được phép; đổi nhà cung cấp cần nghiên cứu lại |
 | Cloud job độc lập app | POC tuần 1–2, demo tuần 4 | API/worker hai process, accepted/outbox/owner và đóng app lấy result | Thu hẹp text-only trước; không đạt thì xin duyệt hoãn cloud, không bỏ local |
@@ -174,7 +165,7 @@ Có quy trình thay khóa, xử lý lạm dụng và chi phí chưa rõ. Hạn m
 
 ## Những điều chưa thể kết luận
 
-Đã biết nhóm có Tâm, Thanh, Phát làm fullstack và Nam làm docs/báo cáo/slide cuối kỳ. Chưa biết thời gian mỗi tuần, biến thể Vivo/OS, iPhone/tài khoản, loại tài khoản Play, ngân sách, cấu hình VPS/storage, chủ vận hành và rubric môn học. Chưa có số liệu tương thích, nhiệt, thời gian, recovery/queue/storage cost, độ trễ Google → OS → Lens hoặc kết quả duyệt.
+Đã biết nhóm có Tâm, Thanh, Phát làm fullstack và Nam làm docs/báo cáo/slide cuối kỳ. Chưa biết thời gian mỗi tuần, biến thể Vivo/OS, tài khoản, loại tài khoản Play, ngân sách, cấu hình VPS/storage, chủ vận hành và rubric môn học. Chưa có số liệu tương thích, nhiệt, thời gian, recovery/queue/storage cost, độ trễ Google → OS → Lens hoặc kết quả duyệt.
 
 Nếu mở thị trường mới, kiểm pháp lý/quyền riêng tư là công việc riêng; danh sách kỹ thuật không thay tư vấn pháp lý. Không có tài liệu nào bảo đảm được cửa hàng duyệt.
 
@@ -207,26 +198,30 @@ POC/gate mới: admin role/MFA/revision/stale/CSRF; deploy lock/mount probe/drai
 
 ## Scope mới: tài khoản và Google identity
 
-User yêu cầu register/login/Google OAuth/password/role và giao Tâm. Khác PDF 1.1 không tài khoản, nhưng giữ SQLite/mobile OCR/lịch native. Google sign-in không Google Calendar scope. Android native sign-in cần development build/client ID/package/SHA phù hợp; backend xác minh ID token và subject, không auto link cùng email. iOS phải đánh giá Guideline 4.8; có account thì thêm deletion/privacy/web deletion resource.
+User yêu cầu register/login/Google OAuth/password/role và giao Tâm. Khác PDF 1.1 không tài khoản, nhưng giữ SQLite/mobile OCR/lịch native. Ngày 08/10 quyết định mới thay browser callback bằng native Credential Manager Android; nonce challenge BE, Google ID token verification, không client secret/Calendar scope. Có account cần deletion/privacy/web deletion resource.
 
-Nguồn: [Google backend verification](https://developers.google.com/identity/sign-in/android/backend-auth), [Expo Google Sign-In setup](https://react-native-google-signin.github.io/docs/setting-up/expo), [Expo OAuth](https://docs.expo.dev/guides/authentication/), [Play deletion](https://support.google.com/googleplay/android-developer/answer/13327111), [Apple review](https://developer.apple.com/app-store/review/guidelines/), [NestJS MongoDB/schema](https://docs.nestjs.com/techniques/mongodb).
+Nguồn: [Google backend verification](https://developers.google.com/identity/sign-in/android/backend-auth), [Expo Google Sign-In setup](https://react-native-google-signin.github.io/docs/setting-up/expo), [Expo OAuth](https://docs.expo.dev/guides/authentication/), [Play deletion](https://support.google.com/googleplay/android-developer/answer/13327111), [NestJS MongoDB/schema](https://docs.nestjs.com/techniques/mongodb).
 
 Lượt scaffold ban đầu chỉ package/folder/module/schema; lượt Auth sau đã triển khai nghiệp vụ BE và mobile session. Mẫu MR đã được nhóm cung cấp trực tiếp và lưu nguyên cấu trúc bốn mục What changed / Why / Verification evidence / How to re-test. Đây không là bằng chứng validator đã chạy: chưa có scripts/git/validate-mr-description.sh trong harness local và CI gate của project chưa triển khai.
 
 ## Phiên bản scaffold và bằng chứng hiện tại
 
-Expo 57.0.27, React 19.2.3, React Native 0.86.0, NestJS 12.1.2, @nestjs/mongoose 12.0.0, @nestjs/jwt 12.0.2, Google Sign-In native 16.1.5 và google-auth-library 11.1.0; phiên bản resolved transitive trong package-lock.json. SDK mapping được đối chiếu tài liệu Expo và bundledNativeModules; npm workspaces là khung hiện tại. Node kiểm thực tế 22.16.0.
+Expo 57.0.27, React 19.2.3, React Native 0.86.0, NestJS 12.1.2, @nestjs/mongoose 12.0.0, @nestjs/jwt 12.0.2 và google-auth-library 11.1.0; phiên bản resolved trong package-lock.json. Ngày 08/10 chuyển mobile sang react-native-nitro-google-signin 2.3.0 và react-native-nitro-modules 0.37.1, Android Credential Manager. Node kiểm thực tế 22.16.0. Không Firebase hoặc Google server code exchange trong mobile.
 
-npm audit sau triển khai Auth báo 43 cảnh báo (27 moderate/16 high), trong cây Expo/React Native và Jest/tooling; không suy thành tất cả đều exploit ở mobile runtime hoặc đã an toàn. Không chạy audit fix --force khi đề xuất hạ SDK/RN cũ không tương thích. Phát/Tâm cần review advisory/patch/upgrade có tests trước production; đây là rủi ro chưa giải quyết, không gate pass.
+npm install ngày 08/10 báo 42 cảnh báo (27 moderate/15 high), trong cây Expo/React Native và Jest/tooling; không suy thành tất cả đều exploit ở mobile runtime hoặc đã an toàn. Không chạy audit fix --force khi đề xuất hạ SDK/RN cũ không tương thích. Phát/Tâm cần review advisory/patch/upgrade có tests trước production; đây là rủi ro chưa giải quyết, không gate pass.
 
 Đã có mobile session tests/typecheck và backend HTTP/transaction tests trên MongoDB replica set tạm, khác test scaffold cũ. SMTP/Google external boundary mock, chưa email/Google thật hoặc native build; readiness chỉ scope auth-api, không production/store readiness.
 
 ## Chốt token mobile và cấu trúc Auth
 
-Người dùng duyệt hướng theo nền tảng: mobile refresh trong Expo SecureStore, access chỉ memory; web refresh HttpOnly cookie. SecureStore dùng Android Keystore/iOS Keychain, không bảo đảm máy root/jailbreak; iOS có thể giữ dữ liệu sau uninstall. Chọn WHEN_UNLOCKED_THIS_DEVICE_ONLY, không requireAuthentication cho silent refresh; cần device tests và UX khi storage bị khóa/reinstall. Không lưu token SQLite/AsyncStorage. [Expo SecureStore](https://docs.expo.dev/versions/latest/sdk/securestore/).
+Người dùng duyệt hướng theo nền tảng: mobile refresh trong Expo SecureStore, access chỉ memory; web refresh HttpOnly cookie. SecureStore dùng Android Keystore; cần kiểm máy root, khóa thiết bị và reinstall. Chọn WHEN_UNLOCKED_THIS_DEVICE_ONLY, không requireAuthentication cho silent refresh; cần device tests và UX khi storage bị khóa/reinstall. Không lưu token SQLite/AsyncStorage. [Expo SecureStore](https://docs.expo.dev/versions/latest/sdk/securestore/).
 
 BE rotation/reuse detection cho public client, atomic CAS; reset/revoke có transaction/authVersion fence, password Argon2id 19 MiB/2 lượt/parallelism 1. Native refresh single-flight/generation; lost response có thể yêu cầu login lại. Không gọi phương án nào an toàn tuyệt đối hoặc thống kê thị phần từ docs. [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html), [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
 
-Native Google package 16.1.5 SignInParams hiện chỉ loginHint, chưa nonce do Lens phát hành; server dùng google-auth-library verify signature/aud/iss/exp + email_verified/sub. Không auto-merge trùng email. Chưa claim ID-token replay binding, explicit account linking hoặc Google-only password đã làm. [Google backend verification](https://developers.google.com/identity/sign-in/web/backend-auth).
+Native Google dùng challenge 5 phút + nonce, ID token verification; reauth proof 2 phút. Link explicit verified email, không tự merge. Browser routes cũ chỉ tương thích và không bật nếu thiếu ID/secret; không dùng ở UI. Native SDK/provider/khóa ký thật chưa được kiểm. [Expo Google authentication](https://docs.expo.dev/guides/google-authentication/), [Nitro usage](https://react-native-nitro-google-sign-in.github.io/docs/guide/usage), [Google backend verification](https://developers.google.com/identity/sign-in/android/backend-auth).
 
-NestJS 12 là ESM: gateway package type=module, TypeScript NodeNext, import tương đối .js, Jest ESM/ts-jest không emit dist-test. BE src/features là feature modules; src/infrastructure config/database. FE src là React/TS, modules chỉ Expo local native modules, không phải layer nghiệp vụ thứ hai. [NestJS modules](https://docs.nestjs.com/modules), [Expo autolinking](https://docs.expo.dev/modules/autolinking/).
+Concurrency BullMQ giới hạn số job một consumer xử lý đồng thời, không tự đảm bảo chỉ một process toàn hệ thống. MVP chốt một consumer/container với concurrency 5 và singleton lease/fencing; CD drain/stop cũ trước claim mới. Global concurrency (nếu phiên bản hỗ trợ) là lớp giới hạn thêm, không thay singleton. Worker hiện vẫn scaffold. [BullMQ concurrency](https://docs.bullmq.io/guide/workers/concurrency).
+
+Tham khảo TikTok người dùng gửi là animation/app giao hàng tông kem/cam, không màn Auth. Lens chỉ lấy cảm hứng splash/bo góc/chuyển động, dùng minh họa SVG gốc và form 30–70 theo yêu cầu; không sao chép asset/video. Intro hỗ trợ Reduce Motion. [React Native Animated](https://reactnative.dev/docs/animated).
+
+NestJS 12 là ESM: backend package type=module, TypeScript NodeNext, import tương đối .js, Jest ESM/ts-jest không emit dist-test. BE src/features là feature modules; src/infrastructure config/database. FE src là React/TS, modules chỉ Expo local native modules, không phải layer nghiệp vụ thứ hai. [NestJS modules](https://docs.nestjs.com/modules), [Expo autolinking](https://docs.expo.dev/modules/autolinking/).
