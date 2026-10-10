@@ -1,5 +1,38 @@
 # Đặc tả sản phẩm và hệ thống — Githot Lens
 
+## Bổ sung 09/10/2026: điều hướng, hồ sơ và thông báo đẩy
+
+Chốt cuối 10/10: giữ nguyên email/password cho đăng nhập và đăng ký; không chuyển username, không migration tài khoản. Change password chuyển ra mục Account trên Profile, Edit profile chỉ chỉnh thông tin cá nhân/ảnh. `GET/PATCH users/me` trả `canChangePassword`, true khi có mật khẩu và không có Google identity; FE thiếu field/loading/lỗi không hiện mục này. BE chặn change-password của Google OAuth với 403 `GOOGLE_PASSWORD_UNSUPPORTED`, kể cả account Google đã có mật khẩu hoặc có proof cũ. Không thay luồng quên mật khẩu/email trong lượt này.
+
+Cập nhật 10/10: tài khoản `hasPassword=false` (Google-only) ẩn toàn bộ phần đổi/tạo mật khẩu; Google chỉ xuất hiện ở đăng nhập, không nút liên kết/xác minh trong UI. Tài khoản có mật khẩu đổi bằng mật khẩu hiện tại, dialog nền surface trung tính, từng ô current/new/confirm có nút con mắt độc lập. Form cá nhân dùng nhãn ngoài ô bo mềm; không thêm chú thích tĩnh. BE vẫn giữ kiểm chứng bảo mật và revoke phiên khi đổi mật khẩu. **Giới hạn mới:** xóa Google-only hiện không có luồng UI hoàn tất sau khi bỏ reauth; dialog thông báo chưa hỗ trợ, không gọi DELETE thiếu proof. Phải bổ sung phương thức xác nhận riêng cho xóa Google-only trước phát hành, không coi đây là đáp ứng đầy đủ yêu cầu xóa tài khoản của store.
+
+Mục này thay yêu cầu cũ “không push notification bắt buộc”: FCM là tính năng tùy chọn; polling foreground vẫn là nguồn trạng thái khi push không đến. UI/DTO/API hồ sơ và đăng ký thiết bị đã có; gửi FCM thật và hook worker cần cấu hình/kiểm thử tiếp.
+
+- UI dùng React Native Paper + React Navigation, tab custom dạng capsule, nút `+` nhô cao. Tab Chat · Tài liệu · Lịch · Hồ sơ; `+` mở menu, không phải screen. Các nghiệp vụ chưa có hiển thị đang phát triển, không giả tạo lịch/upload thành công.
+- Orange & Cream theo yêu cầu đồng bộ Auth: nền sáng `#FFF8F3`, surface trắng, primary cam `#C14B12`, chữ `#292725`, phụ `#74665D`; nền tối nâu `#19130F`, surface `#251C16`, primary cam sáng `#FFB68D`, chữ `#F6EEE8`. Icon + nhãn + dấu chọn, vùng bấm ≥48dp, safe-area và cuộn. Giữ minh họa Auth đã duyệt; màu tím ảnh tham khảo chỉ dùng tham khảo bố cục, không dùng trong project.
+- `GET/PATCH /v1/users/me`: owner từ session, allowlist tên ≤80, điện thoại tùy chọn ≤24, địa chỉ tùy chọn ≤240; không sửa email/role qua form, không xin danh bạ/vị trí. Không gửi avatar/phone/address cho AI. Validation/mất mạng giữ input và không báo đã lưu.
+- Avatar photo picker → cắt vuông → JPEG 256×256, input tối đa 128 KiB. BE decode, kiểm pixels/size rồi re-encode loại EXIF/GPS, lưu thumbnail data URI trong Users MongoDB; không object storage. Có xóa ảnh; ảnh giả/quá lớn/khác định dạng trả 400.
+- Sau đăng nhập có hai lựa chọn Light/Dark và EN/VN bằng nút chọn trượt; tôn trọng Reduce Motion. Tùy chọn system cũ chuyển về Light. SQLite chỉ lưu tùy chọn hiển thị của thiết bị, không token/PII. Auth có dịch nhãn/validation chính; email/provider copy riêng. Không tuyên bố mọi nội dung bên thứ ba đã được dịch. Cần kiểm persistence và UI font lớn/keyboard trên Android thật.
+- Profile nhóm thông tin tài khoản, tùy chọn, chính sách và thao tác phiên. Edit profile là trang riêng, không có thanh tab: avatar, tên hiển thị (không phải username đăng nhập duy nhất), điện thoại, địa chỉ và đổi/tạo mật khẩu; email chỉ đọc. Rời form chưa lưu cần xác nhận; lỗi mạng giữ bản nháp và cho thử lại; trở về Profile đọc lại dữ liệu. Bỏ nút liên kết Google và subtitle cũ.
+- Khung hồ sơ căn giữa: avatar → tên/email → nút Edit profile viền bên dưới. Chỉ hiển thị đăng xuất phiên hiện tại; bỏ nút đăng xuất mọi thiết bị trên UI (API revoke-all vẫn phục vụ bảo mật). Delete account là nút nền đỏ riêng, vẫn mở bước xác nhận danh tính, không xóa ngay khi chạm.
+- Profile dùng Auth API hiện có cho đổi mật khẩu, logout và delete bằng mật khẩu hiện tại. Backend vẫn giữ contract proof Google 2 phút và logout-all nội bộ; UI không dùng reauth hoặc tạo mật khẩu cho Google-only, theo cập nhật 10/10 phía trên. Xóa User xóa luôn avatar/thiết bị, không xóa lịch OS. Policy/terms trong app là bản prototype; store cần URL chính sách công khai, liên hệ và thời hạn thực tế.
+- Push dùng `expo-notifications` native FCM token và `firebase-admin` ở NestJS, không Expo Push gateway. Xin quyền khi bật; bị từ chối hoặc thiếu config hiển thị lỗi/chưa cấu hình, không bật giả. Credentials server chỉ runtime, không env public/mobile.
+- `POST/DELETE /v1/notifications/devices`: installation ID ngẫu nhiên, token private, tối đa 5 thiết bị/user, đăng ký idempotent, chuyển account gỡ binding cũ, unique token giữa users. Gắn sessionId để logout-all/reset/expiry không gửi tới phiên cũ. Làm mới token khi mount/foreground/SDK rotation; không hứa rotation được cập nhật khi app đóng.
+- Lock-screen text chung, payload chỉ kind/jobId, không nội dung AI/tài liệu/email/phone/address. Tap chỉ mở app; đọc kết quả phải kiểm owner qua API, không tự ghi lịch. Offline/denied/force-stop/push mất: foreground refetch, không hứa đúng giây.
+- `sendJobReady` là service nội bộ, không endpoint gửi tùy ý. Hook completed → outbox/dedupe thuộc worker tương lai: **một consumer duy nhất, concurrency/global active ≤5**, retry ≤3 với backoff/jitter. Token invalid dọn ngay; push lỗi không đổi job completed thành failed. Phát giữ nhắc lịch local, không nhắc trùng qua FCM.
+
+| Ca lỗi | Xử lý |
+| --- | --- |
+| Không session, role/userId lạ hoặc dữ liệu sai | 401/400, owner lấy server; không sửa account khác |
+| JPEG giả/vượt pixels/128KiB/metadata | Reject ảnh lỗi, re-encode ảnh hợp lệ bỏ metadata |
+| Double submit/mất response/mạng đứt | Khóa submit; không retry ghi tự động, giữ input và đọc lại hồ sơ |
+| Hủy picker/từ chối thông báo | Không upload; chỉ dẫn Settings, app vẫn chạy |
+| Chưa FCM config | Không báo push active; auth/profile vẫn hoạt động |
+| Token/account đổi hoặc logout/reset/delete | Binding private + kiểm phiên, không lộ user cũ |
+| Push mất/trùng/app đóng | Refetch owner khi mở; không coi push là dữ liệu nguồn |
+| Dark/VI/font lớn/máy nhỏ/keyboard | Kiểm contrast, cuộn, safe-area và vùng bấm trên máy thật |
+
+
 Phiên bản 3.0 đề xuất · 06/10/2026 · giữ lõi mobile/lịch native theo PDF 1.1, bổ sung job tài liệu cloud được người dùng duyệt. Đây là yêu cầu để triển khai, **chưa phải mô tả chức năng đã hoạt động**. Xem [kiến trúc tổng quan](architecture.md), [nghiên cứu](research.md) và [yêu cầu phát hành](store-release.md).
 
 ## Mục tiêu

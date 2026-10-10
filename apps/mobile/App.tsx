@@ -1,7 +1,9 @@
 import { StatusBar } from 'react-native';
 import { AuthRoot } from './src/features/auth/screens/AuthScreen';
 import { AppProviders } from './src/app/AppProviders';
+import { useTheme } from 'react-native-paper';
+function ThemedStatusBar() { const theme = useTheme(); return <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'}/>; }
 
 export default function App() {
-  return <AppProviders><StatusBar barStyle="dark-content"/><AuthRoot/></AppProviders>;
+  return <AppProviders><ThemedStatusBar/><AuthRoot/></AppProviders>;
 }

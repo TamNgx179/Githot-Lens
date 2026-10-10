@@ -9,3 +9,5 @@ node_modules/
 apps/mobile/android/
 apps/mobile/ios/
 coverage/
+**/google-services.json
+**/*firebase-adminsdk*.json

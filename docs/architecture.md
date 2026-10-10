@@ -1,5 +1,24 @@
 # Kiến trúc kỹ thuật — Githot Lens
 
+## Hồ sơ và push — cập nhật 09/10/2026
+
+Đường liền có source; đường đứt là hook worker **chưa triển khai**. Không thêm worker thứ hai, không đổi lịch native thành backend sync.
+
+```mermaid
+flowchart LR
+  A["Android\nPaper + thanh tab"] -->|"HTTPS · bearer"| B["NestJS\nUsers / Notifications"]
+  A --> P["SQLite\ntheme / ngôn ngữ"]
+  A --> S["SecureStore\nrefresh / installation ID"]
+  B --> M[("MongoDB\nUsers / avatar / thiết bị")]
+  B -->|"firebase-admin"| F["FCM"]
+  F -->|"thông báo chung"| A
+  W["Worker duy nhất\nconcurrency 5"] -. "outbox / retry ≤3" .-> B
+  A --> I["Android photo picker"]
+```
+
+MainNavigator có native stack `MainTabs → EditProfile`; trang chỉnh sửa nằm ngoài thanh tab. Profile/EditProfile dùng useProfile gọi AuthApi qua SessionManager (access memory, refresh SecureStore), đọc lại khi focus; form giữ bản nháp và chặn rời trang chưa lưu. PreferencesProvider quản Light/Dark và EN/VN, AppIcon dùng Lucide chung; AnimatedChoice tôn trọng Reduce Motion. Users DTO + session guard kiểm owner, sharp chuẩn hóa ảnh trước lưu. Notifications lưu token private/sessionId, sender kiểm active/opt-in/phiên chưa revoke. FCM delivery thật và processor chưa kiểm; Chat/Tài liệu/Lịch hiện empty-state. MCP diagram chỉ suy ra folder và không đọc được field; sơ đồ này được đối chiếu source, không coi scaffold là dịch vụ chạy thật.
+
+
 Trạng thái · 08/10/2026: **Auth BE, session và UI mobile đã có code**; AI/lịch/jobs/admin/worker/CD vẫn mục tiêu/khung. Auth có MongoDB/transaction/JWT/RBAC, native Google Credential Manager/nonce challenge và email deep link; chưa native/provider thật/production. Phần mô tả sản phẩm nằm trong [đặc tả](product-spec.md).
 
 ## Kiến trúc tổng quan

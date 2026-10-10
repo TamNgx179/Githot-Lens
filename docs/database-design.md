@@ -1,5 +1,12 @@
 # Thiết kế dữ liệu — Githot Lens
 
+## Hồ sơ và thiết bị push — 09/10/2026
+
+Users bổ sung displayName (80), phone (24), address (240), avatar JPEG chuẩn hóa ≤256×256/input ≤128 KiB và pushEnabled mặc định false. Optional fields xóa được; email/roles/status/authVersion không nằm PATCH DTO. Data URI MongoDB chỉ cho thumbnail nhỏ, không ảnh chat/PDF; JSON request giới hạn 256 KiB, không object storage/DB server thứ hai.
+
+pushDevices embedded/select:false gồm installationId, FCM token, sessionId, updatedAt; tối đa 5/user bằng pipeline atomic. Unique partial index pushDevices.token khi field tồn tại; account mới gỡ binding cũ. Sender kiểm active session/authVersion/expiry và last-seen ≤30 ngày; quá hạn không gửi, chưa có TTL purge token nền. Invalid token bị pull. Unique race fail an toàn và foreground đăng ký lại; không trả/log token. Xóa Users trong transaction xóa luôn avatar/devices. Tâm sở hữu schema Users; Thanh dùng contract thiết bị, không sửa schema chung. SQLite mới chỉ chứa theme/ngôn ngữ thiết bị, không PII/token.
+
+
 Ngày 06/10/2026 · Auth đã đăng ký model/index và kiểm transaction trên MongoDB replica set tạm; job/flags/storage vẫn thiết kế mục tiêu, chưa DB production. Xem [spec](product-spec.md), [kiến trúc](architecture.md) và [CD/rollback](product-spec.md#cd-va-rollback-tren-vps).
 
 ## Vì sao có SQLite và MongoDB?

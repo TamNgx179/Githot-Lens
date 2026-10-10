@@ -23,6 +23,7 @@ import { OAuthAttempt } from '../src/features/oauth/schemas/oauth-attempt.schema
 import { OAuthGrant } from '../src/features/oauth/schemas/oauth-grant.schema.js';
 import { OAuthIdentity } from '../src/features/oauth/schemas/oauth-identity.schema.js';
 import { pkceHash } from '../src/features/auth/services/browser-oauth.service.js';
+import sharp from 'sharp';
 
 describe('Auth HTTP + MongoDB transaction thực', () => {
   let app: INestApplication, mongo: MongoMemoryReplSet;
@@ -64,6 +65,50 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
     const call = mobile('google/native/start').send({ purpose });
     return (await (token ? call.auth(token, { type: 'bearer' }) : call).expect(201)).body;
   }
+  it('profile: owner-only, allowlist, optional fields and avatar limits', async () => {
+    const a = await account('profile-a@example.com'), b = await account('profile-b@example.com');
+    const patch = (body: object, token?: string) => {
+      const call = request(app.getHttpServer()).patch('/v1/users/me').send(body);
+      return token ? call.auth(token, { type: 'bearer' }) : call;
+    };
+    await patch({ displayName: 'Tam' }).expect(401);
+    await patch({ roles: ['owner'] }, a.accessToken).expect(400);
+    await patch({ phone: 'invalid phone' }, a.accessToken).expect(400);
+    await patch({ displayName: null, pushEnabled: null }, a.accessToken).expect(400);
+    await patch({ avatar: 'data:image/svg+xml;base64,abc' }, a.accessToken).expect(400);
+    await patch({ avatar: 'data:image/jpeg;base64,YWJjZA==' }, a.accessToken).expect(400);
+    const result = await patch({ displayName: '  Tâm  ', phone: '+84 123456789', address: 'HCM', avatar: '', pushEnabled: true }, a.accessToken).expect(200);
+    expect(result.body.displayName).toBe('Tâm'); expect(result.body.phone).toBe('+84 123456789');
+    expect(result.body.passwordHash).toBeUndefined(); expect(result.body.pushDevices).toBeUndefined();
+    expect((await me(b.accessToken)).body.displayName).toBe('');
+    const jpeg = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#6D5EF6' } }).jpeg().toBuffer();
+    const picture = await patch({ avatar: 'data:image/jpeg;base64,' + jpeg.toString('base64') }, a.accessToken).expect(200);
+    expect(picture.body.avatar).toMatch(/^data:image\/jpeg;base64,/);
+    const oversize = await sharp({ create: { width: 300, height: 300, channels: 3, background: '#6D5EF6' } }).jpeg().toBuffer();
+    await patch({ avatar: 'data:image/jpeg;base64,' + oversize.toString('base64') }, a.accessToken).expect(400);
+    await patch({ address: '', phone: '' }, a.accessToken).expect(200);
+  });
+  it('FCM token switches account without exposing or retaining the previous owner binding', async () => {
+    const a = await account('push-switch-a@example.com'), b = await account('push-switch-b@example.com');
+    const token = 'synthetic-fcm-account-switch-token';
+    for (const owner of [a, b]) await request(app.getHttpServer()).post('/v1/notifications/devices').auth(owner.accessToken, { type: 'bearer' }).send({ installationId: 'installation-switch-001', token }).expect(201);
+    expect((await app.get(getModelToken(User.name)).findById(a.user.id).select('+pushDevices')).pushDevices).toHaveLength(0);
+    expect((await app.get(getModelToken(User.name)).findById(b.user.id).select('+pushDevices')).pushDevices).toHaveLength(1);
+  });
+  it('push devices: authenticated, bounded, idempotent, private and deleted with account', async () => {
+    const a = await account('push-a@example.com');
+    await request(app.getHttpServer()).post('/v1/notifications/devices').send({}).expect(401);
+    const register = (id: string, token: string) => request(app.getHttpServer()).post('/v1/notifications/devices').auth(a.accessToken, { type: 'bearer' }).send({ installationId: id, token });
+    await register('bad', 'invalid').expect(400);
+    for (let i = 0; i < 7; i++) await register('installation-id-000' + i, 'synthetic-fcm-token-000' + i).expect(201);
+    await register('installation-id-0006', 'synthetic-fcm-token-0006').expect(201);
+    const stored = await app.get(getModelToken(User.name)).findById(a.user.id).select('+pushDevices');
+    expect(stored.pushDevices).toHaveLength(5); expect((await me(a.accessToken)).body.pushDevices).toBeUndefined();
+    await request(app.getHttpServer()).delete('/v1/notifications/devices').auth(a.accessToken, { type: 'bearer' }).send({ installationId: 'installation-id-0006' }).expect(200);
+    const remaining = await app.get(getModelToken(User.name)).findById(a.user.id).select('+pushDevices'); expect(remaining.pushDevices).toHaveLength(4);
+    await request(app.getHttpServer()).delete('/v1/users/me').auth(a.accessToken, { type: 'bearer' }).send({ currentPassword: password }).expect(200);
+    expect(await app.get(getModelToken(User.name)).findById(a.user.id)).toBeNull();
+  });
   it('register chấp nhận mật khẩu 8 ký tự, trả phiên ngay; chặn 7 ký tự', async () => {
     await mobile('register').send({ email: 'minimum-seven@example.com', password: '1234567' }).expect(400);
     const result = await mobile('register').send({ email: 'minimum-eight@example.com', password: '12345678' }).expect(201);
@@ -100,7 +145,7 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
     await mobile('google/native').send({ challengeId: start.challengeId, idToken: 'invalid' }).expect(401);
     expect(google.verifyIdentity).toHaveBeenCalledTimes(1);
   });
-  it('native Google: link đúng owner, reauth proof dùng một lần tạo password', async () => {
+  it('native Google: link đúng owner, chặn đổi password; proof xóa account dùng một lần', async () => {
     const owner = await account('native-link@example.com');
     google.verifyIdentity.mockResolvedValue({ subject: 'native-linked-sub', email: 'native-link@example.com' });
     const link = await nativeStart('link', owner.accessToken);
@@ -111,8 +156,10 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
     const proof = await mobile('google/native').auth(owner.accessToken, { type: 'bearer' }).send({ challengeId: start.challengeId, idToken: 'synthetic' }).expect(201);
     expect(proof.body.accessToken).toBeUndefined();
     await request(app.getHttpServer()).delete('/v1/users/me').set('X-Lens-Client', 'mobile').auth(owner.accessToken, { type: 'bearer' }).send({ idToken: 'synthetic' }).expect(400);
-    await mobile('change-password').auth(owner.accessToken, { type: 'bearer' }).send({ reauthToken: proof.body.reauthToken, newPassword: 'New-native-password-2026!' }).expect(201);
-    await mobile('change-password').auth(owner.accessToken, { type: 'bearer' }).send({ reauthToken: proof.body.reauthToken, newPassword: 'New-native-password-2026!' }).expect(401);
+    expect((await me(owner.accessToken)).body.canChangePassword).toBe(false);
+    await mobile('change-password').auth(owner.accessToken, { type: 'bearer' }).send({ reauthToken: proof.body.reauthToken, newPassword: 'New-native-password-2026!' }).expect(403);
+    await request(app.getHttpServer()).delete('/v1/users/me').set('X-Lens-Client', 'mobile').auth(owner.accessToken, { type: 'bearer' }).send({ reauthToken: proof.body.reauthToken }).expect(200);
+    await request(app.getHttpServer()).delete('/v1/users/me').set('X-Lens-Client', 'mobile').auth(owner.accessToken, { type: 'bearer' }).send({ reauthToken: proof.body.reauthToken }).expect(401);
   });
   const callback = (state: string, values: Record<string, string> = { code: 'synthetic-google-code' }) =>
     request(app.getHttpServer()).get('/v1/auth/google/callback').query({ state, ...values });
@@ -169,21 +216,31 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
     const response = await callback(mismatch.state).expect(302);
     expect(response.headers.location).toContain('ACCOUNT_LINK_CONFLICT');
   });
-  it('Google-only reauth proof gắn user/version, một lần, tạo password và revoke session', async () => {
+  it('Google OAuth không được tạo/đổi mật khẩu; proof không vượt qua chính sách', async () => {
     google.verifyIdentity.mockResolvedValue({ subject: 'proof-sub', email: 'proof@lens.example' });
     const login = (await mobile('google').send({ idToken: 'synthetic' }).expect(201)).body;
     expect((await me(login.accessToken)).body.hasPassword).toBe(false);
+    expect((await me(login.accessToken)).body.canChangePassword).toBe(false);
     const start = await browserStart('reauth', login.accessToken);
     google.exchangeCode.mockResolvedValue({ subject: 'proof-sub', email: 'proof@lens.example' });
     const code = await handoff(start);
     const proof = (await mobile('google/exchange').auth(login.accessToken, { type: 'bearer' }).send({ code, verifier: start.verifier }).expect(201)).body;
     const other = await account('proof-other@lens.example');
     await mobile('change-password').auth(other.accessToken, { type: 'bearer' }).send({ reauthToken: proof.reauthToken, newPassword: password }).expect(401);
-    await mobile('change-password').auth(login.accessToken, { type: 'bearer' }).send({ reauthToken: proof.reauthToken, newPassword: password }).expect(201);
-    await me(login.accessToken).expect(401);
-    const next = (await mobile('login').send({ email: 'proof@lens.example', password }).expect(201)).body;
-    expect((await me(next.accessToken)).body.hasPassword).toBe(true);
-    await mobile('change-password').auth(next.accessToken, { type: 'bearer' }).send({ reauthToken: proof.reauthToken, newPassword: password }).expect(401);
+    const denied = await mobile('change-password').auth(login.accessToken, { type: 'bearer' }).send({ reauthToken: proof.reauthToken, newPassword: password }).expect(403);
+    expect(denied.body.code).toBe('GOOGLE_PASSWORD_UNSUPPORTED');
+    expect((await me(login.accessToken).expect(200)).body.hasPassword).toBe(false);
+    await mobile('login').send({ email: 'proof@lens.example', password }).expect(401);
+  });
+  it('Profile cho email account đổi mật khẩu, nhưng ẩn và chặn khi đã có Google identity', async () => {
+    const login = await account('password-policy@lens.example');
+    expect((await me(login.accessToken)).body.canChangePassword).toBe(true);
+    await app.get(getModelToken(OAuthIdentity.name)).create({ userId: login.user.id, provider: 'google', subject: 'password-policy-sub' });
+    const profile = (await me(login.accessToken)).body;
+    expect(profile.hasPassword).toBe(true);
+    expect(profile.canChangePassword).toBe(false);
+    await mobile('change-password').auth(login.accessToken, { type: 'bearer' }).send({ currentPassword: password, newPassword: 'another-safe-password' }).expect(403);
+    await me(login.accessToken).expect(200);
   });
   it('handoff hết hạn và phiên đã logout không được link; email bridge không nhúng query token', async () => {
     const login = await account('revoked-link@lens.example'), start = await browserStart('link', login.accessToken);
@@ -412,6 +469,15 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
     await request(app.getHttpServer()).get('/v1/health/readiness').expect(200);
     const indexes = await app.get(getModelToken(User.name)).collection.indexes();
     expect(indexes.some((index: any) => index.unique && index.key.normalizedEmail === 1)).toBe(true);
+  });
+  it('quên mật khẩu gửi đúng từng user, không gửi tất cả về MAIL_FROM', async () => {
+    for (const email of ['recipient-one@example.com', 'recipient-two@example.com']) {
+      await account(email);
+      const before = mail.sendToken.mock.calls.length;
+      await mobile('forgot-password').send({ email: email.toUpperCase() }).expect(201);
+      expect(mail.sendToken.mock.calls[before]).toEqual([email, 'reset-password', expect.any(String)]);
+      expect(mail.sendToken.mock.calls[before][0]).not.toBe(app.get(Configuration).mailFrom);
+    }
   });
   it('limiter vẫn chặn request thứ 101, không tắt giới hạn để chạy test', async () => {
     for (let i = 0; i < 100; i++) await request(app.getHttpServer()).get('/v1/auth/action').expect(200);

@@ -1,5 +1,17 @@
 # Kế hoạch triển khai trong 8 tuần — Githot Lens
 
+### Bổ sung hồ sơ/UI/push vào các tuần hiện có — 09/10/2026
+
+| Tuần | Tâm — hồ sơ và nền UI | Thanh — push fullstack | Phát — lịch/triển khai |
+| --- | --- | --- | --- |
+| 1–2 | Tokens/Paper/navigation, Users PATCH/avatar/DTO, contract thiết bị | UI toggle/permission, Notifications API/service, mock FCM tests | Firebase Android/FCM runtime config, phân biệt nhắc local/push |
+| 3–4 | Profile/password/delete/link, EN/VI, theme SQLite và tests | Token/session/rotation/logout binding, tap + fallback, kiểm máy thật | Native reminder/OS refresh, build quyền/SDK; không nhắc trùng |
+| 5–6 | Font lớn/dark/safe-area/keyboard, thumbnail/privacy | Job-ready/outbox/dedupe/retry ≤3 qua consumer chung concurrency 5; offline/denied | CI/config FCM, CD không tạo worker thứ hai |
+| 7–8 | Khóa UI/profile tests và bằng chứng mobile | Delivery/tap/revoke, khai báo token và fallback | Bằng chứng nhắc lịch/deploy/store, policy URL/credentials ngoài Git |
+
+Tâm giữ `features/profile`, `shared/preferences`, root/navigation, Users schema embedded devices. Thanh giữ `features/notifications` FE/BE + processor thông báo, gọi contract Users/session; schema/root yêu cầu Tâm ghép. Phát giữ local reminders và `deploy/**`, không sửa hai feature trên. Processor chưa có runtime; không coi package/service mock là delivery thật. Nam vẫn docs/báo cáo cuối, không thêm gói kỹ thuật.
+
+
 Ngày 08/10/2026 · Kế hoạch nghiệm thu; Auth BE/session/UI/native Google đã có code và test local; Google/SMTP/native thật chưa nghiệm thu, các feature khác còn triển khai. Nhóm có **3 người làm kỹ thuật: Tâm, Thanh, Phát**. **Nam chỉ phụ trách docs, báo cáo và slide cuối kỳ**, không nhận nhiệm vụ lập trình, kiểm thử kỹ thuật, vận hành, tuyển người thử hoặc thủ tục cửa hàng. Cả ba làm fullstack theo tính năng riêng; mỗi phần code có một chủ sở hữu, tích hợp qua hợp đồng; thời gian duyệt cửa hàng vẫn là yếu tố bên ngoài.
 
 ## Thứ tự thực hiện

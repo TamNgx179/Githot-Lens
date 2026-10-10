@@ -8,6 +8,13 @@ export class User {
   @Prop({ enum: ['pending', 'active', 'disabled', 'deleting'], default: 'pending' }) status!: string;
   @Prop({ type: [String], enum: Object.values(Role), default: [Role.User] }) roles!: Role[];
   @Prop({ default: 0 }) authVersion!: number;
+  @Prop({ default: '', maxlength: 80 }) displayName!: string;
+  @Prop({ default: '', maxlength: 24 }) phone!: string;
+  @Prop({ default: '', maxlength: 240 }) address!: string;
+  @Prop({ default: '' }) avatar!: string;
+  @Prop({ default: false }) pushEnabled!: boolean;
+  @Prop({ type: [{ installationId: String, token: String, sessionId: String, updatedAt: Date }], default: [], select: false }) pushDevices!: { installationId: string; token: string; sessionId: string; updatedAt: Date }[];
 }
 export const UserSchema = SchemaFactory.createForClass(User);
 UserSchema.index({ normalizedEmail: 1 }, { unique: true });
+UserSchema.index({ 'pushDevices.token': 1 }, { unique: true, partialFilterExpression: { 'pushDevices.token': { $exists: true } } });

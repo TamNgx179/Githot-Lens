@@ -1,4 +1,4 @@
-export type HttpMethod = 'POST' | 'GET' | 'DELETE';
+export type HttpMethod = 'POST' | 'GET' | 'PATCH' | 'DELETE';
 export type HttpErrorFactory = (status: number, code: string) => Error;
 
 /** Transport chung: không giữ token, không tự retry thao tác ghi hoặc refresh. */
