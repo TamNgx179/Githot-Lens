@@ -37,8 +37,8 @@ Auth cập nhật 08/10/2026: đăng ký hợp lệ cấp phiên và vào ngay, 
 - [Kiến trúc tổng quan](docs/architecture.md): sơ đồ và các flow; lựa chọn backend NestJS chia module, cấu trúc source/DTO/schema/controller/service và các tầng kiểm thử.
 - [Nghiên cứu và nguồn tham khảo](docs/research.md): đối chiếu tài liệu đề tài, kiểm tra tính khả thi và những điểm cần thử nghiệm.
 - [Kế hoạch 8 tuần](docs/implementation-plan.md): Tâm, Thanh, Phát làm fullstack theo ba nhóm tính năng riêng, có đầu ra mỗi tuần; Nam phụ trách docs, báo cáo và slide cuối kỳ.
-- [Thiết kế DB](docs/database-design.md): vai trò SQLite/MongoDB/Redis, schema/index, transaction, TTL và tương thích rollback.
-- [Auth, platform admin và CD](docs/product-spec.md#tai-khoan-xac-thuc-va-phan-quyen): hợp nhất trong spec; tài khoản/OAuth, feature flags, 5 image và rollback.
+- [Dữ liệu và nguồn chuẩn](docs/architecture.md#dữ-liệu-và-nguồn-chuẩn): vai trò dữ liệu local và server.
+- [Auth, platform admin và CD](docs/product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules): quy tắc và tiêu chí về tài khoản, feature flags, giới hạn 5 image và rollback.
 - [Quy định đóng góp](CONTRIBUTING.md) và [mẫu MR/PR bắt buộc](docs/mr-template.md): đọc trước khi làm, điền khi review.
 - [Danh sách kiểm tra phát hành](docs/store-release.md): Google Play, quyền riêng tư, kiểm thử, ký ứng dụng và vận hành.
 
@@ -80,7 +80,7 @@ Build Windows trong đường dẫn repo dài đã cần cấu hình local ở `
 
 Bằng chứng Android local 08/10/2026: `npm run mobile:android` build APK debug thành công, cài package `com.githotlens.app` trên `Medium_Phone` API 36; Metro bundle và giao diện Auth hiển thị trong Running Devices. AVD hiện chọn `hw.gpu.mode=software` và đã Cold Boot (giữ dữ liệu), sau khi chế độ auto gặp màn hình đen/ANR. Đã nối `adb reverse` cổng 3000 và 8081; API readiness trả ready. Google/SMTP thật, thiết bị thật và bản release vẫn chưa được nghiệm thu. Backend local đang dùng DB tạm nên dữ liệu mất khi dừng runner.
 
-Folder ngoài auth/OAuth/users/RBAC chủ yếu .gitkeep/module rỗng. apps/admin, apps/worker, packages và deploy chỉ khung. Google dùng react-native-nitro-google-signin 2.3.0 + Nitro Modules 0.37.1; Android autolinking và Web Client ID tường minh, không Firebase. Cần rebuild development build; không Expo Go. Hướng dẫn: [tạo OAuth](docs/google-oauth-setup.md).
+Folder ngoài auth/OAuth/users/RBAC chủ yếu .gitkeep/module rỗng. apps/admin, apps/worker, packages và deploy chỉ khung. Google dùng react-native-nitro-google-signin 2.3.0 + Nitro Modules 0.37.1; Android autolinking và Web Client ID tường minh, không Firebase. Cần rebuild development build; không Expo Go.
 
 Test dùng Jest/ts-jest, không sinh dist-test. BE test HTTP + MongoDB replica set tạm (tải binary lần đầu), SMTP/Google là external mocks; FE kiểm session và contract form/deep link, không chứng minh Keychain/Keystore trên máy thật. Sau cài dependencies ngày 08/10, npm báo 43 cảnh báo (27 moderate, 16 high), chưa xử lý bằng downgrade/force. Native build, Google/SMTP thật và deletion phối hợp jobs/storage tương lai vẫn là gate chưa đạt.
 

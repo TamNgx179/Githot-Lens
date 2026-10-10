@@ -132,7 +132,7 @@ Giữ AI adapter trong package dùng chung cho API và worker, mỗi process kh�
 ```text
 githot-lens/
   apps/
-    admin/                 # React/TypeScript: flags, release, audit; Tâm sở hữu
+    admin/                 # React/TypeScript: flags, release, audit; Phát sở hữu
     mobile/
       App.tsx
       app.config.ts
@@ -327,7 +327,7 @@ Chỉ khai báo script/package/CI thực tế khi scaffold tồn tại. Kiểm j
 
 ### Ranh giới tác vụ và worker
 
-Yêu cầu cập nhật 08/10/2026: một instance consumer duy nhất, tách khỏi API, BullMQ `concurrency: 5` (tối đa 5 job đồng thời, không giới hạn tổng 5 job). Queue dư giữ waiting; không bulk dequeue rồi `Promise.all`. Maintenance giới hạn cùng process, không mở worker thứ hai. Replicas=1 và lease/fencing độc quyền chặn instance trùng; worker candidate chưa claim trước khi worker cũ drain/stop. Global queue cap 5 là phòng vệ bổ sung, không bảo đảm singleton. Chi tiết và fault tests ở [spec](product-spec.md#mot-worker-toi-da-5-job-dong-thoi); runtime chưa triển khai.
+Yêu cầu cập nhật 08/10/2026: một instance consumer duy nhất, tách khỏi API, BullMQ `concurrency: 5` (tối đa 5 job đồng thời, không giới hạn tổng 5 job). Queue dư giữ waiting; không bulk dequeue rồi `Promise.all`. Maintenance giới hạn cùng process, không mở worker thứ hai. Replicas=1 và lease/fencing độc quyền chặn instance trùng; worker candidate chưa claim trước khi worker cũ drain/stop. Global queue cap 5 là phòng vệ bổ sung, không bảo đảm singleton. Chi tiết và fault tests ở [spec](product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules); runtime chưa triển khai.
 
 | Thành phần dự kiến | Nơi chạy | Trách nhiệm / giới hạn |
 | --- | --- | --- |
@@ -441,7 +441,7 @@ sequenceDiagram
   C-->>U: Dữ liệu trên máy + thời điểm đọc / chưa xác minh
 ```
 
-`calendar/` dự kiến có `services/calendar-refresh-coordinator.ts`, `services/reminder-reconciliation.service.ts`, `native/calendar-change-source.ts` và tests riêng; tất cả thuộc Phát. Tâm chỉ cung cấp hợp đồng vòng đời app; không sửa file feature lịch. Không tạo module sync phía backend.
+`calendar/` dự kiến có `services/calendar-refresh-coordinator.ts`, `services/reminder-reconciliation.service.ts`, `native/calendar-change-source.ts` và tests riêng; tất cả thuộc Tâm, cùng hợp đồng vòng đời app và tính năng lịch. Không tạo module sync phía backend.
 
 - Mốc bắt buộc: khởi động/quay lại foreground, vào lịch, làm mới, trước đọc bận/rảnh và trước xác nhận nếu có quyền đọc. Luôn kiểm quyền ghi/lịch đích/revision trước ghi; chỉ có quyền ghi thì không giả đã kiểm xung đột.
 - Tín hiệu native chỉ đánh dấu snapshot cần đọc lại: Android có thể dùng `ContentObserver`. Không giả thư viện Expo đã có listener dùng được; cố định phiên bản/thử bản thật tuần 1. Listener là tối ưu có điều kiện, không thay mốc làm mới bắt buộc. [ContentObserver](https://developer.android.com/reference/android/database/ContentObserver), [Expo Calendar](https://docs.expo.dev/versions/latest/sdk/calendar/).
@@ -500,7 +500,7 @@ Cancel/delete ghi DB trước, không chỉ remove queue job. Cancel hợp tác 
 
 Reconciliation kiểm outbox chưa publish, lease hết hiệu lực, job mất trong Redis, nonterminal tới deadline và tệp mồ côi. Chỉ tái publish nếu DB cho phép và không còn active lease; terminal không chạy lại. Cleanup idempotent có lease chống hai replica dọn cùng mục. Vòng quét DB giới hạn chạy trong worker để kiểm TTL khi Redis hỏng; queue `document-maintenance` có thể thực hiện đơn vị dọn nhưng không là trigger duy nhất. Không đặt cron nặng trong API.
 
-Xóa/thu hồi offline dùng PendingRemoteDeletions không chứa nội dung, giữ credential tối thiểu và gửi trước submission mới. Tâm ghép hợp đồng xóa chung; Thanh sở hữu gửi/xác nhận delete job tài liệu. UI phân biệt đã xóa local, chờ gửi cloud, đang dọn và đã dọn; không hồi sinh khi tải kết quả lại.
+Xóa/thu hồi offline dùng PendingRemoteDeletions không chứa nội dung, giữ credential tối thiểu và gửi trước submission mới. Tâm ghép hợp đồng xóa chung; Tâm sở hữu gửi/xác nhận delete job cloud; Thanh chỉ dọn tài liệu local của mình. UI phân biệt đã xóa local, chờ gửi cloud, đang dọn và đã dọn; không hồi sinh khi tải kết quả lại.
 
 Thời hạn theo spec: upload 15 phút, job deadline 15 phút từ accepted, input/derived text ≤24 giờ từ nhận và dọn khi terminal, result 24 giờ từ succeeded nhưng ≤48 giờ từ accepted, metadata tối thiểu ≤30 ngày. API/worker chặn quá hạn dù cleanup chưa chạy. không backup raw content dài hạn và phải xét tệp upload dở/provider file nếu có.
 
@@ -575,7 +575,7 @@ TTL MongoDB chỉ hỗ trợ dọn metadata đã tới purgeAt sau khi xử lý 
 
 ## Quản trị, dữ liệu và triển khai bổ sung
 
-Chi tiết: [DB](database-design.md), [admin/flags](product-spec.md#platform-admin-va-feature-flag), [CD/rollback](product-spec.md#cd-va-rollback-tren-vps). Admin web → API quản trị → flags/audit/metadata chỉ đọc release; CD manual job → deployer host → rollback. Hai đường độc lập, không tầng registry/microservice platform hoặc API rollback trên admin.
+Chi tiết: [admin/flags](product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules), [CD/rollback](product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules). Admin web → API quản trị → flags/audit/metadata chỉ đọc release; CD manual job → deployer host → rollback. Hai đường độc lập, không tầng registry/microservice platform hoặc API rollback trên admin.
 
 | Vùng source dự kiến | Trách nhiệm |
 | --- | --- |
@@ -651,9 +651,9 @@ sequenceDiagram
 
 Không mở browser qua Expo WebBrowser; không Calendar scope, offline grant, client secret hoặc callback BE cho mobile. Nonce claim phải khớp nonce BE cấp; ID token chỉ đi qua HTTPS, không log/lưu SQLite. Link/reauth dùng Bearer và challenge gắn session/user/version. SDK provider session được signOut sau lấy token; phiên Lens do SessionManager quản lý. Hủy/lỗi không cấp phiên, không fallback browser. Android không có Play Services dùng email.
 
-Các route browser cũ còn code/test tương thích nhưng UI không gọi; để GOOGLE_OAUTH_CLIENT_ID/SECRET trống. Endpoint ID-token không challenge bị khóa mặc định; chỉ test compatibility override, không có env bật. Xem [tạo OAuth Android](google-oauth-setup.md).
+Các route browser cũ còn code/test tương thích nhưng UI không gọi; để GOOGLE_OAUTH_CLIENT_ID/SECRET trống. Endpoint ID-token không challenge bị khóa mặc định; chỉ test compatibility override, không có env bật.
 
-Email: SMTP gửi HTTPS `/v1/auth/action#purpose=...&token=...` → bridge CSP → người dùng bấm mở scheme app → explicit POST verify hoặc reset. GET không consume token, bridge không reflect query. Callback/bridge no-store/no-referrer; proxy phải redaction query code/state, không analytics. URI/env placeholder và fallback chi tiết trong [spec](product-spec.md#google-callback-email-va-giao-dien-auth).
+Email: SMTP gửi HTTPS `/v1/auth/action#purpose=...&token=...` → bridge CSP → người dùng bấm mở scheme app → explicit POST verify hoặc reset. GET không consume token, bridge không reflect query. Callback/bridge no-store/no-referrer; proxy phải redaction query code/state, không analytics. Quy tắc email và trường hợp lỗi trong [spec](product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules).
 
 ```text
 apps/backend/src/
@@ -697,4 +697,28 @@ Runtime: cấp env theo apps/backend/.env.example, MongoDB replica set/mongos; k
 
 Giới hạn: SMTP đồng bộ, accepted không đảm bảo delivered; người dùng resend, chưa mail queue bền vững. Limiter local cần shared/per-account và proxy trust theo topology trước production. UI/native Google/link/Google-only password đã có code nhưng chưa native build/Google-SMTP thật; admin MFA chưa làm. Custom scheme cần đánh giá verified links trước production. SecureStore không bảo vệ tuyệt đối trên máy root/jailbreak. Không requireAuthentication cho silent refresh; biometric là tính năng riêng.
 
-Tâm sở hữu Auth/mobile auth, admin UI/API/flags/FlagReader/MFA và nền worker; admin dùng chung danh tính Auth, không có hệ password thứ hai. Thanh sở hữu chat, tài liệu mobile/API và processor; Phát sở hữu lịch/báo cáo nội dung, AI adapter và CI/CD/deploy, không triển khai rollback trong admin. Root tích hợp chỉ Tâm sửa, feature chỉ chủ feature sửa; giao tiếp qua contract/mock theo [kế hoạch triển khai](implementation-plan.md). Vai trò user/viewer/operator/owner không tự cấp từ request body.
+Tâm sở hữu Auth/Profile, lịch native và cloud job/worker runtime. Thanh sở hữu chat, tài liệu local/OCR/PDF, DeviceInfo/DevicePolicy và ingestion/UI nguồn RAG. Phát sở hữu AI adapter, embedding/retrieval RAG, báo cáo nội dung, admin/flags và toàn bộ push FCM; ưu tiên CI/CD/deploy, không triển khai rollback trong admin. Handler RAG export từ package riêng để Tâm đăng ký, không có worker thứ hai. Admin dùng danh tính Auth exported, không có hệ password thứ hai. Root tích hợp chỉ Tâm sửa, feature chỉ chủ feature sửa; giao tiếp qua contract/mock theo [kế hoạch triển khai](implementation-plan.md). Vai trò user/viewer/operator/owner không tự cấp từ request body.
+
+## RAG tài liệu được chọn — thiết kế đề xuất, chưa triển khai
+
+```mermaid
+flowchart LR
+  D["Mobile: chọn tài liệu, OCR/chia đoạn"] -->|"HTTPS + consent"| A["API: owner/version/quota"]
+  A --> O["MongoDB: job/outbox"]
+  O --> Q["Redis/BullMQ"]
+  Q --> W["Worker duy nhất · tổng concurrency 5"]
+  W --> I["Handler index RAG"]
+  I --> E["Embedding provider"]
+  I --> M["MongoDB: chunk/vector tạm"]
+  C["Mobile: câu hỏi"] --> H["API chat"]
+  H --> R["Retriever: owner/version/TTL · top-k ≤5"]
+  M --> R
+  R --> H
+  H --> L["AI provider"]
+  L --> H
+  H -->|"Stream + nguồn hợp lệ"| U["Mobile: trả lời/mở trang hoặc đoạn"]
+```
+
+MVP một tài liệu text ≤50.000 ký tự/≤100 đoạn; không kho dài hạn/vector DB riêng. Adapter đối sánh có giới hạn trên tập vector nhỏ trong MongoDB hiện có; không giả định VPS hỗ trợ Atlas Vector Search. POC phải đo latency/RAM/budget. API chat điều phối truy xuất rồi gọi AI, kiểm citation theo tập nguồn; truy xuất thất bại/không đủ nguồn báo rõ, không tự đổi chế độ. Không raw PDF upload ngầm hoặc URL fetch tùy ý.
+
+Index dài chạy trong singleton hiện có cùng job tài liệu; handler và runtime tách code nhưng không thêm consumer. Owner/consent/version/generation/TTL được kiểm trước index, truy xuất và phát kết quả. Chunk/embedding/cache là dữ liệu dẫn xuất riêng tư, áp dụng hạn input ≤24 giờ, chặn đọc ngay khi xóa/hết hạn và cleanup có biên nhận. Khi index hết hạn, user cần consent mới để tạo lại; lịch sử local không làm sống lại chỉ mục server. Đây là mục tiêu cần xây/test, không mô tả source RAG đã có.

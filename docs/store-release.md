@@ -133,7 +133,7 @@ Các bằng chứng phát hành chưa tồn tại ở thời điểm viết tài
 
 ## Gate admin, DB và CD trước phát hành
 
-Chi tiết: [admin](product-spec.md#platform-admin-va-feature-flag), [DB](database-design.md), [rollback](product-spec.md#cd-va-rollback-tren-vps), [MR/PR](../CONTRIBUTING.md).
+Chi tiết: [admin](product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules), [rollback](product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules), [MR/PR](../CONTRIBUTING.md).
 
 - [ ] Admin MFA/session/RBAC/CSRF/rate limit đủ; không login mặc định/raw file-chat trong UI/metrics/audit hoặc Docker socket/root trên API.
 - [ ] Flags revision/audit/idempotency/freshness đạt; stale fail closed, không bypass consent/auth/native confirm/TTL hoặc che chức năng với reviewer store.

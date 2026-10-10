@@ -1,6 +1,6 @@
 # Quy định đóng góp và MR/PR
 
-Tất cả người đóng góp phải đọc tài liệu này và [mẫu MR](docs/mr-template.md) **trước khi bắt đầu**, rồi đọc [spec](docs/product-spec.md), [architecture](docs/architecture.md), [DB](docs/database-design.md) và [phân công](docs/implementation-plan.md). Thay đổi admin/deploy phải đọc [admin](docs/product-spec.md#platform-admin-va-feature-flag) và [rollback](docs/product-spec.md#cd-va-rollback-tren-vps).
+Tất cả người đóng góp phải đọc tài liệu này và [mẫu MR](docs/mr-template.md) **trước khi bắt đầu**, rồi đọc [spec](docs/product-spec.md), [architecture](docs/architecture.md) và [phân công](docs/implementation-plan.md). Thay đổi admin/deploy phải đọc [admin](docs/product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules) và [rollback](docs/product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules).
 
 Repo dùng GitHub nên tên chính thức là Pull Request (PR); nhóm gọi MR thì vẫn dùng cùng template. Không thêm template GitLab không được dùng. CI/ruleset chưa triển khai; quy định dưới đây là bắt buộc trong nhóm, chưa được cưỡng chế kỹ thuật trên GitHub.
 
