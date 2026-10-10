@@ -20,7 +20,7 @@ export class SessionService {
     @InjectModel(AuthSession.name) private readonly sessions: Model<AuthSession>,
     @InjectConnection() private readonly connection: Connection,
     private readonly jwt: JwtService, private readonly config: Configuration) {}
-  profile(user: any) { return { id: String(user._id), email: user.normalizedEmail, roles: user.roles, emailVerified: user.emailVerified }; }
+  profile(user: any) { return { id: String(user._id), email: user.normalizedEmail, roles: user.roles, emailVerified: user.emailVerified, displayName: user.displayName || '', phone: user.phone || '', address: user.address || '', avatar: user.avatar || '', pushEnabled: Boolean(user.pushEnabled) }; }
   private async response(user: any, sessionId: string, refreshToken: string) {
     return {
       accessToken: await this.jwt.signAsync({ sub: String(user._id), sid: sessionId, av: user.authVersion, typ: 'access' }),

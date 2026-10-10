@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Req, Res, UseGuards, ForbiddenException } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Patch, Req, Res, UseGuards, ForbiddenException } from '@nestjs/common';
+import { UpdateProfileDto } from './dto/update-profile.dto.js';
 import { UsersService } from './users.service.js';
 import { AccessTokenGuard } from '../rbac/guards/access-token.guard.js';
 import { Principal } from '../auth/security/session.service.js';
@@ -12,6 +13,7 @@ import type { Request, Response } from 'express';
 export class UsersController {
   constructor(private readonly users: UsersService, private readonly auth: AuthService, private readonly config: Configuration) {}
   @Get('me') me(@Req() request: { user: Principal }) { return this.users.me(request.user.userId); }
+  @Patch('me') update(@Body() dto: UpdateProfileDto, @Req() request: { user: Principal }) { return this.users.update(request.user.userId, dto); }
   @Delete('me') async deleteMe(@Body() dto: DeleteAccountDto, @Req() request: Request & { user: Principal }, @Res({ passthrough: true }) response: Response) {
     const origin = request.header('Origin');
     if (origin && !this.config.webOrigins.includes(origin)) throw new ForbiddenException({ code: 'ORIGIN_FORBIDDEN' });

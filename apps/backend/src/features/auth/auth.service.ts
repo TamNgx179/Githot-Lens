@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, UnauthorizedException, BadRequestException, Logger } from '@nestjs/common';
+import { ConflictException, Injectable, UnauthorizedException, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import type { Connection, Model } from 'mongoose';
 import { User } from '../users/schemas/user.schema.js';
@@ -157,6 +157,7 @@ export class AuthService {
     await this.resets.updateMany({ userId }, { $set: { consumedAt: new Date() } }, { session: transaction });
   }
   async changePassword(principal: Principal, dto: ChangePasswordDto) {
+    if (await this.identities.exists({ userId: principal.userId, provider: 'google' })) throw new ForbiddenException({ code: 'GOOGLE_PASSWORD_UNSUPPORTED' });
     const user = await this.users.findById(principal.userId).select('+passwordHash');
     if (!user || Number(Boolean(dto.currentPassword)) + Number(Boolean(dto.reauthToken)) !== 1) throw new BadRequestException({ code: 'REAUTH_REQUIRED' });
     if (dto.currentPassword && (!user.passwordHash || !await verifyPassword(user.passwordHash, dto.currentPassword))) throw new UnauthorizedException({ code: 'PASSWORD_INVALID' });

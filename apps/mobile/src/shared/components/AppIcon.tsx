@@ -1,0 +1,51 @@
+import ArrowLeft from 'lucide-react-native/icons/arrow-left';
+import Bell from 'lucide-react-native/icons/bell';
+import CalendarDays from 'lucide-react-native/icons/calendar-days';
+import Camera from 'lucide-react-native/icons/camera';
+import Check from 'lucide-react-native/icons/check';
+import ChevronDown from 'lucide-react-native/icons/chevron-down';
+import ChevronLeft from 'lucide-react-native/icons/chevron-left';
+import ChevronRight from 'lucide-react-native/icons/chevron-right';
+import ChevronUp from 'lucide-react-native/icons/chevron-up';
+import Eye from 'lucide-react-native/icons/eye';
+import EyeOff from 'lucide-react-native/icons/eye-off';
+import FileText from 'lucide-react-native/icons/file-text';
+import Globe from 'lucide-react-native/icons/globe';
+import HelpCircle from 'lucide-react-native/icons/circle-question-mark';
+import LockKeyhole from 'lucide-react-native/icons/lock-keyhole';
+import LogOut from 'lucide-react-native/icons/log-out';
+import Mail from 'lucide-react-native/icons/mail';
+import MapPin from 'lucide-react-native/icons/map-pin';
+import Menu from 'lucide-react-native/icons/menu';
+import MessageCircle from 'lucide-react-native/icons/message-circle';
+import Moon from 'lucide-react-native/icons/moon';
+import Pencil from 'lucide-react-native/icons/pencil';
+import Phone from 'lucide-react-native/icons/phone';
+import Plus from 'lucide-react-native/icons/plus';
+import Settings from 'lucide-react-native/icons/settings';
+import ShieldCheck from 'lucide-react-native/icons/shield-check';
+import Sun from 'lucide-react-native/icons/sun';
+import Trash2 from 'lucide-react-native/icons/trash';
+import UserRound from 'lucide-react-native/icons/user-round';
+import X from 'lucide-react-native/icons/x';
+// Paper and custom controls share one explicitly imported icon set.
+const icons = {
+  'arrow-left': ArrowLeft, 'chevron-left': ChevronLeft,
+  'chevron-right': ChevronRight, 'chevron-up': ChevronUp, 'chevron-down': ChevronDown,
+  'chat-outline': MessageCircle, 'file-document-outline': FileText,
+  'calendar-month-outline': CalendarDays, 'account-outline': UserRound,
+  'pencil-outline': Pencil, 'camera-outline': Camera, 'lock-outline': LockKeyhole,
+  'email-outline': Mail, 'phone-outline': Phone, 'map-marker-outline': MapPin,
+  'eye-outline': Eye, 'eye-off-outline': EyeOff, 'cog-outline': Settings,
+  'shield-check-outline': ShieldCheck, 'bell-outline': Bell,
+  'white-balance-sunny': Sun, 'moon-waning-crescent': Moon,
+  translate: Globe, logout: LogOut, 'delete-outline': Trash2,
+  plus: Plus, check: Check, close: X, menu: Menu,
+} as const;
+export type AppIconName = keyof typeof icons;
+export function AppIcon({ name, size = 24, color = '#75665A' }: {
+  name: string; size?: number; color?: string;
+}) {
+  const Component = icons[name as AppIconName] || HelpCircle;
+  return <Component size={size} color={color} strokeWidth={1.8} accessible={false} />;
+}

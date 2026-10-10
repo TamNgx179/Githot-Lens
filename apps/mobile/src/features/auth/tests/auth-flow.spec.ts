@@ -4,6 +4,7 @@ const token = 'a'.repeat(43), state = 'b'.repeat(43);
 describe('Auth UI contracts', () => {
   it('chỉ vào Home sau khi phiên đã đăng nhập hoàn tất', () => {
     expect(showAuthenticatedHome('signed-in', { id: 'user' })).toBe(true);
+    expect(showAuthenticatedHome('signed-in', { id: 'user' }, true)).toBe(false);
     expect(showAuthenticatedHome('signed-in', null)).toBe(false);
     for (const status of ['restoring', 'offline', 'storage-error', 'signed-out']) expect(showAuthenticatedHome(status, { id: 'user' })).toBe(false);
   });

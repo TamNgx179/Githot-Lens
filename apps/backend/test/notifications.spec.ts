@@ -1,0 +1,28 @@
+import { jest, describe, it, expect, afterEach } from '@jest/globals';
+const send = jest.fn<(...args: any[]) => Promise<string>>();
+jest.unstable_mockModule('firebase-admin/app', () => ({ getApps: () => [{ name: 'lens-push' }], initializeApp: jest.fn(), applicationDefault: jest.fn() }));
+jest.unstable_mockModule('firebase-admin/messaging', () => ({ getMessaging: () => ({ send }) }));
+const { NotificationsService } = await import('../src/features/notifications/notifications.service.js');
+describe('FCM external boundary', () => {
+  const previous = process.env.FCM_ENABLED;
+  afterEach(() => { if (previous === undefined) delete process.env.FCM_ENABLED; else process.env.FCM_ENABLED = previous; send.mockReset(); });
+  const device = { token: 'synthetic-device-token', sessionId: 'synthetic-session', updatedAt: new Date() };
+  function service(active = true) {
+    const pull = jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue({});
+    const users = { findOne: () => ({ select: async () => ({ pushDevices: [device], authVersion: 1 }) }), updateOne: pull };
+    const sessions = { exists: async () => active };
+    return { service: new NotificationsService(users as any, sessions as any), pull };
+  }
+  it('unconfigured fails closed; revoked session sends nothing', async () => {
+    process.env.FCM_ENABLED = 'false'; await expect(service().service.sendJobReady('u', 'job-1')).rejects.toMatchObject({ response: { code: 'PUSH_NOT_CONFIGURED' } });
+    process.env.FCM_ENABLED = 'true'; expect(await service(false).service.sendJobReady('u', 'job-1')).toEqual({ sent: 0 }); expect(send).not.toHaveBeenCalled();
+  });
+  it('generic payload only; invalid token pruned; transient failure surfaced', async () => {
+    process.env.FCM_ENABLED = 'true'; send.mockResolvedValueOnce('message-id');
+    expect(await service().service.sendJobReady('u', 'job-1')).toEqual({ sent: 1 });
+    expect(send.mock.calls[0][0].data).toEqual({ kind: 'job-ready', jobId: 'job-1' });
+    send.mockRejectedValueOnce({ code: 'messaging/registration-token-not-registered' }); const invalid = service();
+    expect(await invalid.service.sendJobReady('u', 'job-1')).toEqual({ sent: 0 }); expect(invalid.pull).toHaveBeenCalled();
+    send.mockRejectedValueOnce({ code: 'messaging/internal-error' }); await expect(service().service.sendJobReady('u', 'job-1')).rejects.toMatchObject({ response: { code: 'PUSH_TEMPORARILY_UNAVAILABLE' } });
+  });
+});

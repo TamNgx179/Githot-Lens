@@ -6,5 +6,6 @@ import { HealthModule } from './features/health/health.module.js';
 import { DatabaseModule } from './infrastructure/database/database.module.js';
 import { ConfigurationModule } from './infrastructure/config/configuration.module.js';
 import { AuthIndexesService } from './infrastructure/database/auth-indexes.service.js';
-@Module({ imports: [ConfigurationModule, DatabaseModule, AuthModule, UsersModule, RbacModule, HealthModule], providers: [AuthIndexesService] })
+import { NotificationsModule } from './features/notifications/notifications.module.js';
+@Module({ imports: [ConfigurationModule, DatabaseModule, AuthModule, UsersModule, RbacModule, HealthModule, NotificationsModule], providers: [AuthIndexesService] })
 export class AppModule {}

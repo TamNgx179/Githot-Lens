@@ -4,6 +4,11 @@ Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ 
 
 ## Chuẩn bị chung
 
+- [ ] Hồ sơ mới: khai báo tên/phone/address/avatar tùy chọn, mục đích đồng bộ tài khoản; chỉ thumbnail, không gửi AI, có xóa. Avatar BE loại EXIF/GPS; Android photo picker không yêu cầu toàn album/vị trí/danh bạ.
+- [ ] FCM: khai báo token thiết bị/dữ liệu SDK và quyền Android 13+, nội dung lock-screen chung; kiểm foreground/background/cold-start/denied/force-stop/token rotation/logout/reset/delete. Không cam kết push đúng giờ hoặc thay polling.
+- [ ] UI kiểm English/Tiếng Việt/dark/light/system, font lớn và bàn phím; policy prototype trong app không thay URL chính sách công khai có liên hệ trước phát hành.
+- [ ] Native rebuild sau thêm Paper/screens/notifications/photo picker; OAuth/Firebase cùng Android package/project. Không commit google-services hoặc service-account credential; sender dùng ADC runtime. FCM thật chưa được nghiệm thu khi thiếu config.
+
 - [ ] Chỉ định người chịu trách nhiệm thông tin chủ sở hữu, liên hệ, hỗ trợ, thanh toán và khóa ký.
 - [ ] Chốt mã ứng dụng và kiểm quyền sử dụng tên/biểu tượng; không sao chép thương hiệu ChatGPT.
 - [ ] Chốt đối tượng từ 18 tuổi và thị trường Việt Nam ban đầu theo [điều khoản Gemini](https://ai.google.dev/gemini-api/terms) và [khu vực hỗ trợ](https://ai.google.dev/gemini-api/docs/available-regions). Đánh dấu độ tuổi cửa hàng không thay điều kiện nhà cung cấp.

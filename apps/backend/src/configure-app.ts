@@ -2,11 +2,14 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import rateLimit, { MemoryStore } from 'express-rate-limit';
 import { Configuration } from './infrastructure/config/configuration.module.js';
+import { json } from 'express';
 export function configureApp(app: INestApplication, config: Configuration) {
   app.setGlobalPrefix('v1');
+  app.use(json({ limit: '256kb' }));
   app.use(cookieParser());
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
-  app.enableCors({ origin: config.webOrigins, credentials: true, methods: ['GET', 'POST', 'DELETE'], allowedHeaders: ['Content-Type', 'Authorization', 'X-Lens-Client'] });
+  app.enableCors({ origin: config.webOrigins, credentials: true, methods: ['GET', 'POST', 'PATCH', 'DELETE'], allowedHeaders: ['Content-Type', 'Authorization', 'X-Lens-Client'] });
+  app.use('/v1/users', (_request: unknown, response: any, next: () => void) => { response.setHeader('Cache-Control', 'no-store'); next(); });
   const authRateLimitStore = new MemoryStore();
   app.use('/v1/auth', rateLimit({ store: authRateLimitStore, windowMs: 15 * 60000, limit: 100, standardHeaders: 'draft-8', legacyHeaders: false,
     message: { code: 'AUTH_RATE_LIMIT', message: 'Quá nhiều yêu cầu. Vui lòng thử lại sau.' } }));

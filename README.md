@@ -1,5 +1,22 @@
 # Githot Lens
 
+## Hồ sơ và thông báo Android
+
+Sau đăng nhập dùng thanh tab Chat/Tài liệu/Lịch/Hồ sơ và nút `+`; ba nghiệp vụ đầu hiện trạng thái chưa triển khai. Profile có PATCH thông tin/avatar, theme/ngôn ngữ, các thao tác Auth và policy prototype. `npm run verify` kiểm build/HTTP/MongoDB và boundary mock, chưa thay test native.
+
+FCM trực tiếp: tạo Android app Firebase **cùng project/package** với Google OAuth, đặt đường dẫn `GOOGLE_SERVICES_FILE` theo mobile `.env.example` ở môi trường build (không env public). Cài lại development build bằng `npm run mobile:android` sau bổ sung native packages. BE đặt `FCM_ENABLED=true` và `GOOGLE_APPLICATION_CREDENTIALS` trỏ credential ngoài repo, hoặc ADC do hạ tầng cấp; không gửi key qua chat. Chỉ bật sau cấu hình/kiểm provider. Từ Profile bật notifications để xin quyền và đăng ký token. Sender nội bộ `NotificationsService.sendJobReady` đã có; hook job/outbox/consumer chưa triển khai, nên chưa tự phát thông báo job. Không public endpoint gửi tùy ý, không worker thứ hai.
+
+
+## Test email khi chạy local
+
+Đã có lệnh `npm run api:start:local:mail` (chạy `npm run api:build` trước). Lệnh nạp credentials qua runtime theo `apps/backend/.env.example`, tạo Cloudflare Quick Tunnel và tự đặt `PUBLIC_AUTH_URL` cho phiên chạy; không ghi secret hoặc URL tạm vào `.env`. Cài cloudflared từ [nguồn chính thức](https://developers.cloudflare.com/tunnel/downloads/), đặt `CLOUDFLARED_PATH` tới executable, hoặc trên Windows đặt trong `.harness/tools/cloudflared.exe` (được Git bỏ qua).
+
+API mặc định chỉ nghe `127.0.0.1:3000`; tunnel đi qua bridge chỉ cho phép `GET /v1/auth/action`, chặn các API/method/query khác, không chuyển bearer/cookie. Cloudflare chỉ phục vụ HTML bridge; token reset ở fragment được browser chuyển sang `githotlens://auth/action`, không gửi lên tunnel. Đây là môi trường phát triển, không phải production: URL đổi khi chạy lại và link cũ không dùng được khi tunnel đã dừng. Giữ terminal chạy trong khi mở email; Ctrl+C dừng API/tunnel. Nếu không cấp `MONGODB_URI`, DB dev tạm mất dữ liệu khi dừng; không dùng cho dữ liệu cần giữ.
+
+Android development build cần API URL đúng cổng và `adb reverse tcp:3000 tcp:3000`; nếu dùng emulator thì Metro/SDK phải chạy riêng. Không dùng Expo Go cho Google native. SMTP gửi tới email của từng tài khoản có mật khẩu; Gmail người gửi chỉ là đích mail test đã được cho phép, không thay thế recipient của user. Tài khoản chỉ Google chưa có mật khẩu và email không tồn tại vẫn nhận response chung nhưng không nhận mail reset. Link reset hết hạn sau 15 phút, single-use; thành công phải đăng nhập lại. Khi đang ở Home, link email hợp lệ vẫn mở form reset.
+
+Kiểm bridge: `npm run dev:check`; kiểm toàn bộ: `npm run verify`. SMTP accepted chỉ chứng minh máy chủ mail nhận thư, không chứng minh inbox nhận; phải kiểm Inbox/Spam và thao tác reset trên Android thật. Không tự động gửi mail thật trong test suite.
+
 Githot Lens là ứng dụng trợ lý AI trên điện thoại. Người dùng trò chuyện, gửi ảnh hoặc tài liệu, yêu cầu đề xuất lịch rồi kiểm tra và xác nhận trước khi lưu vào lịch của điện thoại.
 
 Ứng dụng ưu tiên đọc nội dung và lưu lịch sử trên máy, thích nghi với thiết bị yếu, đồng thời có phương án xử lý khi mất mạng hoặc người dùng không cấp quyền.

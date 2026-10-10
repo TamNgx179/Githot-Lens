@@ -1,10 +1,12 @@
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 export function GoogleButton({ onPress, disabled }: { onPress: () => void; disabled: boolean }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel="Continue with Google" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+  const { t } = usePreferences();
+  return <Pressable accessibilityRole="button" accessibilityLabel={t('Continue with Google', 'Tiếp tục với Google')} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
     style={({ pressed }) => [styles.button, (pressed || disabled) && { opacity: .65 }]}>
     <View style={styles.content}>
       <Image source={require('../../../../assets/auth/google-g.png')} style={styles.logo} resizeMode="contain" accessible={false}/>
-      <Text style={styles.text}>Continue with Google</Text>
+      <Text style={styles.text}>{t('Continue with Google', 'Tiếp tục với Google')}</Text>
     </View>
   </Pressable>;
 }

@@ -1,6 +1,6 @@
 import { AuthFailure } from './session-manager';
-export function showAuthenticatedHome(status: string, user: { id: string } | null) {
-  return status === 'signed-in' && Boolean(user);
+export function showAuthenticatedHome(status: string, user: { id: string } | null, hasPendingEmailAction = false) {
+  return status === 'signed-in' && Boolean(user) && !hasPendingEmailAction;
 }
 export type AuthAction = { purpose: 'verify-email' | 'reset-password'; token: string };
 export function readAuthAction(link: string): AuthAction | null {
