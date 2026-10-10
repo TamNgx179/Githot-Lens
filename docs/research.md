@@ -199,7 +199,7 @@ MongoDB chỉ bổ sung metadata server; SQLite local giữ nguyên. Transaction
 
 ## Nghiên cứu bổ sung admin và rollback
 
-Admin/flags/retention là yêu cầu mở rộng, không bắt buộc bởi PDF; admin identity riêng, mobile có tài khoản theo yêu cầu mới. Chi tiết [DB](database-design.md), [admin](product-spec.md#platform-admin-va-feature-flag), [CD](product-spec.md#cd-va-rollback-tren-vps). Chưa có phiên bản Docker/React/NestJS cài để xác nhận compatibility, phải chốt khi scaffold.
+Admin/flags/retention là yêu cầu mở rộng, không bắt buộc bởi PDF; admin identity riêng, mobile có tài khoản theo yêu cầu mới. Chi tiết [admin](product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules), [CD](product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules). Chưa có phiên bản Docker/React/NestJS cài để xác nhận compatibility, phải chốt khi scaffold.
 
 Compose có readiness với dependency health tương ứng nhưng không tự rollback mọi lỗi. Bind mount phụ thuộc host/path/quyền, cần marker/probe để không mount nhầm thư mục trống. Image prune -a có thể xóa bản rollback không có container tham chiếu: Lens cần lock/catalog/pin/digest allowlist, không prune toàn host. 5 digest tính active/candidate/last-good, không image hạ tầng; một build cho API/worker/admin static nhưng process riêng.
 
