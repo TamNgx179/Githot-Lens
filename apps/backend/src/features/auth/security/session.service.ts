@@ -68,8 +68,8 @@ export class SessionService {
     try { payload = await this.jwt.verifyAsync(token); } catch { throw denied(); }
     if (payload.typ !== 'access' || !Types.ObjectId.isValid(payload.sub || '') || !Types.ObjectId.isValid(payload.sid || '')) throw denied();
     const [user, session] = await Promise.all([
-      this.users.findOne({ _id: payload.sub, authVersion: payload.av, status: 'active' }),
-      this.sessions.findOne({ _id: payload.sid, userId: payload.sub, authVersion: payload.av, revokedAt: { $exists: false }, expiresAt: { $gt: new Date() } }),
+      this.users.findOne({ _id: payload.sub, authVersion: payload.av, status: 'active' }).select('_id roles authVersion').lean(),
+      this.sessions.exists({ _id: payload.sid, userId: payload.sub, authVersion: payload.av, revokedAt: { $exists: false }, expiresAt: { $gt: new Date() } }),
     ]);
     if (!user || !session) throw denied();
     return { userId: payload.sub, sessionId: payload.sid, roles: user.roles, authVersion: user.authVersion };

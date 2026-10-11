@@ -89,7 +89,7 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 | E-05 | Google gọi change-password/FE thiếu eligibility | Không hiện nút; BE 403, không tạo password qua proof Google. |
 | E-06 | SMTP thiếu/lỗi/mail chậm/link hết hạn/replay | Response chung không hứa delivered; xin link mới có rate limit. |
 | E-07 | SecureStore lỗi/logout/switch giữa response | Không công bố phiên chưa lưu; bỏ response cũ, revoke best-effort/re-login. |
-| E-08 | Google-only deletion chưa có UI xác nhận phù hợp | Báo chưa hỗ trợ; không DELETE thiếu proof; chặn store release đến khi đủ in-app/web deletion. |
+| E-08 | Xóa tài khoản Google: hủy chọn/sai identity/proof hết hạn/mất mạng | Chỉ DELETE sau proof mới đúng owner; không xóa/logout khi hủy hoặc lỗi. Chặn store release đến khi nghiệm thu in-app và web deletion. |
 | E-09 | Profile/avatar lỗi/hủy picker/mất mạng/response | Giữ draft, không saved giả; đọc lại trước gửi lặp, hỏi khi rời draft. |
 | E-10 | Quyền denied/revoked | Không vượt quyền; picker/thủ công/Settings, giữ local dùng được. |
 | E-11 | Tệp giả/rỗng/quá lớn/thứ tư/PDF khóa-hỏng-vượt trang | Reject/chọn ít trang/bản khác, không tự upload né giới hạn. |

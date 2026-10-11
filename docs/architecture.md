@@ -1,5 +1,11 @@
 # Kiến trúc kỹ thuật — Githot Lens
 
+## Auth UI — field feedback và palette
+
+Implemented: `validateAuthFields` trả lỗi theo email/password/confirm/current, `authFieldErrors` ánh xạ lỗi credentials từ API (login vẫn dùng thông báo chung an toàn cho cả hai field). Auth field có label luôn hiện, placeholder gợi ý, viền và helper lỗi theo token theme; validation khi blur/submit và kiểm lại field lỗi khi sửa. Lỗi network/OAuth/rate limit ở cấp form; không thay DTO/schema hay password policy 8–128. Banner/form/nút chính cùng cuộn, không ghim nút. Khi mở IME, tự reveal toàn nhóm field và nút chính nếu vừa hoặc ưu tiên field đang nhập sau native resize; banner có thể ra khỏi viewport. Google/chuyển mode trở lại khi đóng IME. Trên màn rất nhỏ/font lớn không cam kết mọi field cùng hiện một lúc.
+
+`shared/preferences/palette.ts` là nguồn màu Light/Dark dùng chung: cam đậm Light/cam sáng Dark, nền cream/brown và error riêng. Tham khảo [Figma Peach Cream](https://www.figma.com/color-palettes/peach/) cho hướng màu, không sao chép màu peach sáng làm nền nút chữ trắng. Jest kiểm contrast text/placeholder/primary/error ≥4.5 và input outline/focus/error ≥3; không thay native QA/TalkBack hoặc chứng nhận store-ready.
+
 ## Hồ sơ và push — cập nhật 09/10/2026
 
 Đường liền có source; đường đứt là hook worker **chưa triển khai**. Không thêm worker thứ hai, không đổi lịch native thành backend sync.
@@ -16,7 +22,7 @@ flowchart LR
   A --> I["Android photo picker"]
 ```
 
-MainNavigator có native stack `MainTabs → EditProfile`; trang chỉnh sửa nằm ngoài thanh tab. Profile/EditProfile dùng useProfile gọi AuthApi qua SessionManager (access memory, refresh SecureStore), đọc lại khi focus; form giữ bản nháp và chặn rời trang chưa lưu. PreferencesProvider quản Light/Dark và EN/VN, AppIcon dùng Lucide chung; AnimatedChoice tôn trọng Reduce Motion. Users DTO + session guard kiểm owner, sharp chuẩn hóa ảnh trước lưu. Notifications lưu token private/sessionId, sender kiểm active/opt-in/phiên chưa revoke. FCM delivery thật và processor chưa kiểm; Chat/Tài liệu/Lịch hiện empty-state. MCP diagram chỉ suy ra folder và không đọc được field; sơ đồ này được đối chiếu source, không coi scaffold là dịch vụ chạy thật.
+MainNavigator có native stack `MainTabs → EditProfile`; trang chỉnh sửa nằm ngoài thanh tab. Profile/EditProfile dùng useProfile gọi AuthApi qua SessionManager (access memory, refresh SecureStore), đọc lại khi focus; form giữ bản nháp và chặn rời trang chưa lưu. PreferencesProvider quản Light/Dark và EN/VN, AppIcon dùng Lucide chung; PreferenceToggle tôn trọng Reduce Motion, hỗ trợ chạm/kéo và công bố giá trị cho accessibility. Users DTO + session guard kiểm owner, sharp chuẩn hóa ảnh trước lưu. Notifications lưu token private/sessionId, sender kiểm active/opt-in/phiên chưa revoke. FCM delivery thật và processor chưa kiểm; Chat/Tài liệu/Lịch hiện empty-state. MCP diagram chỉ suy ra folder và không đọc được field; sơ đồ này được đối chiếu source, không coi scaffold là dịch vụ chạy thật.
 
 
 Trạng thái · 08/10/2026: **Auth BE, session và UI mobile đã có code**; AI/lịch/jobs/admin/worker/CD vẫn mục tiêu/khung. Auth có MongoDB/transaction/JWT/RBAC, native Google Credential Manager/nonce challenge và email deep link; chưa native/provider thật/production. Phần mô tả sản phẩm nằm trong [đặc tả](product-spec.md).
@@ -691,6 +697,10 @@ FE modules/ là vị trí autolinking local native của Expo, không phải cod
 
 Luồng FE: App → AppProviders → màn hình → service/SessionManager → API theo feature → shared/api/http-client → HTTPS backend. Adapter SecureStore chỉ thuộc Auth; shared không import ngược feature. Component trình bày không tự giữ token hoặc gọi fetch. HTTP client không tự refresh/retry; SessionManager giữ single-flight refresh và retry có giới hạn như trước. Chỉ đưa code sang shared khi nhiều tính năng thật sự dùng; không import implementation riêng của feature khác.
 
+Responsive đã có source: `shared/layout/responsive.ts` + hook đọc kích thước cửa sổ/font scale khi resize. Auth giữ banner lớn như mẫu tham chiếu (ảnh `cover`, cao khoảng 30% cửa sổ, giới hạn 155–280dp), thu gọn khoảng cách trên máy nhỏ; banner và form cùng cuộn, không tắt font scaling. Profile/Edit giới hạn chiều rộng 600dp. BottomTabs phủ full ngang, chiếm vùng riêng sát đáy và tô nền theme qua safe area; 5 vùng chạm đều nhau, dấu cộng ngang icon và không nhãn, tab chọn chỉ đổi màu (không chấm/nâng). Các tab luôn giữ nhãn dưới icon, chữ lớn được wrap và bar tăng theo nội dung. Dialog nội dung cuộn, actions tách khỏi vùng cuộn và xếp dọc khi hẹp. Màn quá thấp/bàn phím mở/font lớn không bắt buộc mọi nội dung vừa một viewport; mọi thao tác phải tiếp cận được bằng cuộn. Test policy/source không thay kiểm bàn phím/TalkBack/thiết bị thật.
+
+Tab surface dùng SVG có sẵn, path lõm quanh Create và phủ cả bottom inset (trắng ấm Light, dark surface Dark); background không nhận touch/accessibility. Padding top 22dp đặt icon bên trong surface bắt đầu ở 14dp; icon/nhãn cách 2dp, target ≥48dp. Profile/Edit compact dùng avatar 56dp/gap 10dp, input dense/button ≥48dp; camera không đè lên avatar. Hàng settings đặt nhãn trái, toggle phải; Light/Dark là mặt trời/mây–mặt trăng/sao dựng lại từ tham chiếu [Figma toggle](https://www.figma.com/design/0QZ0zq6eO7NfgAGJ8VDmzL/TOGGLE-BUTTON--LIGHT-AND-DARK-MODE---Community-?node-id=0-1), EN/VN dùng cờ SVG. Chỉ tham khảo canvas nhìn được, không tuyên bố export đầy đủ component/variable Figma. Không đổi API/persistence hay thêm dependency.
+
 Kiểm từ root repo: npm install → npm run verify. Backend test Jest ESM/ts-jest và MongoMemoryReplSet (binary 7.0.24 tải lần đầu), HTTP thật qua Supertest; Google/SMTP boundary được mock. Mobile test SessionManager với storage/transport adapter giả. Test không emit dist-test; build mới sinh dist. Node VM modules warning của Jest không phải test failure.
 
 Runtime: cấp env theo apps/backend/.env.example, MongoDB replica set/mongos; không tự đọc .env. npm run api:build → npm run api:start. Startup kiểm config, replica set và createIndexes, không drop index/data; duplicate index phải xử lý có kiểm soát. Readiness kiểm MongoDB/ping, scope auth-api; không chứng minh SMTP/Google/admin/worker/store ready. Backend vẫn loopback, deployment cần HTTPS reverse proxy. Mobile API URL là origin (không thêm /v1), HTTP chỉ cho development; production bắt buộc HTTPS.
@@ -722,3 +732,37 @@ flowchart LR
 MVP một tài liệu text ≤50.000 ký tự/≤100 đoạn; không kho dài hạn/vector DB riêng. Adapter đối sánh có giới hạn trên tập vector nhỏ trong MongoDB hiện có; không giả định VPS hỗ trợ Atlas Vector Search. POC phải đo latency/RAM/budget. API chat điều phối truy xuất rồi gọi AI, kiểm citation theo tập nguồn; truy xuất thất bại/không đủ nguồn báo rõ, không tự đổi chế độ. Không raw PDF upload ngầm hoặc URL fetch tùy ý.
 
 Index dài chạy trong singleton hiện có cùng job tài liệu; handler và runtime tách code nhưng không thêm consumer. Owner/consent/version/generation/TTL được kiểm trước index, truy xuất và phát kết quả. Chunk/embedding/cache là dữ liệu dẫn xuất riêng tư, áp dụng hạn input ≤24 giờ, chặn đọc ngay khi xóa/hết hạn và cleanup có biên nhận. Khi index hết hạn, user cần consent mới để tạo lại; lịch sử local không làm sống lại chỉ mục server. Đây là mục tiêu cần xây/test, không mô tả source RAG đã có.
+
+## Design pattern — trạng thái source
+
+### Runtime development Docker Compose và DB
+
+`compose.yaml` có backend NestJS → MongoDB replica set `rs0` và Redis riêng. Android trên máy ảo gọi host qua `adb reverse` cổng 3000. Backend bind `0.0.0.0` bên trong container; Docker chỉ publish `127.0.0.1:3000`. MongoDB/Redis không publish port; mạng private nội bộ, backend có mạng outbound cho Google/SMTP/FCM. Mongo init idempotent, backend chờ primary/Redis healthy. Đây là development stack chưa có DB credentials/TLS/backup, không dùng nguyên trạng trên VPS.
+
+MongoDB/Redis dùng named volume, Redis AOF + `noeviction` để không tự đẩy job ra khi thiếu RAM. Redis đã có hạ tầng, nhưng API chưa dùng queue/cache/rate limiter Redis; worker vẫn Scaffolded, không bật consumer giả. Dataset demo opt-in qua `stack:seed`, chỉ thêm 2 Users tổng hợp bằng `$setOnInsert`, không tạo collection mới, admin hay Google identity giả.
+
+DB đã áp dụng: pool tối đa 20/API, maxConnecting 2, timeout đợi pool 5 giây, bỏ buffer command khi mất kết nối; truy vấn kiểm phiên chỉ lấy `_id/roles/authVersion` và dùng `exists` cho session, tránh kéo avatar/PII vào mọi request. Index unique identity/email và TTL giữ nguyên; thêm index `userId` phục vụ reset/verification/OAuth cleanup khi xóa account. Index được tạo bằng `createIndexes`, không drop/rebuild mù hoặc `syncIndexes` trên dữ liệu thật.
+
+Quy tắc phát triển: collection theo nghiệp vụ, không theo user/job/ngày; không gộp token vào Users chỉ để giảm số collection vì vòng đời/TTL khác nhau. Profile nhỏ và ≤5 push devices embedded trong Users; hội thoại vẫn local theo spec. Với list API tương lai: owner filter + projection + cursor pagination ≤100, compound index theo truy vấn đã đo bằng `explain`; tránh skip lớn, regex tìm kiếm không giới hạn và N+1. Không thêm index mọi field; index tăng chi phí ghi/disk. Kiểm expiry trong request vì TTL không xóa tức thời. Không cache auth/owner để né DB rồi làm chậm revoke; cache nội dung không nhạy cảm chỉ khi có đo tải và invalidation/TTL.
+
+Khi tải tăng: đo p95/p99, scanned/returned, pool wait và CPU/RAM; kiểm quota/rate limit trước tăng pool/replicas. Rate limit hiện tại trong memory chỉ phù hợp một API instance; cần shared limiter Redis trước scale nhiều API. Không dùng Redis queue chung làm cache eviction, không tuyên bố cấu hình dev hiện chịu được số user chưa đo. Xem [MongoDB TTL](https://www.mongodb.com/docs/manual/core/index-ttl/), [Compose readiness](https://docs.docker.com/compose/how-tos/startup-order/) và [Redis eviction](https://redis.io/docs/latest/develop/reference/eviction/).
+
+Xóa account: email dùng current password; Google-only dùng Google native `reauth` lấy proof 120 giây, owner/identity/authVersion và single-use được BE kiểm. UI chỉ logout sau DELETE thành công, hủy picker/lỗi giữ session. Auth/Profile/avatar/push binding và OAuth/session/token hiện có được xóa trong transaction; không xóa lịch hệ điều hành. Jobs/RAG chưa runtime; phải bổ sung cleanup hooks trước khi các feature đó có dữ liệu. Web deletion và nghiệm thu Google trên thiết bị vẫn là release gate riêng.
+
+Implemented = có implementation và caller thật trong source, không đồng nghĩa đã nghiệm thu provider thật. Scaffolded = module/thư mục khung, chưa có nghiệp vụ. Planned = thiết kế cần triển khai sau, không được tính là pattern đã dùng.
+
+| Pattern / thành phần | Trạng thái | Quyết định và bằng chứng |
+| --- | --- | --- |
+| Adapter Google identity | Implemented, giữ nguyên | Mobile `features/auth/services/google-sign-in.ts` chuẩn hóa SDK/native errors; BE `features/oauth/services/google-oauth.service.ts` bao SDK/token verification. Không đổi sign-in, nonce hoặc API. |
+| Adapter SMTP | Implemented, refactor | `features/mail/adapters/mail-delivery.ts` khai báo interface/token; `SmtpMailAdapter` dùng Nodemailer; MailModule bind qua NestJS DI. MailService giữ eligibility config, người nhận, link fragment/template và lỗi chung. Không queue/retry SMTP mới. |
+| Adapter FCM | Implemented, refactor | `features/notifications/adapters/push-delivery.ts` + `FcmPushAdapter`, bind trong NotificationsModule. Service giữ owner/opt-in/session/version/device freshness và cleanup token; adapter chuẩn hóa payload/provider errors. Không endpoint gửi public hoặc retry tự động. |
+| Observer SessionManager | Implemented, giữ nguyên | `apps/mobile/src/features/auth/services/session-manager.ts`: `subscribe` đăng ký Set listener/trả hàm unsubscribe; `update` đổi snapshot rồi báo listeners; AuthProvider dùng external-store subscription cập nhật UI. Đây là observer trong một process, không bus sự kiện worker/server. |
+| AI/document-jobs module, worker/packages | Scaffolded | Các module rỗng/thư mục khung không chứng minh có Gemini Adapter, processor hoặc queue consumer runtime. |
+| Adapter Gemini/OCR, Strategy document processing | Planned | Khi có các thuật toán trích nội dung thật, dùng interface và registry provider qua DI; không subclass factory chỉ để chọn MIME. |
+| State machine job lifecycle | Planned | Bảng transition đơn giản trước State classes; MongoDB conditional update phải kiểm state/owner/lease/generation. State trong memory không thay outbox/idempotency/fencing. |
+| Observer sự kiện job liên process | Planned | Chỉ publish sau commit qua outbox/queue bền vững; EventEmitter trong memory không vượt process hoặc đảm bảo delivery. |
+| Factory Method / Command | Chưa áp dụng | Chưa có nhu cầu; không thêm lớp tạo processor hoặc command object vào skeleton. BullMQ tự nó không chứng minh GoF Command. |
+
+Luồng hiện có sau refactor: caller Auth → MailService → MAIL_DELIVERY → SMTP; caller nội bộ → NotificationsService (quyền/phiên) → PUSH_DELIVERY → FCM. Interface không export SDK types hoặc giữ token trong storage mới. DI token chỉ cho test/configuration thay implementation, không cho client chọn provider. Không thay UI, API contract, DB schema hoặc thêm dependency.
+
+Tests: `apps/backend/test/mail-adapter.spec.ts` kiểm TLS/timeouts, recipient/link/error và DI override; `notifications.spec.ts` kiểm payload/lỗi adapter; `push-policy.spec.ts` kiểm wiring và owner/session/device gates; suite Auth tiếp tục kiểm API/reset. External SMTP/FCM/Google mocked trong suites, chưa là chứng cứ delivery thật. SessionManager đã có suite refresh/stale-session; lượt refactor không đổi mobile source.

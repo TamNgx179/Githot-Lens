@@ -4,7 +4,7 @@ export class OAuthGrant {
   @Prop({ required: true, select: false }) codeHash!: string;
   @Prop({ required: true }) challenge!: string;
   @Prop({ enum: ['login', 'link', 'reauth', 'proof'], required: true }) purpose!: string;
-  @Prop({ required: true }) userId!: string;
+  @Prop({ required: true, index: true }) userId!: string;
   @Prop({ required: true }) authVersion!: number;
   @Prop({ select: false }) subject?: string;
   @Prop({ select: false }) email?: string;

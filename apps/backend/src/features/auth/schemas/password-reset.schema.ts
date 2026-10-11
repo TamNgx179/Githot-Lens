@@ -1,7 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 @Schema({ timestamps: true })
 export class PasswordReset {
-  @Prop({ required: true }) userId!: string;
+  @Prop({ required: true, index: true }) userId!: string;
   @Prop({ required: true, select: false }) tokenHash!: string;
   @Prop() consumedAt?: Date;
   @Prop({ required: true }) expiresAt!: Date;

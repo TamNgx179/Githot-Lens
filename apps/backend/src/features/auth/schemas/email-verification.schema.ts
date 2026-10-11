@@ -1,7 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 @Schema({ timestamps: true })
 export class EmailVerification {
-  @Prop({ required: true }) userId!: string;
+  @Prop({ required: true, index: true }) userId!: string;
   @Prop({ required: true, select: false }) tokenHash!: string;
   @Prop({ required: true, select: false }) pendingPasswordHash!: string;
   @Prop() consumedAt?: Date;

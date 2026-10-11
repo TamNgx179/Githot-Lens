@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { AppState, Keyboard, Pressable, ScrollView, View } from 'react-native';
 import {
   NavigationContainer,
@@ -16,10 +16,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Button,
   Card,
-  Dialog,
   Icon,
   IconButton,
-  Portal,
   Text,
   useTheme,
 } from 'react-native-paper';
@@ -27,6 +25,10 @@ import * as Notifications from 'expo-notifications';
 import { ProfileScreen } from '../../features/profile/screens/ProfileScreen';
 import { usePreferences } from '../../shared/preferences/PreferencesProvider';
 import { refreshPushRegistration } from '../../features/notifications/services/push';
+import { useResponsiveLayout } from '../../shared/layout/useResponsiveLayout';
+import { KeyboardSafeDialog } from '../../shared/components/KeyboardSafeDialog';
+import { NotchedTabSurface } from '../../shared/components/NotchedTabSurface';
+import { navigationColors } from '../../shared/preferences/palette';
 const Tabs = createBottomTabNavigator();
 const Stack = createNativeStackNavigator<MainStackParams>();
 const names = {
@@ -44,6 +46,7 @@ const icons = {
 function FeatureScreen({ route }: { route: { name: string } }) {
   const { t } = usePreferences(),
     theme = useTheme();
+  const layout = useResponsiveLayout();
   const name = route.name as keyof typeof names;
   const title =
     name === 'Chat'
@@ -53,7 +56,7 @@ function FeatureScreen({ route }: { route: { name: string } }) {
         : t('Your day, in focus.', 'Lịch trình trong tầm tay.');
   return (
     <ScrollView
-      contentContainerStyle={{ padding: 24, paddingBottom: 140, gap: 20 }}
+      contentContainerStyle={{ padding: layout.gutter, paddingBottom: 24, gap: 20, width: '100%', maxWidth: 600, alignSelf: 'center' }}
     >
       <Text variant="labelLarge" style={{ color: theme.colors.primary }}>
         GITHOT LENS
@@ -100,11 +103,12 @@ function FeatureScreen({ route }: { route: { name: string } }) {
     </ScrollView>
   );
 }
-function FloatingTabs({ state, navigation }: BottomTabBarProps) {
+function BottomTabs({ state, navigation }: BottomTabBarProps) {
   const theme = useTheme(),
     insets = useSafeAreaInsets(),
     { t } = usePreferences(),
     [create, setCreate] = useState(false);
+  const layout = useResponsiveLayout();
   const [keyboard, setKeyboard] = useState(false);
   useEffect(() => {
     const show = Keyboard.addListener('keyboardDidShow', () =>
@@ -123,25 +127,18 @@ function FloatingTabs({ state, navigation }: BottomTabBarProps) {
     <>
       <View
         style={{
-          position: 'absolute',
-          bottom: Math.max(insets.bottom, 12),
-          left: 16,
-          right: 16,
-          maxWidth: 540,
-          alignSelf: 'center',
-          borderRadius: 30,
-          backgroundColor: theme.colors.surface,
+          width: '100%',
+          backgroundColor: 'transparent',
           flexDirection: 'row',
-          paddingHorizontal: 8,
-          height: 76,
-          alignItems: 'center',
-          elevation: 8,
-          shadowColor: '#24213D',
-          shadowOpacity: 0.1,
-          shadowRadius: 20,
-          shadowOffset: { width: 0, height: 6 },
+          paddingLeft: insets.left + 8,
+          paddingRight: insets.right + 8,
+          minHeight: 78,
+          paddingTop: 22,
+          paddingBottom: insets.bottom + 8,
+          alignItems: 'flex-start',
         }}
       >
+        <NotchedTabSurface color={theme.dark ? navigationColors.dark : navigationColors.light} centerOffset={(insets.left - insets.right) / 2} />
         {state.routes.map((route, index) => {
           const selected = state.index === index,
             name = route.name as keyof typeof names;
@@ -165,14 +162,15 @@ function FloatingTabs({ state, navigation }: BottomTabBarProps) {
               }}
               style={({ pressed }) => ({
                 flex: 1,
-                minHeight: 56,
-                justifyContent: 'center',
+                minWidth: 48,
+                minHeight: 48,
+                justifyContent: 'flex-start',
                 alignItems: 'center',
-                gap: 4,
+                gap: 2,
                 opacity: pressed ? 0.65 : 1,
               })}
             >
-              <Icon
+              <View style={{ height: 24, justifyContent: 'center', alignItems: 'center' }}><Icon
                 source={icons[name]}
                 size={24}
                 color={
@@ -180,80 +178,56 @@ function FloatingTabs({ state, navigation }: BottomTabBarProps) {
                     ? theme.colors.primary
                     : theme.colors.onSurfaceVariant
                 }
-              />
-              <Text
-                numberOfLines={1}
+              /></View>
+              {layout.tabLabelVisible && <Text
                 style={{
+                  textAlign: 'center',
+                  flexShrink: 1,
                   fontSize: 10,
-                  fontWeight: selected ? '700' : '500',
+                  lineHeight: 14,
+                  fontWeight: '500',
                   color: selected
                     ? theme.colors.primary
                     : theme.colors.onSurfaceVariant,
                 }}
               >
                 {t(...names[name])}
-              </Text>
-              {selected && (
-                <View
-                  style={{
-                    width: 4,
-                    height: 4,
-                    borderRadius: 2,
-                    backgroundColor: theme.colors.primary,
-                  }}
-                />
-              )}
+              </Text>}
             </Pressable>
           );
           return index === 2 ? (
-            <View
-              key={route.key}
-              style={{ flex: 2, flexDirection: 'row', alignItems: 'center' }}
-            >
+            <Fragment key={route.key}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('Create new', 'Tạo mới')}
                 onPress={() => setCreate(true)}
                 style={({ pressed }) => ({
-                  width: 60,
-                  height: 60,
-                  borderRadius: 30,
-                  backgroundColor: theme.colors.primary,
-                  borderWidth: 5,
-                  borderColor: theme.colors.background,
-                  marginTop: -32,
-                  marginHorizontal: 3,
+                  flex: 1,
+                  minWidth: 48,
+                  minHeight: 48,
+                  gap: 2,
                   alignItems: 'center',
-                  justifyContent: 'center',
+                  justifyContent: 'flex-start',
                   opacity: pressed ? 0.75 : 1,
                 })}
               >
-                <Icon source="plus" size={30} color={theme.colors.onPrimary} />
+                <View style={{ height: 24, justifyContent: 'center', alignItems: 'center' }}>
+                  <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: theme.colors.primary, justifyContent: 'center', alignItems: 'center' }}>
+                    <Icon source="plus" size={26} color={theme.colors.onPrimary} />
+                  </View>
+                </View>
+                {layout.tabLabelVisible && <View style={{ height: 14 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />}
               </Pressable>
               {tab}
-            </View>
+            </Fragment>
           ) : (
             tab
           );
         })}
       </View>
-      <Portal>
-        <Dialog visible={create} onDismiss={() => setCreate(false)}>
-          <Dialog.Title>
-            {t('Start something new', 'Bắt đầu điều mới')}
-          </Dialog.Title>
-          <Dialog.Content>
-            <Text>
-              {t(
-                'Choose a space. Creating chats, uploads and calendar drafts will be enabled when their features are ready.',
-                'Chọn một không gian. Tạo chat, tải tài liệu và bản nháp lịch sẽ được bật khi nghiệp vụ hoàn thành.',
-              )}
-            </Text>
-          </Dialog.Content>
-          <Dialog.Actions
-            style={{ flexDirection: 'column', alignItems: 'stretch' }}
-          >
-            {(['Chat', 'Documents', 'Calendar'] as const).map((name) => (
+      <KeyboardSafeDialog visible={create} busy={false} onClose={() => setCreate(false)}
+        actions={<View style={{ width: '100%' }}>
+          {(['Chat', 'Documents', 'Calendar'] as const).map((name) => (
               <Button
                 key={name}
                 icon={icons[name]}
@@ -265,9 +239,13 @@ function FloatingTabs({ state, navigation }: BottomTabBarProps) {
                 {t(...names[name])}
               </Button>
             ))}
-          </Dialog.Actions>
-        </Dialog>
-      </Portal>
+</View>}>
+        <Text variant="titleLarge">{t('Start something new', 'Bắt đầu điều mới')}</Text>
+        <Text>{t(
+          'Choose a space. Creating chats, uploads and calendar drafts will be enabled when their features are ready.',
+          'Chọn một không gian. Tạo chat, tải tài liệu và bản nháp lịch sẽ được bật khi nghiệp vụ hoàn thành.',
+        )}</Text>
+      </KeyboardSafeDialog>
     </>
   );
 }
@@ -335,7 +313,7 @@ export function MainNavigator() {
             sceneStyle: { backgroundColor: theme.colors.background },
             tabBarHideOnKeyboard: true,
           }}
-          tabBar={(props) => <FloatingTabs {...props} />}
+          tabBar={(props) => <BottomTabs {...props} />}
         >
           <Tabs.Screen name="Chat" component={FeatureScreen} />
           <Tabs.Screen name="Documents" component={FeatureScreen} />
@@ -348,28 +326,18 @@ export function MainNavigator() {
           headerStyle: { backgroundColor: theme.colors.background },
           headerTintColor: theme.colors.onSurface,
           headerShadowVisible: false,
-          headerLeft: () => <IconButton icon="arrow-left" accessibilityLabel={t('Back', 'Quay lại')} onPress={() => navigation.goBack()} />,
+          headerLeft: () => <IconButton icon="arrow-left" iconColor={theme.colors.primary} accessibilityLabel={t('Back', 'Quay lại')} onPress={() => navigation.goBack()} />,
         })} />
         </Stack.Navigator>
       </NavigationContainer>
-      <Portal>
-        <Dialog visible={notification} onDismiss={() => setNotification(false)}>
-          <Dialog.Title>{t('Lens update', 'Cập nhật Lens')}</Dialog.Title>
-          <Dialog.Content>
-            <Text>
-              {t(
-                'Open Documents to check your results. Push notifications do not grant access or change your calendar.',
-                'Mở Tài liệu để kiểm tra kết quả. Thông báo không cấp quyền truy cập hoặc tự thay đổi lịch.',
-              )}
-            </Text>
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button onPress={() => setNotification(false)}>
-              {t('Got it', 'Đã hiểu')}
-            </Button>
-          </Dialog.Actions>
-        </Dialog>
-      </Portal>
+      <KeyboardSafeDialog visible={notification} busy={false} onClose={() => setNotification(false)}
+        actions={<Button contentStyle={{ minHeight: 48 }} onPress={() => setNotification(false)}>{t('Got it', 'Đã hiểu')}</Button>}>
+        <Text variant="titleLarge">{t('Lens update', 'Cập nhật Lens')}</Text>
+        <Text>{t(
+          'Open Documents to check your results. Push notifications do not grant access or change your calendar.',
+          'Mở Tài liệu để kiểm tra kết quả. Thông báo không cấp quyền truy cập hoặc tự thay đổi lịch.',
+        )}</Text>
+      </KeyboardSafeDialog>
     </View>
   );
 }

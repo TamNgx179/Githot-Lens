@@ -1,5 +1,7 @@
 # Danh sách kiểm tra phát hành và vận hành — Githot Lens
 
+Đọc [store coding rules](store-coding-rules.md) trước code. `npm run verify` kiểm source/rules; `npm run release:check` chặn phát hành theo [audit hiện tại](release-readiness.json). Fail release là có chủ ý khi thiếu bằng chứng; không đổi trạng thái chỉ để pass CI. UI/rules refactor chưa thay nghiệm thu native/Play Console.
+
 Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ thuật không bảo đảm được duyệt. Kiểm tra lại nguồn chính thức, bảng quản lý cửa hàng và thư viện thực tế trước nộp. Tạo tài khoản, trả phí, ký thỏa thuận, tải lên hoặc phát hành phải được chủ dự án cho phép.
 
 ## Chuẩn bị chung

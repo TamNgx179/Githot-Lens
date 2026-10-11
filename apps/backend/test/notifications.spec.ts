@@ -1,8 +1,10 @@
 import { jest, describe, it, expect, afterEach } from '@jest/globals';
 const send = jest.fn<(...args: any[]) => Promise<string>>();
-jest.unstable_mockModule('firebase-admin/app', () => ({ getApps: () => [{ name: 'lens-push' }], initializeApp: jest.fn(), applicationDefault: jest.fn() }));
+const getApps = jest.fn(() => [{ name: 'lens-push' }]);
+jest.unstable_mockModule('firebase-admin/app', () => ({ getApps, initializeApp: jest.fn(), applicationDefault: jest.fn() }));
 jest.unstable_mockModule('firebase-admin/messaging', () => ({ getMessaging: () => ({ send }) }));
 const { NotificationsService } = await import('../src/features/notifications/notifications.service.js');
+const { FcmPushAdapter } = await import('../src/features/notifications/adapters/fcm-push.adapter.js');
 describe('FCM external boundary', () => {
   const previous = process.env.FCM_ENABLED;
   afterEach(() => { if (previous === undefined) delete process.env.FCM_ENABLED; else process.env.FCM_ENABLED = previous; send.mockReset(); });
@@ -11,7 +13,7 @@ describe('FCM external boundary', () => {
     const pull = jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue({});
     const users = { findOne: () => ({ select: async () => ({ pushDevices: [device], authVersion: 1 }) }), updateOne: pull };
     const sessions = { exists: async () => active };
-    return { service: new NotificationsService(users as any, sessions as any), pull };
+    return { service: new NotificationsService(users as any, sessions as any, new FcmPushAdapter()), pull };
   }
   it('unconfigured fails closed; revoked session sends nothing', async () => {
     process.env.FCM_ENABLED = 'false'; await expect(service().service.sendJobReady('u', 'job-1')).rejects.toMatchObject({ response: { code: 'PUSH_NOT_CONFIGURED' } });
@@ -24,5 +26,11 @@ describe('FCM external boundary', () => {
     send.mockRejectedValueOnce({ code: 'messaging/registration-token-not-registered' }); const invalid = service();
     expect(await invalid.service.sendJobReady('u', 'job-1')).toEqual({ sent: 0 }); expect(invalid.pull).toHaveBeenCalled();
     send.mockRejectedValueOnce({ code: 'messaging/internal-error' }); await expect(service().service.sendJobReady('u', 'job-1')).rejects.toMatchObject({ response: { code: 'PUSH_TEMPORARILY_UNAVAILABLE' } });
+  });
+  it('provider initialization failure stays sanitized and does not send', async () => {
+    process.env.FCM_ENABLED = 'true';
+    getApps.mockImplementationOnce(() => { throw new Error('synthetic provider failure'); });
+    await expect(service().service.sendJobReady('u', 'job-1')).rejects.toMatchObject({ response: { code: 'PUSH_NOT_CONFIGURED' } });
+    expect(send).not.toHaveBeenCalled();
   });
 });

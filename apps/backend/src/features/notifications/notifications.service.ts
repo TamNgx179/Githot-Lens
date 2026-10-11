@@ -1,12 +1,12 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
-import { getMessaging } from 'firebase-admin/messaging';
+import { PUSH_DELIVERY, type PushDelivery } from './adapters/push-delivery.js';
 import { User } from '../users/schemas/user.schema.js';
 import { denied } from '../auth/security/session.service.js';
 import { DeviceDto } from './dto/device.dto.js';
@@ -18,6 +18,7 @@ export class NotificationsService {
     @InjectModel(User.name) private readonly users: Model<User>,
     @InjectModel(AuthSession.name)
     private readonly sessions: Model<AuthSession>,
+    @Inject(PUSH_DELIVERY) private readonly delivery: PushDelivery,
   ) {}
   async register(userId: string, dto: DeviceDto, sessionId: string) {
     const owner = await this.users.exists({ _id: userId, status: 'active' });
@@ -96,14 +97,7 @@ export class NotificationsService {
       .findOne({ _id: userId, status: 'active', pushEnabled: true })
       .select('+pushDevices');
     if (!user) return { sent: 0 };
-    let app;
-    try {
-      app =
-        getApps().find((a) => a.name === 'lens-push') ||
-        initializeApp({ credential: applicationDefault() }, 'lens-push');
-    } catch {
-      throw new ServiceUnavailableException({ code: 'PUSH_NOT_CONFIGURED' });
-    }
+    this.delivery.prepare();
     let sent = 0;
     for (const device of user.pushDevices.filter(
       (d) => d.updatedAt > new Date(Date.now() - 30 * 86400000),
@@ -118,35 +112,14 @@ export class NotificationsService {
         }))
       )
         continue;
-      try {
-        await getMessaging(app).send({
-          token: device.token,
-          notification: {
-            title: 'Githot Lens',
-            body: 'Your result is ready. Open the app to view it.',
-          },
-          data: { kind: 'job-ready', jobId },
-          android: {
-            notification: { channelId: 'lens-updates' },
-            ttl: 3600000,
-          },
-        });
+      const outcome = await this.delivery.sendJobReady(device.token, jobId);
+      if (outcome === 'sent') {
         sent++;
-      } catch (error: any) {
-        if (
-          [
-            'messaging/registration-token-not-registered',
-            'messaging/invalid-registration-token',
-          ].includes(error.code)
-        ) {
-          await this.users.updateOne(
-            { _id: userId },
-            { $pull: { pushDevices: { token: device.token } } },
-          );
-        } else
-          throw new ServiceUnavailableException({
-            code: 'PUSH_TEMPORARILY_UNAVAILABLE',
-          });
+      } else {
+        await this.users.updateOne(
+          { _id: userId },
+          { $pull: { pushDevices: { token: device.token } } },
+        );
       }
     }
     return { sent };

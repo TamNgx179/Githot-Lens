@@ -161,6 +161,29 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
     await request(app.getHttpServer()).delete('/v1/users/me').set('X-Lens-Client', 'mobile').auth(owner.accessToken, { type: 'bearer' }).send({ reauthToken: proof.body.reauthToken }).expect(200);
     await request(app.getHttpServer()).delete('/v1/users/me').set('X-Lens-Client', 'mobile').auth(owner.accessToken, { type: 'bearer' }).send({ reauthToken: proof.body.reauthToken }).expect(401);
   });
+  it('Google-only native deletion rejects wrong identity/expired proof and removes all owned Auth data', async () => {
+    google.verifyIdentity.mockResolvedValue({ subject: 'native-delete-sub', email: 'native-delete@lens.example' });
+    const loginStart = await nativeStart();
+    const login = (await mobile('google/native').send({ challengeId: loginStart.challengeId, idToken: 'synthetic' }).expect(201)).body;
+    const remove = (reauthToken: string) => request(app.getHttpServer()).delete('/v1/users/me').auth(login.accessToken, { type: 'bearer' }).send({ reauthToken });
+    const wrong = await nativeStart('reauth', login.accessToken);
+    google.verifyIdentity.mockResolvedValue({ subject: 'other-sub', email: 'other@lens.example' });
+    await mobile('google/native').auth(login.accessToken, { type: 'bearer' }).send({ challengeId: wrong.challengeId, idToken: 'synthetic' }).expect(401);
+    await me(login.accessToken).expect(200);
+    google.verifyIdentity.mockResolvedValue({ subject: 'native-delete-sub', email: 'native-delete@lens.example' });
+    const proof = async () => {
+      const start = await nativeStart('reauth', login.accessToken);
+      return (await mobile('google/native').auth(login.accessToken, { type: 'bearer' }).send({ challengeId: start.challengeId, idToken: 'synthetic' }).expect(201)).body.reauthToken;
+    };
+    const expired = await proof();
+    await app.get(getModelToken(OAuthGrant.name)).updateOne({ codeHash: tokenHash(expired) }, { $set: { expiresAt: new Date(0) } });
+    await remove(expired).expect(401); await me(login.accessToken).expect(200);
+    await remove(await proof()).expect(200); await me(login.accessToken).expect(401);
+    for (const name of [AuthSession.name, PasswordReset.name, EmailVerification.name, OAuthIdentity.name, OAuthAttempt.name, OAuthGrant.name]) {
+      expect(await app.get(getModelToken(name)).countDocuments({ userId: login.user.id })).toBe(0);
+    }
+    expect(await app.get(getModelToken(User.name)).findById(login.user.id)).toBeNull();
+  });
   const callback = (state: string, values: Record<string, string> = { code: 'synthetic-google-code' }) =>
     request(app.getHttpServer()).get('/v1/auth/google/callback').query({ state, ...values });
   async function handoff(start: any) {

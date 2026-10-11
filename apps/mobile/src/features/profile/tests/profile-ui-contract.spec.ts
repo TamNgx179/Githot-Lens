@@ -3,6 +3,32 @@ import { resolve } from 'node:path';
 
 describe('Profile UI contract', () => {
   const screen = readFileSync(resolve(__dirname, '../screens/ProfileScreen.tsx'), 'utf8');
+  it('uses the shared brand color for profile row, field and back icons', () => {
+    const edit = readFileSync(resolve(__dirname, '../screens/EditProfileScreen.tsx'), 'utf8');
+    const nav = readFileSync(resolve(__dirname, '../../../app/navigation/MainNavigator.tsx'), 'utf8');
+    expect(screen).toContain('name={icon} color={theme.colors.primary}');
+    expect(screen).toContain('name="chevron-right" size={18} color={theme.colors.primary}');
+    for (const icon of ['account-outline', 'email-outline', 'phone-outline', 'map-marker-outline']) {
+      expect(edit).toContain(`icon="${icon}" color={theme.colors.primary}`);
+    }
+    expect(nav).toContain('icon="arrow-left" iconColor={theme.colors.primary}');
+  });
+  it('keeps the avatar unobstructed and uses inline preference switches', () => {
+    const edit = readFileSync(resolve(__dirname, '../screens/EditProfileScreen.tsx'), 'utf8');
+    expect(edit).not.toContain("position: 'absolute', right: -9");
+    expect(edit).toContain("t('Change photo', 'Đổi ảnh')");
+    expect(screen).toContain('PreferenceToggle');
+    expect(screen).not.toContain('<AnimatedChoice');
+    expect(screen).not.toContain('<List.Item');
+  });
+  it('uses the same toggle for push and aligns its helper/settings under the title', () => {
+    expect(screen).toContain('kind="notification"');
+    expect(screen).not.toContain('<Switch');
+    expect(screen).toContain('styles.pushDescription');
+    expect(screen).toContain('styles.notificationSettings');
+    expect(screen).toContain('checked={Boolean(profile?.pushEnabled) && permission}');
+    expect(screen).toContain('disabled={busy || !profile || loading || error}');
+  });
   it('hides password management for Google-only accounts and removes Google verification buttons', () => {
     const edit = readFileSync(resolve(__dirname, '../screens/EditProfileScreen.tsx'), 'utf8');
     const dialog = readFileSync(resolve(__dirname, '../components/SecurityDialog.tsx'), 'utf8');
@@ -16,7 +42,10 @@ describe('Profile UI contract', () => {
     expect(dialog).toContain('hiddenCurrent');
     expect(dialog).toContain('hiddenNew');
     expect(dialog).toContain('hiddenConfirm');
-    expect(dialog).toContain('if (lock.current || !hasPassword) return;');
+    expect(dialog).toContain("(action === 'password' && !hasPassword)");
+    expect(dialog).toContain("(hasPassword || action === 'delete')");
+    expect(dialog).toContain('deleteOwnAccount');
+    expect(dialog).not.toContain('not available yet');
   });
   it('keeps edit-profile copy minimal without removing validation or read-only email', () => {
     const edit = readFileSync(resolve(__dirname, '../screens/EditProfileScreen.tsx'), 'utf8');
@@ -34,7 +63,7 @@ describe('Profile UI contract', () => {
     expect(screen).toContain("t('Sign out',");
   });
   it('centers the identity card with an outlined edit button', () => {
-    expect(screen).toContain("identity: { padding: 28, alignItems: 'center'");
+    expect(screen).toContain("identity: { padding: 20, alignItems: 'center'");
     expect(screen).toContain('mode="outlined"');
     expect(screen).toContain("navigation.navigate('EditProfile')");
   });

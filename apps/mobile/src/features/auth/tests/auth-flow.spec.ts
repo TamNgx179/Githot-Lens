@@ -1,7 +1,20 @@
-import { readAuthAction, readOAuthReturn, validateFields, authMessage, showAuthenticatedHome } from '../services/auth-flow';
+import { readAuthAction, readOAuthReturn, validateFields, validateAuthFields, authFieldErrors, authMessage, showAuthenticatedHome } from '../services/auth-flow';
 import { AuthFailure } from '../services/session-manager';
 const token = 'a'.repeat(43), state = 'b'.repeat(43);
 describe('Auth UI contracts', () => {
+  it('reports every missing registration field, not only the first error', () => {
+    expect(validateAuthFields('register', '', '', '')).toEqual({ email: 'Enter your email address.', password: 'Use at least 8 characters.', confirm: 'Confirm your password.' });
+    expect(validateAuthFields('register', 'bad', '12345678', 'different')).toEqual({ email: 'Enter a valid email address.', confirm: 'Your passwords do not match.' });
+    expect(validateAuthFields('login', 'a@b.com', 'secret', '')).toEqual({});
+    expect(validateAuthFields('forgot', 'a@b.com', '', '')).toEqual({});
+  });
+  it('maps credential failures to fields but leaves network/provider failures global', () => {
+    expect(Object.keys(authFieldErrors(new AuthFailure(401, 'LOGIN_INVALID')))).toEqual(['email', 'password']);
+    expect(authFieldErrors(new AuthFailure(409, 'ACCOUNT_EXISTS'))).toHaveProperty('email');
+    expect(authFieldErrors(new AuthFailure(401, 'PASSWORD_INVALID'))).toHaveProperty('current');
+    expect(authFieldErrors(new Error('network'))).toEqual({});
+    expect(authFieldErrors(new AuthFailure(400, 'GOOGLE_UNAVAILABLE'))).toEqual({});
+  });
   it('chỉ vào Home sau khi phiên đã đăng nhập hoàn tất', () => {
     expect(showAuthenticatedHome('signed-in', { id: 'user' })).toBe(true);
     expect(showAuthenticatedHome('signed-in', { id: 'user' }, true)).toBe(false);
