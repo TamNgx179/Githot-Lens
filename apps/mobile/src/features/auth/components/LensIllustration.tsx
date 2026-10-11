@@ -5,4 +5,4 @@ export function LensIllustration({ fullBleed = false }: { fullBleed?: boolean })
     <Image source={require('../../../../assets/auth/lens-hero.png')} resizeMode="cover" style={styles.image} accessible={false}/>
   </View>;
 }
-const styles = StyleSheet.create({ frame: { flex: 1, width: '100%', borderRadius: 24, overflow: 'hidden', backgroundColor: '#ffc391' }, image: { width: '100%', height: '100%' } });
+const styles = StyleSheet.create({ frame: { flex: 1, width: '100%', borderRadius: 24, overflow: 'hidden', backgroundColor: '#ffdfc4' }, image: { width: '100%', height: '100%' } });

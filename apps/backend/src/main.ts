@@ -6,6 +6,6 @@ import { Configuration } from './infrastructure/config/configuration.module.js';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bodyParser: true });
   configureApp(app, app.get(Configuration));
-  await app.listen(Number(process.env.PORT || 3000), '127.0.0.1');
+  await app.listen(Number(process.env.PORT || 3000), process.env.HOST || '127.0.0.1');
 }
 void bootstrap();

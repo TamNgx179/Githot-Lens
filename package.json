@@ -10,6 +10,11 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "stack:up": "docker compose up -d --build --wait",
+    "stack:down": "docker compose down",
+    "stack:seed": "docker compose run --rm seed",
+    "stack:status": "docker compose ps",
+    "stack:check": "node scripts/dev/stack-smoke.mjs",
     "mobile:start": "npm run start --workspace @githot-lens/mobile",
     "mobile:android": "npm run android --workspace @githot-lens/mobile",
     "mobile:check": "npm run typecheck --workspace @githot-lens/mobile && npm run test --workspace @githot-lens/mobile",
@@ -19,6 +24,8 @@
     "api:start:local": "node --env-file=apps/backend/.env scripts/dev/backend-local.mjs",
     "api:start:local:mail": "node --env-file=apps/backend/.env scripts/dev/backend-mail-local.mjs",
     "dev:check": "node --test scripts/dev/tests/*.spec.mjs",
-    "verify": "npm run mobile:check && npm run api:build && npm run api:test && npm run dev:check"
+    "rules:check": "node --test scripts/quality/tests/*.spec.mjs && node scripts/quality/store-rules.mjs",
+    "release:check": "node scripts/quality/store-rules.mjs --release",
+    "verify": "npm run rules:check && npm run mobile:check && npm run api:build && npm run api:test && npm run dev:check"
   }
 }

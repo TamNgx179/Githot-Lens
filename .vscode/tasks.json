@@ -2,6 +2,14 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Lens: Start Docker stack",
+      "type": "shell",
+      "command": "npm run stack:up",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "panel": "dedicated", "reveal": "always" }
+    },
+    {
       "label": "Lens: Build backend",
       "type": "shell",
       "command": "npm run api:build",

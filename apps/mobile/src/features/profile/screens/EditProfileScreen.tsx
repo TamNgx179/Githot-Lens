@@ -3,7 +3,7 @@ import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } f
 import { usePreventRemove } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ActivityIndicator, Avatar, Button, HelperText, IconButton, Snackbar, Text, TextInput, useTheme } from 'react-native-paper';
+import { ActivityIndicator, Avatar, Button, HelperText, Snackbar, Text, TextInput, useTheme } from 'react-native-paper';
 import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { authApi } from '../../../app/auth-runtime';
@@ -15,9 +15,12 @@ import { useProfile } from '../hooks/useProfile';
 import { hasProfileChanges, profileDraft, validateProfileDraft, type ProfileDraft } from '../services/profile-form';
 import { ProfileField } from '../components/ProfileField';
 
+import { useResponsiveLayout } from '../../../shared/layout/useResponsiveLayout';
+
 const empty: ProfileDraft = { displayName: '', phone: '', address: '', avatar: '' };
 export function EditProfileScreen({ navigation }: NativeStackScreenProps<MainStackParams, 'EditProfile'>) {
   const { manager } = useAuth(), { t } = usePreferences(), theme = useTheme(), insets = useSafeAreaInsets();
+  const layout = useResponsiveLayout();
   const { profile, setProfile, loading, error, load } = useProfile();
   const [draft, setDraft] = useState(empty), [original, setOriginal] = useState(empty), [initialized, setInitialized] = useState(false);
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [fieldError, setFieldError] = useState<string | null>(null);
@@ -62,35 +65,33 @@ export function EditProfileScreen({ navigation }: NativeStackScreenProps<MainSta
       setMessage(t('Profile saved.', 'Đã lưu hồ sơ.'));
     }
   };
-  const card = { backgroundColor: theme.colors.surface, borderRadius: 24, padding: 20, gap: 20 };
+  const card = { backgroundColor: theme.colors.surface, borderRadius: 20, padding: layout.compact ? 12 : 16, gap: layout.settingsGap };
   return <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 24 }]}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingHorizontal: layout.gutter, paddingBottom: Math.max(insets.bottom, 16) + 24 }]}>
       {loading && !initialized && <ActivityIndicator accessibilityLabel={t('Loading profile', 'Đang tải hồ sơ')} />}
       {error && <View style={card}><Text>{t('Could not load your profile. Check your connection.', 'Không tải được hồ sơ. Kiểm tra kết nối.')}</Text><Button disabled={loading} onPress={() => void load()}>{t('Try again', 'Thử lại')}</Button></View>}
       {initialized && <>
-        <View style={[card, { alignItems: 'center', paddingVertical: 26 }]}>
+        <View style={[card, { alignItems: 'center', paddingVertical: layout.compact ? 12 : 20 }]}>
           <View>
-            {draft.avatar ? <Avatar.Image size={100} source={{ uri: draft.avatar }} />
-              : <Avatar.Text size={100} label={(draft.displayName || profile?.email || 'L').slice(0, 1).toUpperCase()} />}
-            <IconButton icon="camera-outline" mode="contained" size={20} disabled={busy} accessibilityLabel={t('Change avatar', 'Đổi ảnh đại diện')}
-              onPress={() => void run(pickAvatar)} style={{ position: 'absolute', right: -9, bottom: -5, borderWidth: 3, borderColor: theme.colors.surface, backgroundColor: theme.colors.primaryContainer }} />
+            {draft.avatar ? <Avatar.Image size={layout.settingsAvatarSize} source={{ uri: draft.avatar }} />
+              : <Avatar.Text size={layout.settingsAvatarSize} label={(draft.displayName || profile?.email || 'L').slice(0, 1).toUpperCase()} />}
           </View>
-          <Button disabled={busy} onPress={() => void run(pickAvatar)}>{t('Change photo', 'Đổi ảnh')}</Button>
+          <Button compact icon="camera-outline" contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(pickAvatar)}>{t('Change photo', 'Đổi ảnh')}</Button>
           {draft.avatar !== '' && <Button compact textColor={theme.colors.onSurfaceVariant} disabled={busy} onPress={() => change('avatar', '')}>{t('Remove photo', 'Xóa ảnh')}</Button>}
         </View>
         <Text variant="titleSmall" style={styles.heading}>{t('PERSONAL INFORMATION', 'THÔNG TIN CÁ NHÂN')}</Text>
         <View style={card}>
           <ProfileField label={t('Display name', 'Tên hiển thị')} value={draft.displayName} onChangeText={v => change('displayName', v)} maxLength={80} disabled={busy}
-            autoComplete="name" left={<TextInput.Icon icon="account-outline" />} error={fieldError === 'name'} />
-          <ProfileField label={t('Email', 'Email')} value={profile?.email || ''} editable={false} left={<TextInput.Icon icon="email-outline" />} />
+            autoComplete="name" left={<TextInput.Icon icon="account-outline" color={theme.colors.primary} />} error={fieldError === 'name'} />
+          <ProfileField label={t('Email', 'Email')} value={profile?.email || ''} editable={false} left={<TextInput.Icon icon="email-outline" color={theme.colors.primary} />} />
           <ProfileField label={t('Phone number', 'Số điện thoại')} value={draft.phone} onChangeText={v => change('phone', v)}
-            keyboardType="phone-pad" autoComplete="tel" maxLength={24} disabled={busy} left={<TextInput.Icon icon="phone-outline" />} error={fieldError === 'phone'} />
+            keyboardType="phone-pad" autoComplete="tel" maxLength={24} disabled={busy} left={<TextInput.Icon icon="phone-outline" color={theme.colors.primary} />} error={fieldError === 'phone'} />
           {fieldError === 'phone' && <HelperText type="error" visible>{t('Use digits, +, spaces, parentheses or hyphens.', 'Dùng chữ số, +, dấu cách, ngoặc hoặc gạch nối.')}</HelperText>}
           <ProfileField label={t('Address', 'Địa chỉ')} value={draft.address} onChangeText={v => change('address', v)}
-            maxLength={240} disabled={busy} multiline left={<TextInput.Icon icon="map-marker-outline" />} error={fieldError === 'address'} />
+            maxLength={240} disabled={busy} multiline left={<TextInput.Icon icon="map-marker-outline" color={theme.colors.primary} />} error={fieldError === 'address'} />
           {fieldError && fieldError !== 'phone' && <HelperText type="error" visible>{t('Check the selected image and field lengths.', 'Kiểm tra ảnh đã chọn và độ dài thông tin.')}</HelperText>}
         </View>
-        <Button mode="contained" icon="check" loading={busy} disabled={busy || !dirty || loading || error} onPress={() => void run(save)} contentStyle={{ minHeight: 52 }}>
+        <Button mode="contained" icon="check" loading={busy} disabled={busy || !dirty || loading || error} onPress={() => void run(save)} contentStyle={{ minHeight: layout.compact ? 48 : 52 }}>
           {t('Save changes', 'Lưu thay đổi')}
         </Button>
       </>}
@@ -99,6 +100,6 @@ export function EditProfileScreen({ navigation }: NativeStackScreenProps<MainSta
   </KeyboardAvoidingView>;
 }
 const styles = StyleSheet.create({
-  content: { padding: 20, gap: 16, width: '100%', maxWidth: 600, alignSelf: 'center' },
-  heading: { paddingHorizontal: 4, marginTop: 8, letterSpacing: 1 },
+  content: { padding: 16, gap: 12, width: '100%', maxWidth: 600, alignSelf: 'center' },
+  heading: { paddingHorizontal: 4, marginTop: 4, letterSpacing: .7, fontSize: 12 },
 });

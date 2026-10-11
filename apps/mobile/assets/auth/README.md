@@ -1,11 +1,13 @@
 # Tài nguyên giao diện Auth
 
-- `lens-hero.png`: minh họa PNG gốc tạo bằng ImageGen tích hợp. Nhân vật hoạt họa dạng mô hình đồ chơi cầm điện thoại đứng lệch phải, đầu tròn hơi lớn, thân/tay đơn giản, khối nhựa mờ nhẹ giống hướng hình mẫu; không phải người thật hoặc kiểu người vẽ gần thật. Thẻ chat AI/prompt và lịch cạnh điện thoại; bên trái thoáng cho logo. Nền đào/kem; đóng gói offline, chỉ dùng ở form Auth. Không còn robot. Không sao chép thương hiệu, logo hoặc giao diện mẫu.
+- `lens-hero.png`: minh họa PNG tạo/chỉnh bằng ImageGen tích hợp. Nhân vật hoạt họa dạng mô hình đồ chơi cầm điện thoại đứng lệch phải; bên trái thoáng cho logo. Bản chỉnh 11/10/2026 giữ nhân vật, thẻ chat/lịch và nền đào; chỉ bỏ shape nền cam/kem và tia trang trí. Đóng gói offline, chỉ dùng ở form Auth. Không sao chép thương hiệu, logo hoặc giao diện mẫu.
 - `google-g.png`: [logo Google chính thức](https://developers.google.com/static/identity/images/g-logo.png), không đổi màu/tỉ lệ; thuộc Google. Tham khảo [hướng dẫn thương hiệu](https://developers.google.com/identity/branding-guidelines).
 - `startup.json`: animation vector “HAMSTER” từ [kho chính thức LottieFiles](https://github.com/LottieFiles/dotlottie-web/blob/main/fixtures/hamster.json), một lượt 3 giây; giữ giấy phép kho trong `LOTTIE-LICENSE.txt`. Native dùng lottie-react-native, web preview dùng lottie-web, cùng JSON offline. Reduce Motion bỏ qua; lỗi hoặc quá 3,5 giây chuyển vào Auth. Không dùng ảnh hero trong intro.
 - Icon mắt và icon ô nhập là vector trong `AuthIcons.tsx`.
 
 ## Prompt hiện tại
+
+Bản chỉnh bằng công cụ tích hợp: giữ nhân vật/điện thoại/tư thế/bố cục và nền đào; thêm lại thẻ chat màu kem (chấm cam và hai thanh) cùng thẻ lịch (ô lưới, điểm nhấn cam) cạnh nhân vật; không shape nền cong cam/kem, tia trang trí, chữ hoặc số. Prompt tạo ảnh gốc bên dưới chỉ là lịch sử tham khảo.
 
 Công cụ ImageGen tích hợp, `transparent_background: false`. Screenshot nhân vật giao hàng do người dùng cung cấp là tham khảo phong cách và bố cục, không phải ảnh cần sửa. Asset cuối: `apps/mobile/assets/auth/lens-hero.png`.
 

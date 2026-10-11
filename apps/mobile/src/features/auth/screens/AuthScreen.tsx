@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text as NativeText, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text as NativeText, TextInput, View } from 'react-native';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { translateAuth } from '../../../shared/preferences/auth-copy';
 import { useTheme } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { authApi, authManager } from '../../../app/auth-runtime';
-import { authMessage, readAuthAction, validateFields, showAuthenticatedHome } from '../services/auth-flow';
+import { authMessage, authFieldErrors, readAuthAction, validateAuthFields, showAuthenticatedHome, type AuthField, type AuthFieldErrors } from '../services/auth-flow';
 import { MainNavigator } from '../../../app/navigation/MainNavigator';
 import { signInWithGoogle } from '../services/google-sign-in';
 import { useAuth } from '../context/AuthProvider';
@@ -15,6 +15,7 @@ import { EyeIcon, FieldIcon } from '../components/AuthIcons';
 import { AppIcon } from '../../../shared/components/AppIcon';
 import { GoogleButton } from '../components/GoogleButton';
 import type { UserProfile } from '../types/auth.types';
+import { useResponsiveLayout } from '../../../shared/layout/useResponsiveLayout';
 type Mode = 'login' | 'register' | 'forgot' | 'verify' | 'reset' | 'account' | 'change' | 'delete';
 function Text(props: ComponentProps<typeof NativeText>) {
   const { language } = usePreferences();
@@ -30,25 +31,28 @@ const copy: Record<Mode, [string, string, string]> = {
 };
 function Button({ title, onPress, busy = false, secondary = false, danger = false }: { title: string; onPress: () => void; busy?: boolean; secondary?: boolean; danger?: boolean }) {
   const { language } = usePreferences();
-  const theme = useTheme();
+  const theme = useTheme(), layout = useResponsiveLayout();
   title = translateAuth(title, language);
   return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={onPress}
-    style={({ pressed }) => [styles.button, secondary && styles.secondary, danger && styles.danger, { backgroundColor: secondary ? theme.colors.surface : danger ? theme.colors.error : theme.colors.primary, borderColor: theme.colors.outlineVariant }, (pressed || busy) && { opacity: .65 }]}>
+    style={({ pressed }) => [styles.button, layout.compact && { minHeight: 48, paddingVertical: 8, marginTop: 4 }, secondary && styles.secondary, danger && styles.danger, { backgroundColor: secondary ? theme.colors.surface : danger ? theme.colors.error : theme.colors.primary, borderColor: theme.colors.outlineVariant }, (pressed || busy) && { opacity: .65 }]}>
     {busy ? <ActivityIndicator color={secondary ? theme.colors.onSurface : theme.colors.onPrimary}/> : <Text style={[styles.buttonText, { color: secondary ? theme.colors.onSurface : danger ? theme.colors.onError : theme.colors.onPrimary }]}>{title}</Text>}
   </Pressable>;
 }
-function Field({ label, value, onChange, password = false, email = false, disabled = false }: { label: string; value: string; onChange: (value: string) => void; password?: boolean; email?: boolean; disabled?: boolean }) {
+function Field({ label, placeholder, error, onBlur, onMeasured, value, onChange, password = false, email = false, disabled = false, onFocused }: { onFocused?: (frame: { y: number; height: number }) => void; onMeasured: (frame: { y: number; height: number }) => void; label: string; placeholder: string; error?: string; onBlur: () => void; value: string; onChange: (value: string) => void; password?: boolean; email?: boolean; disabled?: boolean }) {
   const { language } = usePreferences();
   label = translateAuth(label, language);
-  const theme = useTheme();
+  const theme = useTheme(), layout = useResponsiveLayout();
+  const frame = useRef({ y: 0, height: 48 });
   const [visible, setVisible] = useState(false), [focused, setFocused] = useState(false);
-  return <View style={styles.field}><View style={[styles.inputRow, theme.dark && { backgroundColor: theme.colors.surfaceVariant, borderColor: theme.colors.outline }, focused && { borderColor: theme.colors.primary }]}>
+  return <View onLayout={event => { const { y, height } = event.nativeEvent.layout; frame.current = { y, height }; onMeasured(frame.current); if (focused) onFocused?.(frame.current); }} style={[styles.field, layout.compact && { marginBottom: 8 }]}>
+    <Text style={{ color: theme.colors.onSurface, fontSize: 13, fontWeight: '600', marginBottom: 4 }}>{label}</Text>
+    <View style={[styles.inputRow, layout.compact && { minHeight: 48 }, { backgroundColor: theme.colors.surfaceVariant, borderColor: error ? theme.colors.error : focused ? theme.colors.primary : theme.colors.outline, borderWidth: error || focused ? 2 : 1 }]}>
     <View style={styles.fieldIcon} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><FieldIcon email={email}/></View>
-    <TextInput accessibilityLabel={label} editable={!disabled} value={value} onChangeText={onChange} secureTextEntry={password && !visible} autoCapitalize="none" autoCorrect={false}
+    <TextInput accessibilityLabel={label} accessibilityHint={error ? translateAuth(error, language) : undefined} editable={!disabled} value={value} onChangeText={onChange} secureTextEntry={password && !visible} autoCapitalize="none" autoCorrect={false}
       keyboardType={email ? 'email-address' : 'default'} textContentType={email ? 'emailAddress' : password ? 'password' : 'none'} maxLength={email ? 254 : 128}
-      placeholder={label} placeholderTextColor={theme.dark ? theme.colors.onSurfaceVariant : '#827e79'} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={[styles.input, theme.dark && { color: theme.colors.onSurface }]}/>
-    {password && <Pressable disabled={disabled} accessibilityRole="button" accessibilityLabel={visible ? 'Hide password' : 'Show password'} accessibilityState={{ disabled, expanded: visible }} onPress={() => setVisible(!visible)} style={styles.eye}><EyeIcon hidden={!visible}/></Pressable>}
-  </View></View>;
+      placeholder={translateAuth(placeholder, language)} placeholderTextColor={theme.colors.onSurfaceVariant} onFocus={() => { setFocused(true); onFocused?.(frame.current); }} onBlur={() => { setFocused(false); onBlur(); }} style={[styles.input, layout.compact && { paddingVertical: 10 }, { color: theme.colors.onSurface }]}/>
+    {password && <Pressable disabled={disabled} accessibilityRole="button" accessibilityLabel={translateAuth(visible ? 'Hide password' : 'Show password', language)} accessibilityState={{ disabled, expanded: visible }} onPress={() => setVisible(!visible)} style={styles.eye}><EyeIcon hidden={!visible}/></Pressable>}
+  </View>{error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.error, fontSize: 12, lineHeight: 18, marginTop: 4 }}>{error}</Text>}</View>;
 }
 export function AuthRoot() {
   const [intro, setIntro] = useState(true), finish = useCallback(() => setIntro(false), []);
@@ -72,20 +76,52 @@ function SessionScreen() {
 }
 function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { profile: UserProfile | null; sessionStatus: string; actionUrl?: string | null; onActionHandled?: () => void }) {
   const theme = useTheme();
-  const { height } = useWindowDimensions();
+  const layout = useResponsiveLayout();
+  const [keyboardOpen, setKeyboardOpen] = useState(Keyboard.isVisible());
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  const scroll = useRef<ScrollView>(null), formTop = useRef(0);
+  const viewportHeight = useRef(0), fieldFrames = useRef<Partial<Record<AuthField, { y: number; height: number }>>>({});
+  const primaryBottom = useRef(0);
+  const revealTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const focusedField = useRef<{ y: number; height: number } | null>(null);
+  const revealField = (frame = focusedField.current) => {
+    focusedField.current = frame;
+    clearTimeout(revealTimer.current);
+    // Wait for Android's native focus/IME resize scroll before applying the field position.
+    if (keyboardOpen && frame) revealTimer.current = setTimeout(() => {
+      const frames = Object.values(fieldFrames.current);
+      const first = Math.min(...frames.map(value => value.y)), last = Math.max(primaryBottom.current, ...frames.map(value => value.y + value.height));
+      // Include the submit button when the field group fits; otherwise prioritize the active field.
+      const target = frames.length && last - first + 16 <= viewportHeight.current ? formTop.current + first - 8 : formTop.current + frame.y - 8;
+      scroll.current?.scrollTo({ y: Math.max(0, target), animated: false });
+    }, 180);
+  };
+  useEffect(() => {
+    if (keyboardOpen) revealField();
+    else { clearTimeout(revealTimer.current); scroll.current?.scrollTo({ y: 0, animated: false }); }
+  }, [keyboardOpen]);
+  useEffect(() => () => clearTimeout(revealTimer.current), []);
   const [mode, setMode] = useState<Mode>('login'), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [confirm, setConfirm] = useState(''), [current, setCurrent] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [linkToken, setLinkToken] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
   const [hasPassword, setHasPassword] = useState<boolean | null>(null), [reauthToken, setReauthToken] = useState('');
   const lock = useRef(false), mounted = useRef(true), identity = useRef(profile?.id);
   identity.current = profile?.id;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const changeMode = (next: Mode) => { setMode(next); setPassword(''); setConfirm(''); setCurrent(''); setReauthToken(''); setError(''); setNotice(''); if (next !== 'reset' && next !== 'verify') setLinkToken(''); };
+  const changeMode = (next: Mode) => { setMode(next); setPassword(''); setConfirm(''); setCurrent(''); setReauthToken(''); setError(''); setFieldErrors({}); setNotice(''); focusedField.current = null; fieldFrames.current = {}; primaryBottom.current = 0; clearTimeout(revealTimer.current); scroll.current?.scrollTo({ y: 0, animated: false }); if (next !== 'reset' && next !== 'verify') setLinkToken(''); };
   const run = async (action: () => Promise<void>) => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError('');
     const owner = identity.current;
     try { if (!authApi || !authManager) throw new Error('API_NOT_CONFIGURED'); await action(); }
-    catch (cause) { if (mounted.current && identity.current === owner) setError(authMessage(cause)); }
+    catch (cause) { if (mounted.current && identity.current === owner) {
+      const errors = authFieldErrors(cause);
+      if (Object.keys(errors).length) setFieldErrors(errors); else setError(authMessage(cause));
+    } }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   };
   useEffect(() => {
@@ -99,7 +135,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
     const accept = (url: string) => {
       const action = readAuthAction(url);
       if (!action) return;
-      setPassword(''); setConfirm(''); setReauthToken(''); setError(''); setNotice(''); setLinkToken(action.token);
+      setPassword(''); setConfirm(''); setReauthToken(''); setError(''); setFieldErrors({}); setNotice(''); setLinkToken(action.token);
       setMode(action.purpose === 'verify-email' ? 'verify' : 'reset');
     };
     if (actionUrl) accept(actionUrl);
@@ -108,9 +144,10 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
     return () => subscription.remove();
   }, [actionUrl]);
   const submit = () => {
-    const issue = mode === 'verify' && linkToken ? null : mode === 'delete' ? null : validateFields(mode, email, password, confirm);
-    if (issue) { setError(issue); return; }
-    if ((mode === 'change' || mode === 'delete') && (!current || hasPassword !== true)) { setError('Enter your current password.'); return; }
+    const issues = mode === 'verify' && linkToken ? {} : validateAuthFields(mode, email, password, confirm);
+    if ((mode === 'change' || mode === 'delete') && (!current || hasPassword !== true)) issues.current = 'Enter your current password.';
+    setFieldErrors(issues); setError('');
+    if (Object.keys(issues).length) return;
     void run(async () => {
       const normalizedEmail = email.trim().toLowerCase();
       if (mode === 'login') await authManager!.login({ email: normalizedEmail, password });
@@ -137,27 +174,59 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
     await signInWithGoogle(authManager!, authApi!, 'login');
   });
   const locked = busy || sessionStatus === 'restoring';
+  const fieldProps = (field: AuthField) => ({
+    onMeasured: (frame: { y: number; height: number }) => { fieldFrames.current[field] = frame; },
+    error: fieldErrors[field],
+    onBlur: () => {
+      const issues = validateAuthFields(mode, email, password, confirm);
+      if (field === 'current' && !current) issues.current = 'Enter your current password.';
+      setFieldErrors(previous => ({ ...previous, [field]: issues[field] }));
+    },
+    onChange: (value: string) => {
+      ({ email: setEmail, password: setPassword, confirm: setConfirm, current: setCurrent })[field](value);
+      const issues = validateAuthFields(mode, field === 'email' ? value : email, field === 'password' ? value : password, field === 'confirm' ? value : confirm);
+      if (field === 'current' && !value) issues.current = 'Enter your current password.';
+      setFieldErrors(previous => ({ ...previous, [field]: previous[field] ? issues[field] : undefined, ...(field === 'password' && previous.confirm ? { confirm: issues.confirm } : {}) }));
+    },
+  });
   const emailField = ['login', 'register', 'forgot'].includes(mode) || (mode === 'verify' && !linkToken);
+  const primaryAction = <Button title={mode === 'verify' && linkToken ? 'Verify email' : copy[mode][2]} busy={locked} danger={mode === 'delete'} onPress={() => {
+          if (mode === 'delete') Alert.alert('Delete your Lens account?', 'Your current account data will be lost. This cannot be undone.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete account', style: 'destructive', onPress: submit }]);
+          else submit();
+        }}/>;
+  const authActions = <>
+        <View onLayout={event => { primaryBottom.current = event.nativeEvent.layout.y + event.nativeEvent.layout.height; revealField(); }}>{primaryAction}</View>
+        {!keyboardOpen && ['login', 'register'].includes(mode) && <>
+          <View style={[styles.separator, layout.compact && { marginTop: 8, marginBottom: 0 }]}><Text style={styles.hint}>Or continue with</Text></View>
+          <GoogleButton disabled={locked} onPress={google}/>
+          <View style={[styles.switchRow, layout.compact && { marginTop: 0 }]}><Text style={styles.switchHint}>{mode === 'login' ? "Don't have an account?" : 'Already have an account?'}</Text>
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: locked }} disabled={locked} style={styles.switchAction} onPress={() => changeMode(mode === 'login' ? 'register' : 'login')}>
+              <Text style={styles.switchText}>{mode === 'login' ? 'Sign up' : 'Log in'}</Text>
+            </Pressable>
+          </View>
+        </>}
+  </>;
   return <SafeAreaView style={[styles.safe, theme.dark && { backgroundColor: theme.colors.background }]}><KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <View style={[styles.hero, { height: Math.max(155, Math.min(height * .30, 310)) }]}>
+    <ScrollView ref={scroll} onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; revealField(); }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator>
+    {layout.heroHeight > 0 && <View style={[styles.hero, { height: layout.heroHeight }]}>
       <View style={styles.brandRow}><View style={styles.brandMark}><Text style={styles.brandLetter}>L</Text></View><Text style={styles.brand}>Githot Lens<Text style={styles.dot}>.</Text></Text></View>
       <View style={styles.art}><LensIllustration fullBleed/></View>
-    </View>
-    <ScrollView style={[styles.sheet, theme.dark && { backgroundColor: theme.colors.surface }]} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.form} showsVerticalScrollIndicator={false}>
+    </View>}
+    <View onLayout={event => { formTop.current = event.nativeEvent.layout.y; revealField(); }} style={[styles.sheet, styles.form, { paddingHorizontal: layout.gutter, paddingTop: layout.compact ? 12 : 28, paddingBottom: layout.compact ? 12 : 36, marginTop: -24 }, theme.dark && { backgroundColor: theme.colors.surface }]}>
       {!['login', 'register', 'account'].includes(mode) && <Pressable disabled={locked} accessibilityRole="button" accessibilityLabel="Go back" onPress={() => { changeMode(profile ? 'account' : 'login'); onActionHandled?.(); }} style={styles.back}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><AppIcon name="arrow-left" size={18} color="#C14B12"/><Text style={styles.link}>Back</Text></View></Pressable>}
-      <Text accessibilityRole="header" style={styles.title}>{copy[mode][0]}</Text>
+      <Text accessibilityRole="header" style={[styles.title, layout.compact && { fontSize: 22, lineHeight: 29, marginBottom: 10 }]}>{copy[mode][0]}</Text>
       {copy[mode][1] !== '' && <Text style={styles.subtitle}>{copy[mode][1]}</Text>}
       {sessionStatus === 'preview' && <Text style={styles.info}>Preview mode · Mobile API is not configured.</Text>}
       {sessionStatus === 'restoring' && <View style={styles.status}><ActivityIndicator/><Text>Restoring your session…</Text></View>}
       {['offline', 'storage-error'].includes(sessionStatus) && <View style={styles.feedback}><Text>{sessionStatus === 'offline' ? 'Unable to restore your session. Check your connection and try again.' : 'Secure storage is unavailable. Unlock your device and try again.'}</Text><Button secondary title="Retry session restore" busy={locked} onPress={() => void run(async () => { await authManager!.restore(); })}/><Button secondary title="Clear local session" busy={locked} onPress={() => void run(async () => { await authManager!.logout(); })}/></View>}
-      {emailField && <Field label="Email" email value={email} onChange={setEmail} disabled={locked}/>}
-      {['login', 'register', 'reset', 'change'].includes(mode) && <Field label={['reset', 'change'].includes(mode) ? 'New password' : 'Password'} password value={password} onChange={setPassword} disabled={locked}/>}
-      {['register', 'reset', 'change'].includes(mode) && <Field label="Confirm password" password value={confirm} onChange={setConfirm} disabled={locked}/>}
+      {emailField && <Field key={`${mode}-email`} {...fieldProps('email')} onFocused={revealField} label="Email" placeholder="you@example.com" email value={email} disabled={locked}/>}
+      {['login', 'register', 'reset', 'change'].includes(mode) && <Field key={`${mode}-password`} {...fieldProps('password')} onFocused={revealField} label={['reset', 'change'].includes(mode) ? 'New password' : 'Password'} placeholder={mode === 'login' ? 'Enter your password' : 'At least 8 characters'} password value={password} disabled={locked}/>}
+      {['register', 'reset', 'change'].includes(mode) && <Field key={`${mode}-confirm`} {...fieldProps('confirm')} onFocused={revealField} label="Confirm password" placeholder="Re-enter your password" password value={confirm} disabled={locked}/>}
       {['change', 'delete'].includes(mode) && <>
-        {hasPassword !== false && <Field label="Current password" password value={current} onChange={value => { setCurrent(value); setReauthToken(''); }} disabled={locked}/>}
+        {hasPassword !== false && <Field key={`${mode}-current`} {...fieldProps('current')} onFocused={revealField} label="Current password" placeholder="Enter your current password" password value={current} disabled={locked}/>}
         {mode === 'delete' && <Text style={styles.hint}>This deletes your Lens account, not your Google account or system calendar events.</Text>}
       </>}
-      {error !== '' && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text>}
+      {error !== '' && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={[styles.error, { color: theme.colors.error }]}>{error}</Text>}
       {notice !== '' && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
       {mode === 'account' ? <>
         <View style={styles.accountCard}><Text style={styles.label}>VERIFIED EMAIL</Text><Text selectable style={styles.accountEmail}>{profile?.email}</Text><Text style={styles.hint}>Roles: {profile?.roles.join(', ')} · Securely stored session.</Text></View>
@@ -166,32 +235,20 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
         <Button secondary title="Sign out on all devices" busy={locked} onPress={() => void run(async () => { await authManager!.authorized(token => authApi!.logoutAll(token)); await authManager!.logout(); })}/>
         <Pressable disabled={locked} accessibilityRole="button" onPress={() => changeMode('delete')} style={styles.back}><Text style={styles.error}>Delete account</Text></Pressable>
       </> : <>
-        {mode === 'login' && <Pressable disabled={locked} accessibilityRole="button" onPress={() => changeMode('forgot')} style={styles.forgot}><Text style={styles.link}>Forgot password?</Text></Pressable>}
-        <Button title={mode === 'verify' && linkToken ? 'Verify email' : copy[mode][2]} busy={locked} danger={mode === 'delete'} onPress={() => {
-          if (mode === 'delete') Alert.alert('Delete your Lens account?', 'Your current account data will be lost. This cannot be undone.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete account', style: 'destructive', onPress: submit }]);
-          else submit();
-        }}/>
-        {['login', 'register'].includes(mode) && <>
-          <View style={styles.separator}><Text style={styles.hint}>Or continue with</Text></View>
-          <GoogleButton disabled={locked} onPress={google}/>
-          <View style={styles.switchRow}><Text style={styles.switchHint}>{mode === 'login' ? "Don't have an account?" : 'Already have an account?'}</Text>
-            <Pressable accessibilityRole="button" accessibilityState={{ disabled: locked }} disabled={locked} style={styles.switchAction} onPress={() => changeMode(mode === 'login' ? 'register' : 'login')}>
-              <Text style={styles.switchText}>{mode === 'login' ? 'Sign up' : 'Log in'}</Text>
-            </Pressable>
-          </View>
-        </>}
+        {mode === 'login' && !keyboardOpen && <Pressable disabled={locked} accessibilityRole="button" onPress={() => changeMode('forgot')} style={styles.forgot}><Text style={styles.link}>Forgot password?</Text></Pressable>}
+        {authActions}
       </>}
-    </ScrollView>
+    </View></ScrollView>
   </KeyboardAvoidingView></SafeAreaView>;
 }
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#ffe1c7' }, page: { flex: 1, width: '100%', maxWidth: 540, alignSelf: 'center' }, hero: { backgroundColor: '#ffc391' },
   brandRow: { position: 'absolute', top: 20, left: 24, zIndex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fff4e8', borderRadius: 14, padding: 8 }, brandMark: { width: 26, height: 26, borderRadius: 9, backgroundColor: '#e66d35', alignItems: 'center', justifyContent: 'center' }, brandLetter: { color: '#fff', fontSize: 17, fontWeight: '800' },
   brand: { fontSize: 18, fontWeight: '800', color: '#352c28', letterSpacing: -.5 }, dot: { color: '#bb4b1c' },
-  art: { flex: 1 }, sheet: { flex: 1, marginTop: -24, backgroundColor: '#fff', borderTopLeftRadius: 30, borderTopRightRadius: 30, overflow: 'hidden' }, form: { paddingHorizontal: 24, paddingTop: 28, paddingBottom: 36, flexGrow: 1 },
+  art: { flex: 1 }, sheet: { flexGrow: 1, flexShrink: 0, backgroundColor: '#fff', borderTopLeftRadius: 30, borderTopRightRadius: 30 }, form: { paddingHorizontal: 24, paddingTop: 28, paddingBottom: 36, flexGrow: 1 },
   title: { fontSize: 25, fontWeight: '700', letterSpacing: -.6, color: '#292725', lineHeight: 33, marginBottom: 24 }, subtitle: { fontSize: 14, lineHeight: 21, color: '#7b6b5e', marginTop: -14, marginBottom: 20 },
   field: { marginBottom: 14 }, label: { fontSize: 12, fontWeight: '700', color: '#5e4f43', marginBottom: 8 }, inputRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#f4f3f1', backgroundColor: '#f4f3f1', borderRadius: 18 }, fieldIcon: { paddingLeft: 17, paddingRight: 10 }, input: { flex: 1, minWidth: 0, fontSize: 14, color: '#382a23', paddingRight: 12, paddingVertical: 16 }, eye: { minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center' },
-  link: { color: '#a8461b', fontWeight: '600', fontSize: 13 }, forgot: { alignSelf: 'flex-end', minHeight: 44, justifyContent: 'center', marginTop: -4, marginBottom: 7 }, button: { minHeight: 56, borderRadius: 28, backgroundColor: '#c64d17', alignItems: 'center', justifyContent: 'center', marginTop: 8 }, secondary: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e8dfd5' }, danger: { backgroundColor: '#b52b2b' }, buttonText: { color: '#fff', fontSize: 15, fontWeight: '700' },
-  separator: { alignItems: 'center', marginTop: 24, marginBottom: 12 }, hint: { color: '#7b6b5e', fontSize: 12, lineHeight: 18 }, switchRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', marginTop: 20, gap: 4 }, switchHint: { fontSize: 13, color: '#77716b' }, switchAction: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 6 }, switchText: { fontSize: 13, fontWeight: '700', color: '#382a23' },
-  error: { color: '#a32828', fontSize: 13, lineHeight: 20, marginTop: 8, marginBottom: 8 }, notice: { color: '#336347', fontSize: 13, lineHeight: 20, padding: 12, backgroundColor: '#eef5ed', borderRadius: 12, marginBottom: 8 }, info: { color: '#725c4b', backgroundColor: '#f5ede3', padding: 10, fontSize: 11, borderRadius: 10, marginBottom: 12 }, back: { minHeight: 44, justifyContent: 'center' }, status: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }, feedback: { padding: 12, backgroundColor: '#f6ede1', borderRadius: 12, marginBottom: 12 }, accountCard: { padding: 18, borderRadius: 15, backgroundColor: '#f4ede3', marginBottom: 12 }, accountEmail: { color: '#382a23', fontSize: 17, marginBottom: 9 },
+  link: { color: '#a8461b', fontWeight: '600', fontSize: 13 }, forgot: { alignSelf: 'flex-end', minHeight: 48, justifyContent: 'center', marginTop: -4, marginBottom: 7 }, button: { paddingHorizontal: 12, paddingVertical: 12, minHeight: 56, borderRadius: 28, backgroundColor: '#c64d17', alignItems: 'center', justifyContent: 'center', marginTop: 8 }, secondary: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e8dfd5' }, danger: { backgroundColor: '#b52b2b' }, buttonText: { textAlign: 'center', flexShrink: 1, color: '#fff', fontSize: 15, fontWeight: '700' },
+  separator: { alignItems: 'center', marginTop: 24, marginBottom: 12 }, hint: { color: '#7b6b5e', fontSize: 12, lineHeight: 18 }, switchRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', marginTop: 20, gap: 4 }, switchHint: { fontSize: 13, color: '#77716b' }, switchAction: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 6 }, switchText: { fontSize: 13, fontWeight: '700', color: '#382a23' },
+  error: { color: '#a32828', fontSize: 13, lineHeight: 20, marginTop: 8, marginBottom: 8 }, notice: { color: '#336347', fontSize: 13, lineHeight: 20, padding: 12, backgroundColor: '#eef5ed', borderRadius: 12, marginBottom: 8 }, info: { color: '#725c4b', backgroundColor: '#f5ede3', padding: 10, fontSize: 11, borderRadius: 10, marginBottom: 12 }, back: { minHeight: 48, justifyContent: 'center' }, status: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }, feedback: { padding: 12, backgroundColor: '#f6ede1', borderRadius: 12, marginBottom: 12 }, accountCard: { padding: 18, borderRadius: 15, backgroundColor: '#f4ede3', marginBottom: 12 }, accountEmail: { color: '#382a23', fontSize: 17, marginBottom: 9 },
 });

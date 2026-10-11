@@ -5,7 +5,7 @@ export class OAuthAttempt {
   @Prop({ required: true, select: false }) nonceHash!: string;
   @Prop({ required: true }) challenge!: string;
   @Prop({ enum: ['login', 'link', 'reauth'], required: true }) purpose!: string;
-  @Prop() userId?: string;
+  @Prop({ index: true }) userId?: string;
   @Prop() authVersion?: number;
   @Prop() consumedAt?: Date;
   @Prop({ required: true }) expiresAt!: Date;

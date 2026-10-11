@@ -1,0 +1,12 @@
+{
+  "reviewedOn": "2026-10-11",
+  "checks": [
+    { "id": "UI-01-04", "status": "blocked", "evidence": "Chưa có matrix keyboard/font lớn/TalkBack/thiết bị thật cho UI đã sửa." },
+    { "id": "DATA-01", "status": "blocked", "evidence": "Google-only deletion UI đã có proof + tests; chưa nghiệm thu native/provider thật và chưa có web deletion." },
+    { "id": "POL-01", "status": "blocked", "evidence": "Chưa policy URL/contact chính thức; chỉ dialog prototype." },
+    { "id": "AI-01", "status": "blocked", "evidence": "Chat/report/safety chưa implementation end-to-end." },
+    { "id": "SEC-PERM", "status": "blocked", "evidence": "Chưa scan release artifact/history và kiểm merged manifest/permission thật." },
+    { "id": "REL-01", "status": "blocked", "evidence": "Chưa signed release AAB, SDK/16 KB/crash evidence." },
+    { "id": "REL-02", "status": "blocked", "evidence": "Chưa khai báo Play Console/App access/Data safety và evidence release." }
+  ]
+}

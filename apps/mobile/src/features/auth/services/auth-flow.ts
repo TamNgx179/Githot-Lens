@@ -21,15 +21,33 @@ export function readOAuthReturn(link: string, expectedState: string) {
   if (!code || !/^[A-Za-z0-9_-]{43}$/.test(code)) throw new AuthFailure(400, 'OAUTH_EXCHANGE_INVALID');
   return code;
 }
-export function validateFields(mode: string, email: string, password: string, confirmation: string) {
-  if (['login', 'register', 'forgot', 'verify'].includes(mode) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return 'Enter a valid email address.';
-  if (mode === 'login' && !password) return 'Enter your password.';
-  if (['register', 'reset', 'change'].includes(mode)) {
-    if (password.length < 8) return 'Use at least 8 characters.';
-    if (password.length > 128) return 'Password is too long.';
-    if (password !== confirmation) return 'Your passwords do not match.';
+export type AuthField = 'email' | 'password' | 'confirm' | 'current';
+export type AuthFieldErrors = Partial<Record<AuthField, string>>;
+export function validateAuthFields(mode: string, email: string, password: string, confirmation: string): AuthFieldErrors {
+  const errors: AuthFieldErrors = {};
+  if (['login', 'register', 'forgot', 'verify'].includes(mode)) {
+    if (!email.trim()) errors.email = 'Enter your email address.';
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || email.trim().length > 254) errors.email = 'Enter a valid email address.';
   }
-  return null;
+  if (mode === 'login' && !password) errors.password = 'Enter your password.';
+  if (['register', 'reset', 'change'].includes(mode)) {
+    if (password.length < 8) errors.password = 'Use at least 8 characters.';
+    else if (password.length > 128) errors.password = 'Password is too long.';
+    if (!confirmation) errors.confirm = 'Confirm your password.';
+    else if (password !== confirmation) errors.confirm = 'Your passwords do not match.';
+  }
+  return errors;
+}
+// Compatibility for callers that only need the first validation message.
+export function validateFields(mode: string, email: string, password: string, confirmation: string) {
+  return Object.values(validateAuthFields(mode, email, password, confirmation))[0] ?? null;
+}
+export function authFieldErrors(error: unknown): AuthFieldErrors {
+  if (!(error instanceof AuthFailure)) return {};
+  if (error.code === 'LOGIN_INVALID') return { email: authMessage(error), password: authMessage(error) };
+  if (error.code === 'ACCOUNT_EXISTS') return { email: authMessage(error) };
+  if (error.code === 'PASSWORD_INVALID') return { current: authMessage(error) };
+  return {};
 }
 export function authMessage(error: unknown) {
   const messages: Record<string, string> = {

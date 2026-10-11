@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Linking, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Notifications from 'expo-notifications';
-import { ActivityIndicator, Avatar, Button, Divider, List, Snackbar, Switch, Text, useTheme } from 'react-native-paper';
+import { ActivityIndicator, Avatar, Button, Divider, Snackbar, Text, useTheme } from 'react-native-paper';
 import { useAuth } from '../../auth/context/AuthProvider';
 import { authApi } from '../../../app/auth-runtime';
 import { authMessage } from '../../auth/services/auth-flow';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { destructiveColors } from '../../../shared/preferences/palette';
-import { AnimatedChoice } from '../../../shared/components/AnimatedChoice';
+import { PreferenceToggle } from '../../../shared/components/PreferenceToggle';
 import { AppIcon } from '../../../shared/components/AppIcon';
 import { disablePush, registerPush } from '../../notifications/services/push';
 import { useProfile } from '../hooks/useProfile';
@@ -17,8 +17,11 @@ import { SecurityDialog } from '../components/SecurityDialog';
 import { PolicyDialog } from '../components/PolicyDialog';
 import type { MainStackParams } from '../../../app/navigation/navigation.types';
 
+import { useResponsiveLayout } from '../../../shared/layout/useResponsiveLayout';
+
 export function ProfileScreen() {
   const { manager, user } = useAuth(), { t, mode, language, setMode, setLanguage } = usePreferences(), theme = useTheme();
+  const layout = useResponsiveLayout();
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParams>>();
   const { profile, setProfile, loading, error, load } = useProfile();
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [permission, setPermission] = useState(false);
@@ -40,22 +43,24 @@ export function ProfileScreen() {
       : t(authMessage(e), 'Thao tác thất bại. Kiểm tra kết nối rồi thử lại.')); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   };
-  const section = { backgroundColor: theme.colors.surface, borderRadius: 24, overflow: 'hidden' as const };
-  const row = (title: string, icon: string, action: () => void, danger = false) => <List.Item title={title}
-    titleStyle={{ fontSize: 15, color: danger ? theme.colors.error : theme.colors.onSurface }}
-    left={() => <View style={styles.rowIcon}><AppIcon name={icon} color={danger ? theme.colors.error : theme.colors.onSurfaceVariant} size={21} /></View>}
-    right={() => <View style={styles.chevron}><AppIcon name="chevron-right" size={19} color={theme.colors.onSurfaceVariant} /></View>}
-    disabled={busy} onPress={action} accessibilityLabel={title} style={{ paddingVertical: 10 }} />;
+  const section = { backgroundColor: theme.colors.surface, borderRadius: 20, overflow: 'hidden' as const };
+  const row = (title: string, icon: string, action: () => void) => <Pressable
+    disabled={busy} onPress={action} accessibilityRole="button" accessibilityLabel={title}
+    style={({ pressed }) => [styles.accountRow, { opacity: busy ? .5 : pressed ? .65 : 1 }]}>
+    <AppIcon name={icon} color={theme.colors.primary} size={20} />
+    <Text style={{ flex: 1, fontSize: layout.compact ? 14 : 15, color: theme.colors.onSurface }}>{title}</Text>
+    <AppIcon name="chevron-right" size={18} color={theme.colors.primary} />
+  </Pressable>;
   return <>
-    <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading && Boolean(profile)} onRefresh={() => void load()} tintColor={theme.colors.primary} colors={[theme.colors.primary]} />}>
-      <Text variant="headlineLarge" style={{ fontWeight: '700' }}>{t('Profile', 'Hồ sơ')}</Text>
-      <View style={[section, styles.identity]}>
-        {profile?.avatar ? <Avatar.Image size={96} source={{ uri: profile.avatar }} />
-          : <Avatar.Text size={96} label={(profile?.displayName || user?.email || 'L').slice(0, 1).toUpperCase()} />}
-        <View style={{ alignItems: 'center', gap: 10, width: '100%' }}>
-          <Text variant="titleLarge" numberOfLines={2} style={{ textAlign: 'center' }}>{profile?.displayName || t('Lens explorer', 'Người dùng Lens')}</Text>
+    <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: layout.gutter, paddingBottom: 24, gap: layout.settingsGap }]} refreshControl={<RefreshControl refreshing={loading && Boolean(profile)} onRefresh={() => void load()} tintColor={theme.colors.primary} colors={[theme.colors.primary]} />}>
+      <Text variant="headlineLarge" style={{ fontWeight: '700', ...(layout.compact ? { fontSize: 24, lineHeight: 32 } : {}) }}>{t('Profile', 'Hồ sơ')}</Text>
+      <View style={[section, styles.identity, { padding: layout.compact ? 12 : 20, gap: layout.settingsGap }]}>
+        {profile?.avatar ? <Avatar.Image size={layout.settingsAvatarSize} source={{ uri: profile.avatar }} />
+          : <Avatar.Text size={layout.settingsAvatarSize} label={(profile?.displayName || user?.email || 'L').slice(0, 1).toUpperCase()} />}
+        <View style={{ alignItems: 'center', gap: layout.compact ? 6 : 10, width: '100%' }}>
+          <Text variant="titleMedium" style={{ textAlign: 'center', fontWeight: '600' }}>{profile?.displayName || t('Lens explorer', 'Người dùng Lens')}</Text>
           <Text variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant, textAlign: 'center' }}>{user?.email}</Text>
-          <Button icon="pencil-outline" mode="outlined" contentStyle={{ minHeight: 44 }} style={{ marginTop: 4 }}
+          <Button compact icon="pencil-outline" mode="outlined" contentStyle={{ minHeight: 48 }} style={{ marginTop: 0 }}
             disabled={busy || !profile || loading || error} onPress={() => navigation.navigate('EditProfile')}>{t('Edit profile', 'Sửa hồ sơ')}</Button>
         </View>
       </View>
@@ -63,21 +68,26 @@ export function ProfileScreen() {
       {error && <View style={[section, { padding: 16, gap: 8 }]}><Text>{t('Could not refresh your profile. Check your connection.', 'Không tải được hồ sơ mới. Kiểm tra kết nối.')}</Text>
         <Button icon="arrow-left" disabled={loading} onPress={() => void load()}>{t('Try again', 'Thử lại')}</Button></View>}
       <Text variant="titleSmall" style={styles.heading}>{t('PREFERENCES', 'TÙY CHỌN')}</Text>
-      <View style={[section, { padding: 18, gap: 18 }]}>
-        <View style={{ gap: 10 }}><View style={styles.label}><AppIcon name="white-balance-sunny" size={21} color={theme.colors.primary} /><Text variant="titleSmall">{t('Appearance', 'Giao diện')}</Text></View>
-          <AnimatedChoice value={mode} onChange={setMode} label={t('Appearance', 'Giao diện')} choices={[
-            { value: 'light', label: t('Light', 'Sáng'), icon: 'white-balance-sunny' },
-            { value: 'dark', label: t('Dark', 'Tối'), icon: 'moon-waning-crescent' },
-          ]} />
+      <View style={[section, { padding: 12, gap: 4 }]}>
+        <View style={styles.preferenceRow}>
+          <AppIcon name="white-balance-sunny" size={20} color={theme.colors.primary} />
+          <Text variant="titleSmall" style={{ flex: 1 }}>{t('Appearance', 'Giao diện')}</Text>
+          <PreferenceToggle checked={mode === 'dark'} onChange={dark => setMode(dark ? 'dark' : 'light')}
+            kind="appearance" label={t('Appearance', 'Giao diện')} values={[t('Light', 'Sáng'), t('Dark', 'Tối')]} />
         </View>
-        <View style={{ gap: 10 }}><View style={styles.label}><AppIcon name="translate" size={21} color={theme.colors.primary} /><Text variant="titleSmall">{t('Language', 'Ngôn ngữ')}</Text></View>
-          <AnimatedChoice value={language} onChange={setLanguage} label={t('Language', 'Ngôn ngữ')} choices={[{ value: 'en', label: 'EN' }, { value: 'vi', label: 'VN' }]} />
+        <View style={styles.preferenceRow}>
+          <AppIcon name="translate" size={20} color={theme.colors.primary} />
+          <Text variant="titleSmall" style={{ flex: 1 }}>{t('Language', 'Ngôn ngữ')}</Text>
+          <PreferenceToggle checked={language === 'vi'} onChange={vietnamese => setLanguage(vietnamese ? 'vi' : 'en')}
+            kind="language" label={t('Language', 'Ngôn ngữ')} values={['EN', 'VN']} />
         </View>
         <Divider />
-        <View style={styles.label}><AppIcon name="bell-outline" size={21} color={theme.colors.primary} /><View style={{ flex: 1, gap: 3 }}>
-          <Text variant="titleSmall">{t('Push notifications', 'Thông báo đẩy')}</Text><Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>{t('Know when your results are ready', 'Nhận tin khi kết quả sẵn sàng')}</Text>
-        </View><Switch accessibilityLabel={t('Push notifications', 'Thông báo đẩy')} disabled={busy || !profile || loading || error}
-          value={Boolean(profile?.pushEnabled) && permission} onValueChange={enabled => void run(async () => {
+        <View style={styles.preferenceRow}>
+          <AppIcon name="bell-outline" size={20} color={theme.colors.primary} />
+          <Text variant="titleSmall" style={{ flex: 1 }}>{t('Push notifications', 'Thông báo đẩy')}</Text>
+          <PreferenceToggle kind="notification" label={t('Push notifications', 'Thông báo đẩy')}
+            values={[t('Off', 'Tắt'), t('On', 'Bật')]} disabled={busy || !profile || loading || error}
+            checked={Boolean(profile?.pushEnabled) && permission} onChange={enabled => void run(async () => {
             if (enabled) {
               const result = await registerPush();
               if (!result.enabled) { setMessage(t('Server FCM is not configured yet.', 'Máy chủ chưa cấu hình FCM.')); return; }
@@ -86,7 +96,13 @@ export function ProfileScreen() {
             if (alive.current) { setProfile(next); setPermission(enabled); }
           })} />
         </View>
-        {!permission && <Button compact icon="cog-outline" onPress={() => void run(() => Linking.openSettings())}>{t('Notification settings', 'Cài đặt thông báo')}</Button>}
+        <Text variant="bodySmall" style={[styles.pushDescription, { color: theme.colors.onSurfaceVariant }]}>{t('Know when your results are ready', 'Nhận tin khi kết quả sẵn sàng')}</Text>
+        {!permission && <Pressable accessibilityRole="button" accessibilityLabel={t('Notification settings', 'Cài đặt thông báo')}
+          disabled={busy} onPress={() => void run(() => Linking.openSettings())}
+          style={({ pressed }) => [styles.notificationSettings, { opacity: busy ? .5 : pressed ? .65 : 1 }]}>
+          <AppIcon name="cog-outline" size={20} color={theme.colors.primary} />
+          <Text variant="labelLarge" style={{ flex: 1, color: theme.colors.primary }}>{t('Notification settings', 'Cài đặt thông báo')}</Text>
+        </Pressable>}
       </View>
       <Text variant="titleSmall" style={styles.heading}>{t('ABOUT & PRIVACY', 'THÔNG TIN & RIÊNG TƯ')}</Text>
       <View style={section}>
@@ -102,19 +118,20 @@ export function ProfileScreen() {
           { text: t('Cancel', 'Hủy'), style: 'cancel' }, { text: t('Sign out', 'Đăng xuất'), onPress: () => void run(async () => { try { await disablePush(); } finally { await manager.logout(); } }) },
         ]))}
       </View>
-      <Button mode="contained" icon="delete-outline" buttonColor={destructiveColors.background} textColor={destructiveColors.foreground} contentStyle={{ minHeight: 52 }} disabled={busy || !profile || loading || error} onPress={() => setRemove(true)}>{t('Delete account', 'Xóa tài khoản')}</Button>
+      <Button mode="contained" icon="delete-outline" buttonColor={destructiveColors.background} textColor={destructiveColors.foreground} contentStyle={{ minHeight: layout.compact ? 48 : 52 }} disabled={busy || !profile || loading || error} onPress={() => setRemove(true)}>{t('Delete account', 'Xóa tài khoản')}</Button>
       <Text variant="bodySmall" style={{ textAlign: 'center', color: theme.colors.onSurfaceVariant }}>Githot Lens · 0.1.0</Text>
     </ScrollView>
     <SecurityDialog action={remove ? 'delete' : changePassword && profile?.canChangePassword === true ? 'password' : null} hasPassword={profile?.hasPassword === true} onClose={() => { setRemove(false); setChangePassword(false); }} />
     <PolicyDialog policy={policy} onClose={() => setPolicy(null)} />
-    <Snackbar visible={Boolean(message)} onDismiss={() => setMessage('')} duration={6000} style={{ bottom: 95 }}>{message}</Snackbar>
+    <Snackbar visible={Boolean(message)} onDismiss={() => setMessage('')} duration={6000} style={{ bottom: 8 }}>{message}</Snackbar>
   </>;
 }
 const styles = StyleSheet.create({
   content: { padding: 20, paddingTop: 16, paddingBottom: 130, gap: 16, width: '100%', maxWidth: 600, alignSelf: 'center' },
-  identity: { padding: 28, alignItems: 'center', gap: 16 },
-  label: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  heading: { paddingHorizontal: 4, marginTop: 8, letterSpacing: 1 },
-  rowIcon: { width: 44, alignItems: 'center', justifyContent: 'center' },
-  chevron: { justifyContent: 'center', paddingRight: 8 },
+  identity: { padding: 20, alignItems: 'center', gap: 12 },
+  preferenceRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
+  pushDescription: { paddingLeft: 30, paddingBottom: 4 },
+  notificationSettings: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
+  accountRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 14, paddingVertical: 10 },
+  heading: { paddingHorizontal: 4, marginTop: 4, letterSpacing: .7, fontSize: 12 },
 });

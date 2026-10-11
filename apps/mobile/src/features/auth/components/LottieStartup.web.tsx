@@ -13,5 +13,5 @@ export function LottieStartup({ onDone }: { onDone: () => void }) {
       return () => animation.destroy();
     } catch { onDone(); }
   }, [onDone]);
-  return <div ref={container} aria-hidden="true" style={{ width: 240, height: 240 }}/>;
+  return <div ref={container} aria-hidden="true" style={{ width: '100%', height: '100%' }}/>;
 }
