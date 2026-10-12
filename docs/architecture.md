@@ -17,7 +17,7 @@ API và worker là hai process, không tách microservice theo tính năng. Cale
 | Giao diện | Màn hình chat, tài liệu, bản nháp, cài đặt; component và hook | Lệnh/sự kiện typed qua dịch vụ ứng dụng |
 | Dịch vụ mobile | Chat, tài liệu, lịch; consent, generation, hàng đợi và storage service | API client, SQLite/tệp và native adapter |
 | Mã nền tảng | Kotlin cho OCR/PDF, lịch, quyền và integrity | API hệ điều hành; xác nhận trước ghi |
-| Backend | Controller/service theo tính năng, guard, schema, GeminiAdapter | HTTPS v1; không truy cập lịch/SQLite trên thiết bị |
+| Backend | Controller/service theo tính năng, guard, schema, AiProvider (GeminiAdapter local, CodexAdapter demo) | HTTPS v1; không truy cập lịch/SQLite trên thiết bị |
 | Worker chung | Dispatcher outbox, document/RAG/Calendar handlers và maintenance | BullMQ/Redis, MongoDB, provider adapters; chỉ Calendar handler được lấy token giải mã qua dịch vụ có quyền, không token trong queue hoặc API public |
 | Hạ tầng | VPS/HTTPS, MongoDB/Redis/volume tệp riêng và giám sát | Chat thường không lưu server; job lưu tạm sau consent |
 
@@ -195,7 +195,7 @@ githot-lens/
   packages/
     job-runtime/           # hợp đồng/trạng thái, storage service MongoDB/Mongoose, queue producer,
                            # FileJobStore interface, quota lease, fencing + Calendar job refs; chủ: Tâm
-    ai-provider/           # AiModule, interface, GeminiAdapter, test; chủ: Phát
+    ai-provider/           # AiModule, interface, GeminiAdapter (local), CodexAdapter (demo giảng viên), test; chủ: Phát
   deploy/                  # API/worker/Redis/MongoDB/storage/TLS, không chứa khóa thật
   docs/
 ```
@@ -207,7 +207,7 @@ Tên thư mục là blueprint, không phải file đã tạo. Calendar mobile/na
 | Phần | Trách nhiệm | Không làm |
 | --- | --- | --- |
 | `*.module.ts` | Ghép imports, controller, provider và public exports | Không xử lý request hoặc chứa nghiệp vụ |
-| `*.controller.ts` | Route HTTP, nhận DTO đã kiểm, gọi service, trả response/stream | Không trực tiếp gọi SDK Gemini hoặc query DB |
+| `*.controller.ts` | Route HTTP, nhận DTO đã kiểm, gọi service, trả response/stream | Không trực tiếp gọi SDK/endpoint AI provider hoặc query DB |
 | `*.service.ts` | Điều phối nghiệp vụ, consent/phạm vi, kết quả, timeout | Không phụ thuộc UI hoặc ghi lịch thiết bị |
 | `dto/*.dto.ts` | Lớp dữ liệu đầu vào HTTP và validation decorators | Không phải model DB, không chứa secret |
 | `schemas/*.schema.ts` | Schema persistence MongoDB/Mongoose của feature có dữ liệu lưu | Không đưa model DB vào DTO public; runtime AI contract đặt riêng `contracts/` |
@@ -231,8 +231,8 @@ Public exports tối thiểu: các feature backend dùng `AiModule`, `AuthModule
 | Backend unit | Cạnh controller/service/adapter, `*.spec.ts` | DTO/schema sai, tool ngoài danh sách, timeout, normalization; mock provider |
 | Backend integration | `backend/test/integration/` | Kho thật dành riêng test, quota đồng thời/replay/restart; không dùng production |
 | API contract | `test/contracts/` cả hai app | Envelope v1, stream bị chia nhỏ, partial/complete/error, schema tool |
-| Backend HTTP e2e | `backend/test/e2e/` | Route + guard + pipe + service; proof sai, 429, reports; fake Gemini |
-| Worker integration/e2e | `worker/test/` và `job-runtime` tests | Hai process, MongoDB/outbox/Redis/storage/lease, publish crash/stalled/retry/cancel/delete/TTL; fake Gemini |
+| Backend HTTP e2e | `backend/test/e2e/` | Route + guard + pipe + service; proof sai, 429, reports; fake AI provider |
+| Worker integration/e2e | `worker/test/` và `job-runtime` tests | Hai process, MongoDB/outbox/Redis/storage/lease, publish crash/stalled/retry/cancel/delete/TTL; fake AI provider |
 | Mobile unit/UI | Feature tests | Render/trạng thái, gọi service, cancel/revoke/generation, bản nháp revision |
 | Mobile integration | `mobile/test/integration/` | SQLite migration/claim queue, FileStore cleanup và native adapter |
 | Mobile đầu-cuối | `mobile/test/e2e/` | Máy thật: ảnh → chữ → chat → bản nháp → xác nhận → mở lịch; offline/thiếu quyền/unknown |
@@ -301,13 +301,15 @@ Client không gửi owner tùy ý, đường dẫn tệp server, Redis config ho
 
 App lưu `CloudJobRefs`, `CloudResultImports`, `PendingRemoteDeletions` trong storage service feature tương ứng qua hợp đồng xóa chung. Status polling chỉ khi foreground/online, gộp theo jobId và dừng terminal; QueueEvents không là nguồn trạng thái duy nhất. Không thêm websocket/push bắt buộc.
 
-Khóa Gemini chỉ ở backend. Mọi API nội dung đều qua kiểm cấu trúc, xác thực và hạn mức. Luồng chat dùng envelope có mã yêu cầu/lượt, loại sự kiện và kết thúc rõ; framing, credential và mã lỗi cụ thể phải được chốt trong schema v1, không suy từ hình.
+Khóa Gemini và credential Codex chỉ ở backend. Mọi API nội dung đều qua kiểm cấu trúc, xác thực và hạn mức. Luồng chat dùng envelope có mã yêu cầu/lượt, loại sự kiện và kết thúc rõ; framing, credential và mã lỗi cụ thể phải được chốt trong schema v1, không suy từ hình.
 
 ## Luồng 1 — Chat và API streaming
 
 ![Sequence kỹ thuật UI đến core, backend, Gemini và chiều phản hồi](images/luong-api-tro-chuyen.png)
 
-`UI → MobileFacade → RequestCoordinator → ChatApi/HttpClient → Guard → Controller → ChatService → GeminiAdapter`.
+`UI → MobileFacade → RequestCoordinator → ChatApi/HttpClient → Guard → Controller → ChatService → AiProvider (GeminiAdapter local; CodexAdapter khi demo)`.
+
+Hình luồng ghi Gemini (provider local); khi demo giảng viên, cùng luồng đi qua CodexAdapter theo mục AI provider theo môi trường bên dưới.
 
 Core kiểm consent/generation và lưu trạng thái. Backend chuẩn hóa đầu ra provider; parser core phát ChatEvent. Chỉ tool-call hoàn chỉnh, hợp schema mới được dispatch. Hủy/xóa/thu hồi đồng ý: abort và vô hiệu generation; phần trả lời gián đoạn không tự gửi lại.
 
@@ -439,7 +441,7 @@ Các ca bắt buộc và tiêu chí test nằm ở [spec E-18–21, E-36–64 v�
 
 - MongoDB dự kiến CalendarConnections, CalendarSyncStates, CalendarEventCache (collection theo nghiệp vụ, không theo user/lịch); unique owner/connection và connection/calendar/event, projection + owner + pagination ≤100. Sync state embed channel hiện tại/overlap có giới hạn. Cache tối thiểu, mã hóa dữ liệu nhạy cảm; không attachments/attendees/note mặc định. Trần nội bộ 7 ngày không dùng và cleanup connection 90 ngày không thay quyền lưu theo điều khoản/quyền nội dung/cache directive. Chưa xác minh thì không bật persistent cache production; hết hạn chặn đọc ngay, đóng watch và rebuild hợp lệ, không chờ TTL monitor. Token không nằm trong cache/outbox; backup restore phải áp tombstone/generation trước phục vụ. [API Terms §5](https://developers.google.com/terms).
 - Calendar disclosure trong luồng kết nối, trước consent: dữ liệu, server/background sync, thời hạn, bên nhận, export và disconnect/delete; dismiss không là đồng ý. Privacy công khai có tuyên bố Limited Use; native permission chỉ nhánh native. Export dữ liệu Google đang lưu theo owner/phạm vi thật, báo partial, không gọi thêm API khi hết budget. Disconnect/delete dọn token/cache/dữ liệu dẫn xuất, không xóa sự kiện Google/OS. [Workspace policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy).
-- Calendar không gửi AI/RAG mặc định; busy/free tính trong code. Không dùng dữ liệu Workspace hoặc dữ liệu dẫn xuất để training/cải thiện model chung. Nếu mở AI sau này phải kiểm provider, mục đích và consent riêng; không gửi lịch cá nhân vào Gemini API unpaid. Paid API cần project billing và review riêng, không đồng nghĩa zero retention. Không cho admin đọc lịch đại trà; runbook sự cố, audit metadata không nội dung. [Gemini terms](https://ai.google.dev/gemini-api/terms), [User Data Policy](https://developers.google.com/terms/api-services-user-data-policy).
+- Calendar không gửi AI/RAG mặc định; busy/free tính trong code. Không dùng dữ liệu Workspace hoặc dữ liệu dẫn xuất để training/cải thiện model chung. Nếu mở AI sau này phải kiểm provider, mục đích và consent riêng; không gửi lịch cá nhân vào Gemini API unpaid; demo Codex chỉ dùng lịch demo của nhóm. Paid API cần project billing và review riêng, không đồng nghĩa zero retention. Không cho admin đọc lịch đại trà; runbook sự cố, audit metadata không nội dung. [Gemini terms](https://ai.google.dev/gemini-api/terms), [User Data Policy](https://developers.google.com/terms/api-services-user-data-policy).
 
 ### Admission, cooldown và phục hồi quota
 
@@ -465,7 +467,7 @@ sequenceDiagram
   participant D as MongoDB và storage tạm
   participant W as Dispatcher và worker riêng
   participant Q as Redis / BullMQ
-  participant G as Gemini
+  participant G as AI provider (Gemini/Codex)
   M->>M: Lưu clientRequestId, consent và generation
   M->>A: Tạo phiên, tải input, submit
   A->>D: Kiểm input; commit job accepted + outbox
@@ -522,17 +524,33 @@ API/worker có entrypoint, health, resource limits, restart và graceful shutdow
 
 ## Khởi tạo và bảo mật
 
-### Provider rollout: Gemini Free trước, Groq có điều kiện
+### AI provider theo môi trường: Gemini local, GPT qua Codex khi demo
 
-Giữ AI Adapter/DI và worker chung. Giai đoạn đầu Gemini Free chỉ fixture tổng hợp/công khai không PII/bí mật; không đưa private history, account, Calendar hoặc file cá nhân vào prompt/embedding/file upload. Consent không override eligibility. Model ID cấu hình server từ model stable có Free tier thực, capability/schema/token POC; chưa chốt model hoặc cài SDK mới. API key chỉ server. Phát sở hữu adapter/limiter/model registry; Thanh UI/OCR/input consent; Tâm admission/outbox/worker wiring.
+Chốt 12/10/2026, chưa có runtime. Đây là đồ án môn học: giữ AiProvider interface/DI và worker chung; provider chọn bằng cấu hình server, đổi provider không đổi contract chat/job/RAG hay mobile.
 
-Limiter shared user + provider/project/model tính RPM/TPM/RPD/context, embeddings/tools/retries; quota thật từ AI Studio/Groq Console và response hints, không hard-code bảng public hoặc quay key. Rate-limit cooldown ≥60s với jitter/retry hint, daily pause theo reset biết được; default không nhận upload cloud mới khi không provider eligible/budget, vẫn cho local. Accepted operation giữ journal/deadline, không đổi dữ liệu khi retry. Calendar quota và Gemini quota là hai budget riêng.
+| Môi trường | `AI_PROVIDER` | Provider | Lý do |
+| --- | --- | --- | --- |
+| Local/dev trên máy | `gemini` | Gemini API Free (GeminiAdapter) | Miễn phí, đủ để phát triển/test; chỉ dữ liệu tổng hợp/công khai |
+| Demo giảng viên | `codex` | GPT qua Codex (CodexAdapter), cách làm theo Hermes Agent | Quota, tốc độ và chịu tải tốt hơn Gemini Free khi nhiều người thử cùng lúc |
+| Dự phòng tùy chọn | `groq` | Groq | Chỉ khi nhóm chủ động bật, có consent/eligibility riêng |
 
-Groq fallback opt-in trước request hoặc hỏi lại khi lỗi: user biết provider và payload sẽ gửi. Chỉ Gemini quota/unavailability, không safety/policy/auth/invalid input; check capability modality/tool/JSON/token/context/retention/budget Groq. Không coi OpenAI-compatible là hỗ trợ mọi PDF/vision/embedding. Một switch/request, tổng ≤3 executions/job; cả hai cạn thì pause, không ping-pong. Stream partial không nối model khác; request mới phải user xác nhận. RAG embedding version/dimension không đổi ngầm, Files API URI Gemini không chuyển Groq; chỉ text đã trích được user review nếu phù hợp. Không calendar write qua AI hoặc fallback.
+**Cách Hermes Agent dùng Codex:** provider `openai-codex` đăng nhập tài khoản ChatGPT bằng OAuth device code (hoặc nhập credential Codex CLI `~/.codex/auth.json`), lưu token, tự refresh và gọi model Codex qua chế độ Responses (`codex_responses`), tính vào lượt plan ChatGPT thay vì API key. Refresh lỗi vĩnh viễn (4xx/invalid_grant/revoked) thì dừng và yêu cầu đăng nhập lại. CodexAdapter của Lens làm tương tự trên server demo:
 
-Codex/Hermes-style chỉ roadmap Phát sau Gemini; chưa xác định “Codex” là API model hay agent runtime/CLI và chưa có contract được duyệt. Không giả consumer login/subscription là API credential, không thêm agent shell/tools/worker thứ hai. Cần research chính thức/auth/terms/capabilities và checkpoint riêng trước triển khai.
+- **Đăng nhập:** thành viên phụ trách đăng nhập tài khoản ChatGPT của nhóm một lần trên server demo (device code hoặc copy credential Codex CLI), adapter tự refresh. Credential chỉ nằm trên server, không commit/log/queue/mobile/ảnh MR; `.env.example` chỉ ghi tên biến/đường dẫn.
+- **Chỉ là model provider:** CodexAdapter gọi model, chuẩn hóa stream/tool-call về schema Lens. Không chạy Codex agent/CLI shell, sandbox hay tool của Codex trên server; không thêm worker thứ hai. Tool-call vẫn qua allowlist/schema Lens và user confirm.
+- **Lỗi và lượt dùng:** 429 hết lượt plan → pause/báo lỗi, không retry vòng lặp; token chết → báo cần đăng nhập lại. Đường lui khi demo: chuyển `AI_PROVIDER=gemini`. Endpoint/mã lỗi/model phải xác nhận bằng POC vì luồng này dựa trên cách Hermes làm, không phải API công khai có SLA.
+- **Embedding RAG:** chưa xác nhận Codex có embedding. Phát POC tuần 1–2; nếu không có thì giữ embedding Gemini (dữ liệu demo) và ghi version/dimension, không đổi index ngầm khi đổi provider chat.
+- **Phạm vi:** cấu hình Codex chỉ cho buổi demo do nhóm vận hành. Nếu sau này phát hành store/public cho người ngoài, phải nghiên cứu lại provider (API trả phí hoặc Sign in with ChatGPT có OpenAI duyệt), không dùng tài khoản ChatGPT của nhóm cho người dùng công khai.
 
-Xem [Gemini terms](https://ai.google.dev/gemini-api/terms), [limits](https://ai.google.dev/gemini-api/docs/rate-limits), [Groq data controls](https://console.groq.com/docs/your-data), [Groq limits](https://console.groq.com/docs/rate-limits). Không source provider runtime được thêm trong lượt docs này.
+Gemini local: model ID cấu hình server từ model stable có Free tier thực; API key chỉ server; không đưa private history, account, Calendar hoặc file cá nhân vào prompt/embedding/file upload.
+
+Limiter shared user + provider/model tính lượt, embeddings/tools/retries; quota thật từ AI Studio/plan ChatGPT/Groq Console và response hints, không hard-code bảng public hoặc quay key/tài khoản. Rate-limit cooldown ≥60s với jitter/retry hint, daily/plan pause theo reset biết được; không nhận upload cloud mới khi provider hết budget, vẫn cho local. Accepted operation giữ journal/deadline, không đổi dữ liệu khi retry. Calendar quota và AI quota là hai budget riêng.
+
+Không tự chuyển provider giữa request. Stream partial không nối model khác; một request tổng ≤3 executions/job; không fallback safety/policy/auth/invalid input. Files API URI Gemini không chuyển provider khác. Không calendar write qua AI.
+
+Phát sở hữu AiProvider/CodexAdapter/GeminiAdapter, cấu hình provider/limiter/model registry và checklist đăng nhập Codex trước demo; Thanh UI chat/OCR/input consent; Tâm admission/outbox/worker wiring.
+
+Xem [Hermes Agent providers](https://hermes-agent.nousresearch.com/docs/integrations/providers), [Codex với ChatGPT plan](https://help.openai.com/en/articles/11369540-use-codex-with-a-chatgpt-plan), [Gemini terms](https://ai.google.dev/gemini-api/terms), [limits](https://ai.google.dev/gemini-api/docs/rate-limits), [Groq data controls](https://console.groq.com/docs/your-data), [Groq limits](https://console.groq.com/docs/rate-limits). Không source provider runtime được thêm trong lượt docs này.
 
 `App entrypoint → migrations → storage service → recover journal/queue → Facade Provider → UI`.
 
@@ -716,7 +734,7 @@ Runtime: cấp env theo apps/backend/.env.example, MongoDB replica set/mongos; k
 
 Giới hạn: SMTP đồng bộ, accepted không đảm bảo delivered; người dùng resend, chưa mail queue bền vững. Limiter local cần shared/per-account và proxy trust theo topology trước production. UI/native Google/link/Google-only password đã có code nhưng chưa native build/Google-SMTP thật; admin MFA chưa làm. Custom scheme cần đánh giá verified links trước production. SecureStore không bảo vệ tuyệt đối trên máy root/jailbreak. Không requireAuthentication cho silent refresh; biometric là tính năng riêng.
 
-Tâm sở hữu Auth/Profile, Calendar Google/local end-to-end (authorization/API/webhook/sync/native) và cloud job/worker runtime. Thanh sở hữu chat, tài liệu local/OCR/PDF, DeviceInfo/DevicePolicy và ingestion/UI nguồn RAG. Phát sở hữu AI adapter, embedding/retrieval RAG, báo cáo nội dung, admin/flags và toàn bộ push FCM; ưu tiên CI/CD/deploy, hỗ trợ HTTPS/OAuth deployment chứ không sửa Calendar feature của Tâm. Handler RAG export từ package riêng để Tâm đăng ký, không có worker thứ hai. Admin dùng danh tính Auth exported, không có hệ password thứ hai. Root tích hợp chỉ Tâm sửa, feature chỉ chủ feature sửa; giao tiếp qua contract/mock theo [kế hoạch triển khai](implementation-plan.md).
+Tâm sở hữu Auth/Profile, Calendar Google/local end-to-end (authorization/API/webhook/sync/native) và cloud job/worker runtime. Thanh sở hữu chat, tài liệu local/OCR/PDF, DeviceInfo/DevicePolicy và ingestion/UI nguồn RAG. Phát sở hữu AI adapter (Gemini local, Codex demo), embedding/retrieval RAG, báo cáo nội dung, admin/flags và toàn bộ push FCM; ưu tiên CI/CD/deploy, hỗ trợ HTTPS/OAuth deployment chứ không sửa Calendar feature của Tâm. Handler RAG export từ package riêng để Tâm đăng ký, không có worker thứ hai. Admin dùng danh tính Auth exported, không có hệ password thứ hai. Root tích hợp chỉ Tâm sửa, feature chỉ chủ feature sửa; giao tiếp qua contract/mock theo [kế hoạch triển khai](implementation-plan.md).
 
 ## RAG tài liệu được chọn — thiết kế đề xuất, chưa triển khai
 
@@ -765,10 +783,10 @@ Xóa account: email dùng current password; Google-only dùng Google native `rea
 | Adapter SMTP | `features/mail/adapters/mail-delivery.ts` khai báo interface/token; `SmtpMailAdapter` dùng Nodemailer; MailModule bind qua NestJS DI. MailService giữ eligibility config, người nhận, link fragment/template và lỗi chung. Không queue/retry SMTP mới. |
 | Adapter FCM | `features/notifications/adapters/push-delivery.ts` + `FcmPushAdapter`, bind trong NotificationsModule. Service giữ owner/opt-in/session/version/device freshness và cleanup token; adapter chuẩn hóa payload/provider errors. Không endpoint gửi public hoặc retry tự động. |
 | Observer SessionManager | `apps/mobile/src/features/auth/services/session-manager.ts`: `subscribe` đăng ký Set listener/trả hàm unsubscribe; `update` đổi snapshot rồi báo listeners; AuthProvider dùng external-store subscription cập nhật UI. Đây là observer trong một process, không bus sự kiện worker/server. |
-| AI/document-jobs module, worker/packages | Các module rỗng/thư mục khung không chứng minh có Gemini Adapter, processor hoặc queue consumer runtime. |
+| AI/document-jobs module, worker/packages | Các module rỗng/thư mục khung không chứng minh có Codex/Gemini Adapter, processor hoặc queue consumer runtime. |
 | Adapter Calendar Google/native, Strategy nguồn lịch | CalendarModule/NativeCalendarAdapter qua DI; chọn provider theo lịch đích đã xác nhận, không fallback ghi hai nguồn; chưa tạo source. |
 | Calendar observer/state/outbox | Observer native/UI; bảng transition connection/sync/write và conditional update; outbox/idempotency qua worker chung. Webhook là external signal, không Observer trong memory vượt process. |
-| Adapter Gemini/OCR, Strategy document processing | Khi có các thuật toán trích nội dung thật, dùng interface và registry provider qua DI; không subclass factory chỉ để chọn MIME. |
+| Adapter AI provider (Codex/Gemini)/OCR, Strategy document processing | Khi có các thuật toán trích nội dung thật, dùng interface và registry provider qua DI; không subclass factory chỉ để chọn MIME. |
 | State machine job lifecycle | Bảng transition đơn giản trước State classes; MongoDB conditional update phải kiểm state/owner/lease/generation. State trong memory không thay outbox/idempotency/fencing. |
 | Observer sự kiện job liên process | Chỉ publish sau commit qua outbox/queue bền vững; EventEmitter trong memory không vượt process hoặc đảm bảo delivery. |
 | Factory Method / Command | Chưa có nhu cầu; không thêm lớp tạo processor hoặc command object vào skeleton. BullMQ tự nó không chứng minh GoF Command. |

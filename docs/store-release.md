@@ -13,8 +13,9 @@ Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ 
 
 - [ ] Chỉ định người chịu trách nhiệm thông tin chủ sở hữu, liên hệ, hỗ trợ, thanh toán và khóa ký.
 - [ ] Chốt mã ứng dụng và kiểm quyền sử dụng tên/biểu tượng; không sao chép thương hiệu ChatGPT.
-- [ ] Chốt đối tượng từ 18 tuổi và thị trường Việt Nam ban đầu theo [điều khoản Gemini](https://ai.google.dev/gemini-api/terms) và [khu vực hỗ trợ](https://ai.google.dev/gemini-api/docs/available-regions). Đánh dấu độ tuổi cửa hàng không thay điều kiện nhà cung cấp.
-- [ ] Phê duyệt Gemini trả phí cho dữ liệu thật; có ngân sách, giới hạn cứng và người theo dõi. Chưa được duyệt chỉ dùng dữ liệu tổng hợp.
+- [ ] Chốt đối tượng từ 18 tuổi và thị trường Việt Nam ban đầu theo điều khoản ChatGPT/OpenAI, [điều khoản Gemini](https://ai.google.dev/gemini-api/terms) và [khu vực hỗ trợ](https://ai.google.dev/gemini-api/docs/available-regions). Đánh dấu độ tuổi cửa hàng không thay điều kiện nhà cung cấp.
+- [ ] Demo giảng viên dùng Codex bằng tài khoản ChatGPT của nhóm chỉ trên server demo; bản phát hành store/public không dùng cấu hình này, phải chốt lại provider trước khi nộp.
+- [ ] Gemini Free chỉ dùng local với dữ liệu tổng hợp; nếu muốn dùng Gemini cho dữ liệu thật phải duyệt bản trả phí, ngân sách, giới hạn cứng và người theo dõi.
 - [ ] Dự trù Google Play, EAS, máy chủ, cơ sở dữ liệu và AI; kiểm phí khi đăng ký: [Google Play](https://support.google.com/googleplay/android-developer/answer/6112435?hl=en).
 
 ## Google Play
@@ -37,7 +38,7 @@ Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ 
 ### Chính sách và thông tin xét duyệt
 
 - [ ] Trang chính sách quyền riêng tư công khai qua HTTPS, không đăng nhập, có liên kết trong ứng dụng; mô tả đúng dữ liệu/AI/mục đích/thời hạn lưu/xóa/liên hệ.
-- [ ] Khai báo an toàn dữ liệu xét cả SDK, máy chủ và Gemini; không chọn “không thu thập” chỉ vì SQLite trên máy. [Khai báo dữ liệu](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en).
+- [ ] Khai báo an toàn dữ liệu xét cả SDK, máy chủ, OpenAI/Codex và Gemini; không chọn “không thu thập” chỉ vì SQLite trên máy. [Khai báo dữ liệu](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en).
 - [ ] Báo cáo nội dung nguy hại ngay trong ứng dụng, có nơi tiếp nhận và người xử lý thật. [Chính sách nội dung AI](https://support.google.com/googleplay/android-developer/answer/13985936?hl=en).
 - [ ] Hoàn tất đối tượng, phân loại nội dung, khai báo không quảng cáo và hướng dẫn truy cập; không quảng bá tư vấn chuyên môn. [Chuẩn bị xét duyệt](https://support.google.com/googleplay/android-developer/answer/9859455?hl=en).
 - [ ] Hướng dẫn người duyệt: cài → điều kiện tuổi → đồng ý AI → ảnh mẫu → bản nháp → xác nhận. Không bắt dùng lịch Google cá nhân; giải thích xác thực, khu vực và hạn mức.
@@ -65,7 +66,7 @@ Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ 
 
 | Dữ liệu | Trên máy | Ra khỏi máy khi nào | Lưu và xóa dự kiến |
 | --- | --- | --- | --- |
-| Hội thoại/chữ đã trích | SQLite | Đồng ý gửi → máy chủ → Gemini | Local đến khi xóa; chat thường không lưu server; văn bản job cloud theo TTL riêng, AI theo điều khoản |
+| Hội thoại/chữ đã trích | SQLite | Đồng ý gửi → máy chủ → Gemini (local) hoặc OpenAI qua Codex (demo giảng viên) | Local đến khi xóa; chat thường không lưu server; văn bản job cloud theo TTL riêng, AI theo điều khoản |
 | Ảnh/PDF gốc/job input | Thư mục riêng | Chọn cloud và đồng ý đúng toàn tệp/subset | Volume tệp riêng; upload dở 15 phút; input/checkpoint dọn khi terminal và ≤24 giờ từ nhận |
 | JobId/clientRequestId/state/consent | SQLite + MongoDB; Redis chỉ tham chiếu | Tạo/upload/submit/status/result/cancel/delete | Metadata tối thiểu/tombstone ≤30 ngày, không raw content; owner kiểm từng route |
 | Result tóm tắt/bản nháp | Volume tệp riêng → SQLite khi tải | App lấy kết quả đã tiếp nhận sau mở lại | Server 24 giờ sau succeeded và ≤48 giờ từ accepted; local đến khi xóa; không tự ghi lịch |
@@ -85,7 +86,7 @@ Không quảng cáo hoặc theo dõi hành vi mặc định. Đọc chữ trên 
 ### Các màn hình xin sự đồng ý
 
 1. AI: nhà cung cấp, đơn vị vận hành, nội dung, mục đích, thời hạn lưu, tuổi; nút đồng ý hoặc chỉ dùng trên máy, không đánh dấu sẵn.
-2. Cloud tài liệu: xem nội dung/tệp/trang/dung lượng/mạng, nhà vận hành + Gemini, mục đích và TTL; chọn/từ chối riêng. Nếu upload toàn PDF phải nói toàn tệp, không giả chỉ vài trang. Nêu sau 202 worker có thể chạy khi app đóng; trước đó upload dở không bảo đảm. Đổi dữ liệu/nhà cung cấp cần hỏi lại.
+2. Cloud tài liệu: xem nội dung/tệp/trang/dung lượng/mạng, nhà vận hành + AI provider đang bật (Gemini/OpenAI), mục đích và TTL; chọn/từ chối riêng. Nếu upload toàn PDF phải nói toàn tệp, không giả chỉ vài trang. Nêu sau 202 worker có thể chạy khi app đóng; trước đó upload dở không bảo đảm. Đổi dữ liệu/nhà cung cấp cần hỏi lại.
 3. Đọc lịch: quyền OS khác đồng ý gửi AI; bận/rảnh mặc định, tiêu đề/ghi chú tự chọn.
 4. Báo cáo: xem đoạn trả lời, lý do và che dữ liệu trước gửi; có mã sau xác nhận tiếp nhận.
 5. Hủy/xóa: phân biệt local, chờ gửi lệnh cloud, cancel_requested, đang dọn, đã dọn và hết hạn. Dữ liệu server có thể còn xử lý khi app offline; lịch OS và nội dung đã gửi provider không tự thu hồi. Gỡ/cài lại mất quyền/tham chiếu cũ, server dọn theo TTL.
@@ -172,6 +173,7 @@ Chi tiết: [admin](product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules), [
 - [ ] AC-23 native thật: quyền đọc/ghi độc lập và auto-reset/revoke, source Google/Exchange/local đúng; intent cancel/no handler/đổi đích không saved giả, account/ID/work-profile/recurrence/all-day/unknown insert/reminder partial không mất/trùng event. Không sync adapter hoặc can thiệp OS sync.
 - [ ] AC-24 thiết bị yếu/trung/mạnh có số liệu time/RAM/pin/bytes/draft latency; lowMemory/thermal/saver thắng tier, không cloud ngầm. Không khẳng định emulator thay mọi OEM/thiết bị thật.
 - [ ] AC-25 UI “Tối đa 3 tệp • 25 MB/tệp” và quota/upload lock có thao tác remove/local; FE/BE bytes/count/MIME/stream/pixels/pages/cancel/disk + multi-device atomic reservation đúng. Chấp nhận tệp không đồng nghĩa đủ model context; không tải75MB vào RAM hoặc upload free trước eligibility.
+- [ ] AC-27 Codex chỉ cho demo giảng viên: 20 câu hỏi chuẩn chạy được với cả Gemini và Codex, có số đo so sánh; credential Codex không có trong repo/log/AAB; bản store không bật `AI_PROVIDER=codex`.
 - [ ] AC-26 Gemini Free chỉ demo dữ liệu tổng hợp/công khai phù hợp; không public production private Calendar/file/chat. Tuổi/khu vực/provider/model/quota/terms thật được chủ dự án duyệt. Groq consent/privacy/Data controls/retention/location/capability đã kiểm, không tự tuyên bố zero retention; both quota exhausted pause, không fallback safety/partial/index ngầm.
 - [ ] Privacy/Data safety mô tả lịch máy và transfer sang app Lịch/AI đúng flow, xét ngoại lệ user-initiated theo policy; không tự khai “không thu thập/chia sẻ” vì tên tính năng local. Provider file deletion/TTL48h không thay cleanup Lens24h; evidence cleanup không cam kết xóa provider safety logs trái điều khoản.
 
