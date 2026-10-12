@@ -1,114 +1,16 @@
 # Kiến trúc kỹ thuật — Githot Lens
 
-## Auth UI — field feedback và palette
-
-Implemented: `validateAuthFields` trả lỗi theo email/password/confirm/current, `authFieldErrors` ánh xạ lỗi credentials từ API (login vẫn dùng thông báo chung an toàn cho cả hai field). Auth field có label luôn hiện, placeholder gợi ý, viền và helper lỗi theo token theme; validation khi blur/submit và kiểm lại field lỗi khi sửa. Lỗi network/OAuth/rate limit ở cấp form; không thay DTO/schema hay password policy 8–128. Banner/form/nút chính cùng cuộn, không ghim nút. Khi mở IME, tự reveal toàn nhóm field và nút chính nếu vừa hoặc ưu tiên field đang nhập sau native resize; banner có thể ra khỏi viewport. Google/chuyển mode trở lại khi đóng IME. Trên màn rất nhỏ/font lớn không cam kết mọi field cùng hiện một lúc.
-
-`shared/preferences/palette.ts` là nguồn màu Light/Dark dùng chung: cam đậm Light/cam sáng Dark, nền cream/brown và error riêng. Tham khảo [Figma Peach Cream](https://www.figma.com/color-palettes/peach/) cho hướng màu, không sao chép màu peach sáng làm nền nút chữ trắng. Jest kiểm contrast text/placeholder/primary/error ≥4.5 và input outline/focus/error ≥3; không thay native QA/TalkBack hoặc chứng nhận store-ready.
-
-## Hồ sơ và push — cập nhật 09/10/2026
-
-Đường liền có source; đường đứt là hook worker **chưa triển khai**. Không thêm worker thứ hai, không đổi lịch native thành backend sync.
-
-```mermaid
-flowchart LR
-  A["Android\nPaper + thanh tab"] -->|"HTTPS · bearer"| B["NestJS\nUsers / Notifications"]
-  A --> P["SQLite\ntheme / ngôn ngữ"]
-  A --> S["SecureStore\nrefresh / installation ID"]
-  B --> M[("MongoDB\nUsers / avatar / thiết bị")]
-  B -->|"firebase-admin"| F["FCM"]
-  F -->|"thông báo chung"| A
-  W["Worker duy nhất\nconcurrency 5"] -. "outbox / retry ≤3" .-> B
-  A --> I["Android photo picker"]
-```
-
-MainNavigator có native stack `MainTabs → EditProfile`; trang chỉnh sửa nằm ngoài thanh tab. Profile/EditProfile dùng useProfile gọi AuthApi qua SessionManager (access memory, refresh SecureStore), đọc lại khi focus; form giữ bản nháp và chặn rời trang chưa lưu. PreferencesProvider quản Light/Dark và EN/VN, AppIcon dùng Lucide chung; PreferenceToggle tôn trọng Reduce Motion, hỗ trợ chạm/kéo và công bố giá trị cho accessibility. Users DTO + session guard kiểm owner, sharp chuẩn hóa ảnh trước lưu. Notifications lưu token private/sessionId, sender kiểm active/opt-in/phiên chưa revoke. FCM delivery thật và processor chưa kiểm; Chat/Tài liệu/Lịch hiện empty-state. MCP diagram chỉ suy ra folder và không đọc được field; sơ đồ này được đối chiếu source, không coi scaffold là dịch vụ chạy thật.
-
-
-Trạng thái · 08/10/2026: **Auth BE, session và UI mobile đã có code**; AI/lịch/jobs/admin/worker/CD vẫn mục tiêu/khung. Auth có MongoDB/transaction/JWT/RBAC, native Google Credential Manager/nonce challenge và email deep link; chưa native/provider thật/production. Phần mô tả sản phẩm nằm trong [đặc tả](product-spec.md).
-
 ## Kiến trúc tổng quan
 
-![Sơ đồ kỹ thuật: mobile, API, AI, queue, worker riêng và dữ liệu tạm](images/kien-truc-job-cloud.png)
+![Kiến trúc tổng quan Githot Lens: ứng dụng, API và worker chung, dữ liệu và dịch vụ bên ngoài](images/kien-truc-job-cloud.png)
 
-Đường xanh dương: chat trực tiếp qua API tới Gemini. Đường cam: job tài liệu qua API/outbox → Redis/BullMQ → worker riêng. Đường xanh lá: xử lý local và lịch native. Nét đứt: dữ liệu/hạ tầng. Hình tách chat trực tiếp khỏi job dài; xem sequence bên dưới để biết thứ tự nhận input, tiếp nhận, xử lý và lấy kết quả.
+Sơ đồ mô tả thiết kế tổng thể, không phải bằng chứng mọi module đã chạy; giới hạn runtime nằm ở phần chi tiết.
 
-<details>
-<summary>Sơ đồ module Mermaid</summary>
-
-```mermaid
-flowchart LR
-  subgraph UI["Giao diện"]
-    screens["Screens"] --> hooks["Hooks / ViewModel"]
-  end
-  subgraph CORE["Xử lý trên điện thoại"]
-    facade["MobileFacade"]
-    coordinator["RequestCoordinator"]
-    http["ChatApi / HttpClient"]
-    tools["ToolDispatcher"]
-    draft["DraftService / CalendarService"]
-    doc["DocumentService / DevicePolicy"]
-    queue["OfflineQueueRunner"]
-    repo["LocalStorage / FileStore"]
-    secure["SecureStore"]
-    native["NativeAdapters"]
-    facade --> coordinator
-    coordinator <--> http
-    facade --> doc
-    coordinator --> tools
-    tools --> draft
-    draft --> native
-    doc --> native
-    queue --> coordinator
-    queue <--> repo
-    coordinator --> repo
-    doc --> repo
-    draft --> repo
-    http --> secure
-  end
-  subgraph BE["Máy chủ / AI"]
-    guards["IntegrityGuard / QuotaGuard / Validation"]
-    controller["ChatController / ReportsController"]
-    chat["ChatService / ToolSchemaValidator"]
-    adapter["GeminiAdapter"]
-    security["SecurityService / Mongoose Model"]
-    guards --> controller
-    controller --> chat
-    chat --> adapter
-    guards --> security
-    controller --> security
-    jobs["DocumentJobsController / Service"]
-    db["MongoDB: Job / Outbox"]
-    files["Volume tệp VPS riêng, TTL"]
-    guards --> jobs
-    jobs --> db
-    jobs --> files
-  end
-  subgraph WORKER["Worker riêng: process / container"]
-    dispatcher["OutboxDispatcher"]
-    processor["DocumentAnalysisProcessor"]
-    cleanup["Cleanup / đối soát"]
-  end
-  hooks <-->|"lệnh / sự kiện"| facade
-  http <-->|"HTTPS / stream / JSON"| guards
-  adapter <-->|"HTTPS"| gemini["Gemini API"]
-  native --> os["ML Kit / PDF / Calendar APIs"]
-  repo --> sqlite["SQLite / Private Files"]
-  db --> dispatcher
-  dispatcher --> bull["Redis / BullMQ"]
-  bull --> processor
-  processor --> files
-  processor --> db
-  processor --> gemini
-  cleanup --> db
-  cleanup --> files
-```
-
-</details>
+API và worker là hai process, không tách microservice theo tính năng. Calendar OAuth riêng với Google sign-in; Google Calendar dùng API/webhook, lịch thiết bị dùng native observer. Chi tiết contract và luồng ở các phần bên dưới.
 
 ## Cách tổ chức kỹ thuật
 
-**Quyết định MVP đã chốt:** lịch native là nguồn chuẩn trên thiết bị; không Google Calendar OAuth/REST/webhook hoặc sync worker lịch server. OCR/PDF thích ứng thiết bị giữ nguyên. Backend NestJS có thêm API tiếp nhận/theo dõi job tài liệu dài; worker BullMQ độc lập, không quản lý lịch cá nhân hoặc ghi lịch server.
+**Quyết định MVP chốt 12/10/2026:** Google Calendar là nguồn chuẩn cho lịch Google kết nối trực tiếp; Calendar Provider là nguồn chuẩn cho lịch thiết bị. Calendar authorization riêng với identity; BE tạo sự kiện Google sau xác nhận, worker chung sync/gia hạn/đối soát. Không sao chép hai chiều Google ↔ native, không ghi Google qua cả hai đường. OCR/PDF, chat, Auth và document jobs giữ ranh giới hiện có.
 
 | Thành phần | Nội dung | Giao tiếp |
 | --- | --- | --- |
@@ -116,16 +18,16 @@ flowchart LR
 | Dịch vụ mobile | Chat, tài liệu, lịch; consent, generation, hàng đợi và storage service | API client, SQLite/tệp và native adapter |
 | Mã nền tảng | Kotlin cho OCR/PDF, lịch, quyền và integrity | API hệ điều hành; xác nhận trước ghi |
 | Backend | Controller/service theo tính năng, guard, schema, GeminiAdapter | HTTPS v1; không truy cập lịch/SQLite trên thiết bị |
-| Worker tài liệu | Dispatcher outbox, consumer phân tích và cleanup/đối soát | BullMQ/Redis, MongoDB, volume tệp riêng và Gemini; không có API public hoặc Calendar token |
+| Worker chung | Dispatcher outbox, document/RAG/Calendar handlers và maintenance | BullMQ/Redis, MongoDB, provider adapters; chỉ Calendar handler được lấy token giải mã qua dịch vụ có quyền, không token trong queue hoặc API public |
 | Hạ tầng | VPS/HTTPS, MongoDB/Redis/volume tệp riêng và giám sát | Chat thường không lưu server; job lưu tạm sau consent |
 
 ## Lựa chọn kiến trúc: monorepo và backend chia module
 
-**Đề xuất cho 8 tuần: một repo, một app mobile, một admin web nội bộ, một API NestJS chia module và một ứng dụng worker chạy riêng.** Chat, Documents, DocumentJobs, Tools, Reports, Auth, Quota và AI facade là module trong tiến trình API, không phải tám microservice triển khai riêng. Processor chỉ đăng ký trong worker root, không được import vào API root.
+**Đề xuất cho 8 tuần: một repo, một app mobile, một admin web nội bộ, một API NestJS chia module và một ứng dụng worker chạy riêng.** Chat, Documents, DocumentJobs, Calendar, Tools, Reports, Auth, Quota và AI facade là module trong API, không phải microservice riêng. Processor chỉ đăng ký trong worker root, không được import vào API root.
 
 NestJS tổ chức controller/provider theo `@Module`, khai báo `imports/controllers/providers/exports`; các module dùng provider được export qua dependency injection. Đó là cơ sở để tách trách nhiệm mà vẫn deploy một backend. [Tài liệu Modules](https://docs.nestjs.com/modules).
 
-Không dựng thêm platform service registry, service discovery, manifest/instance hoặc HMAC nội bộ. Platform admin được bổ sung là giao diện quản trị, không phải tầng registry đó. Redis/BullMQ là queue cho công việc dài, không phải transport đồng bộ Google hoặc lý do chia mọi feature thành microservice. Trong Nest, mô hình microservice có cơ chế transport/message riêng, không tự xuất hiện chỉ vì có nhiều module/controller. [Tài liệu Microservices](https://docs.nestjs.com/microservices/basics).
+Không dựng thêm platform service registry, service discovery, manifest/instance hoặc HMAC nội bộ. Platform admin là giao diện quản trị. Redis/BullMQ giữ job tài liệu và tham chiếu Calendar sync, không thay dữ liệu chuẩn Google hay là lý do chia feature thành microservice. [Tài liệu Microservices](https://docs.nestjs.com/microservices/basics).
 
 Đây là **lựa chọn thiết kế của đề tài**, không phải yêu cầu bắt buộc của NestJS. Lý do: 3 người làm fullstack, phần lớn dữ liệu nằm trên điện thoại, giới hạn 8 tuần và còn kiểm thử/phát hành. Tách microservice lúc này làm tăng vận hành, xác thực liên dịch vụ, retry phân tán và kiểm thử mà chưa giải quyết nhu cầu cụ thể.
 
@@ -161,7 +63,7 @@ githot-lens/
             tests/chat.service.spec.ts
             tests/ChatScreen.spec.tsx
           documents/       # local + screens/components/API/storage theo dõi cloud job
-          calendar/        # cùng cấu trúc theo tính năng
+          calendar/        # UI connect/select/drafts, api, services, storage, types/tests
           reports/         # không cần storage nếu không lưu cục bộ
         shared/
           components/      # Button, Input, Dialog dùng ở nhiều tính năng
@@ -178,7 +80,7 @@ githot-lens/
           utils/
       modules/
         documents/         # Expo native module: Kotlin OCR/PDF
-        calendar/          # lịch, quyền, xác nhận và nhắc
+        calendar/          # chỉ Calendar Provider/observer/quyền/nhắc thiết bị
         integrity/         # bằng chứng bản cài
       test/
         integration/       # SQLite, FileStore, native adapter
@@ -224,6 +126,13 @@ githot-lens/
             dto/submit-document-job.dto.ts
             schemas/document-job-result.schema.ts
             document-jobs.service.spec.ts
+          calendar/        # CalendarModule/controller/service, không đổi Auth OAuth
+            adapters/google-calendar.adapter.ts
+            services/calendar-connection.service.ts
+            services/calendar-sync.service.ts
+            services/calendar-write.service.ts
+            dto/           # chọn lịch, sync request, confirmed draft
+            schemas/       # connection, sync-state, event-cache; không chia collection/user
           tools/
             tools.module.ts
             tools.controller.ts
@@ -276,19 +185,22 @@ githot-lens/
           outbox-dispatcher.ts
           cleanup-runner.ts
           reconciliation-runner.ts
+          calendar-scheduler.ts   # due metadata, không consumer mới
+        handlers/
+          calendar-sync.handler.ts # job sync/renew/reconcile trong dispatcher chung
       test/
         integration/       # DB/outbox/Redis/storage/lease và restart
         contracts/         # payload tham chiếu và resultVersion
         e2e/               # job được giao lại, hủy/xóa/TTL; provider giả
   packages/
     job-runtime/           # hợp đồng/trạng thái, storage service MongoDB/Mongoose, queue producer,
-                           # FileJobStore interface, quota lease, fencing; chủ: Tâm
+                           # FileJobStore interface, quota lease, fencing + Calendar job refs; chủ: Tâm
     ai-provider/           # AiModule, interface, GeminiAdapter, test; chủ: Phát
   deploy/                  # API/worker/Redis/MongoDB/storage/TLS, không chứa khóa thật
   docs/
 ```
 
-Tên thư mục là quy ước tổ chức, không phải yêu cầu cứng của framework. Không tạo kho hội thoại cloud chỉ để đủ mẫu thư mục. JobMetadata/Outbox/lease/tombstone vẫn chưa runtime; nội dung job ở storage tạm sau consent. Auth đã kết nối MongoDB và tạo indexes, không phải đã có toàn bộ DB/job migration. Chat thường vẫn không lưu nội dung server.
+Tên thư mục là blueprint, không phải file đã tạo. Calendar mobile/native/worker hiện là vị trí khung; backend CalendarModule chưa có source. Không tạo thêm package Calendar/microservice/consumer hoặc file rỗng chỉ để đủ cây; chỉ tạo khi implement caller/test thật. JobMetadata/Outbox/lease/tombstone/Calendar cache vẫn chưa runtime. Auth đã kết nối MongoDB; chat thường vẫn không lưu nội dung server.
 
 ## NestJS: trách nhiệm của từng lớp
 
@@ -338,10 +250,10 @@ Yêu cầu cập nhật 08/10/2026: một instance consumer duy nhất, tách kh
 | Thành phần dự kiến | Nơi chạy | Trách nhiệm / giới hạn |
 | --- | --- | --- |
 | `OfflineQueueRunner` | Trong app mobile, kích hoạt khi foreground + online | Claim SQLite, gửi AI chưa gửi, kiểm consent/expiry/generation và backoff; không chạy CPU nặng, không đồng bộ Google |
-| `CalendarRefreshCoordinator` | Feature lịch trên mobile | Đọc lại kho lịch OS, cập nhật snapshot màn hình và đối chiếu journal/nhắc do app quản lý; không gọi Google REST |
+| `CalendarRefreshCoordinator` | Feature lịch trên mobile | Google qua Calendar API client tới BE; thiết bị qua native. Đọc cache đúng owner, freshness và đối chiếu journal; không giữ Google refresh token |
 | Bộ thực thi native OCR/PDF | Kotlin, ngoài luồng giao diện | Xử lý trang tuần tự, hủy, checkpoint, giới hạn bộ nhớ; Promise/async ở JS không tự chuyển CPU sang luồng khác |
 | Bộ đồng bộ tài khoản | Hệ thống/tài khoản đã cấu hình trên điện thoại | Trao đổi Google ↔ lịch OS, có lịch chạy/độ trễ riêng; không phải worker Lens sở hữu |
-| Worker cloud tài liệu | Process/container riêng trên server | Phân tích tài liệu dài, dispatcher, cleanup và đối soát; không ghi lịch, không thay bộ chạy AI offline trên máy |
+| Worker chung | Process/container riêng trên server | Document/RAG và Calendar sync/renew/reconcile, tổng ≤5 active. Không ghi lịch điện thoại, không tự tạo sự kiện từ AI/draft |
 
 `OfflineQueueRunner` là bộ chạy hàng đợi mobile, không phải Node worker thread/process. Không dùng từ worker để hứa mobile tiếp tục chạy sau khi bị đóng. Worker cloud đã nhận job có thể tiếp tục độc lập với app/API; cùng VPS vẫn chung rủi ro host, cần giới hạn CPU/RAM, restart, shutdown và queue/DB/storage bền vững. Không gắn hủy job vào việc đóng HTTP connection.
 
@@ -360,7 +272,7 @@ Yêu cầu cập nhật 08/10/2026: một instance consumer duy nhất, tách kh
 | `refreshDocumentJob(id)`, `fetchDocumentJobResult(id)` | Snapshot có version/expiry, kết quả hoàn chỉnh; kiểm owner và generation |
 | `cancelDocumentJob(id)`, `deleteDocumentJob(id)` | cancel_requested/cancelled hoặc deletion_pending/deleted; offline là chờ gửi |
 
-UI không gọi HTTP, SQLite hoặc native trực tiếp. Core phát sự kiện qua `subscribe()`; UI hook chỉ chuyển sự kiện thành trạng thái hiển thị. Xác nhận trong UI vẫn phải qua kiểm bản nháp và cổng native cuối.
+UI không gọi HTTP, SQLite hoặc native trực tiếp. Core phát sự kiện qua `subscribe()`; UI hook chuyển thành trạng thái hiển thị. Xác nhận kiểm revision/nguồn đích rồi đi đúng provider: Google BE/API hoặc native, không ghi cả hai.
 
 ### Core → backend
 
@@ -401,13 +313,12 @@ Core kiểm consent/generation và lưu trạng thái. Backend chuẩn hóa đ�
 
 ## Luồng 2 — Tool-call và ghi lịch
 
-![Sequence kỹ thuật kiểm công cụ, bản nháp, xác nhận, nhật ký và ghi native](images/luong-cong-cu-lich.png)
+`complete tool_call → ToolDispatcher → DraftService → UI → confirm(revision, target) → CalendarService → operation journal → provider đã chọn`.
 
-`complete tool_call → ToolDispatcher → DraftService → UI → confirm(revision) → CalendarService → journal → NativeAdapters → OS Calendar`.
-
-Hình gom DraftService vào cột CalendarService để gọn. Xác nhận phải gắn với revision hiện tại. Nếu OS đã ghi nhưng app chưa lưu journal, trả/khôi phục trạng thái unknown; đối chiếu lịch khi có quyền hoặc kiểm thủ công, không tự insert lại.
-
-Công cụ đọc lịch: `ToolDispatcher → Permission → CalendarAdapter.read(range) → busy/free → ChatApi.continue()`, chỉ gửi phần đã đồng ý. Server/AI không có quyền ghi lịch; đồng bộ Google/iCloud do hệ điều hành.
+- Google: Calendar API client → BE owner/connection/consent/revision → operation + outbox bền vững → GoogleCalendarAdapter tạo event → xác minh kết quả → cache/UI. Yêu cầu live có thể thực thi ngay qua cùng write service; outbox chỉ phục hồi thao tác đã xác nhận, không tự gửi draft offline.
+- Thiết bị: NativeCalendarAdapter → Calendar Provider. Không có lịch ghi được thì giữ draft/hướng dẫn, không tự chọn Google.
+- clientRequestId unique/owner và Google event ID ổn định đúng định dạng provider phục vụ lookup sau timeout. Request retry tra operation cũ, unknown đối chiếu trước tạo; generation/revocation chặn thao tác chờ. Provider side-effect có thể đã xảy ra trước disconnect, không hứa transaction xuyên Google/DB hoặc hoàn tác tự động.
+- Công cụ đọc lịch chỉ xuất dữ liệu đã consent tối thiểu (mặc định busy/free). AI không có route/tool ghi trực tiếp; Calendar write chỉ qua thao tác user-confirmed. Native Google sync vẫn do OS, không phải Lens.
 
 ## Luồng 3 — Ảnh/PDF trên máy
 
@@ -419,6 +330,14 @@ Kiểm loại/kích thước trước đọc; PDF theo trang, checkpoint và gi�
 
 ## Luồng 4 — Hàng đợi AI trên máy và phục hồi
 
+### DevicePolicy và attachment admission
+
+Giới hạn chung FE/BE: 3 tệp/tin nhắn, ≤25.000.000 bytes/tệp, tổng ≤75.000.000 bytes; PDF ≤50 trang. UI hiện giới hạn, slot còn lại, bytes/lỗi từng attachment; đủ3 khóa thêm nhưng cho bỏ/thay. Cloud quota cạn khóa upload + lý do/retryAt, không khóa local. Server preflight/reservation theo user dùng chung thiết bị trước body, kiểm streamed bytes/MIME/signature; reject413/422/429 rõ, abort/dọn temp. Không tin filename/Content-Length; giới hạn decoded pixels/time/disk, không giữ cả3 tệp trong RAM. Batch manifest tối đa3 refs immutable, file-jobs tuần tự và atomic reserve đủ quota; trạng thái từng file/partial rõ, không batch silently split hoặc thêm consumer. 5 file-jobs/ngày và 1 batch pending/user theo spec, không 5 tin nhắn x3 tự tăng quota.
+
+DevicePolicy dùng capability/API version, total/available RAM/lowMemory, pin/sạc/saver, thermal, disk/network và lifecycle; không thu model máy/identifier để profiling hoặc gửi AI. Tier khởi điểm yếu ≤4GB, trung >4–8GB, mạnh >8GB; guard lowMemory/pin<20%/saver/nóng luôn thắng tier. OCR yếu downsample, PDF từng trang/checkpoint; trung tuần tự; mạnh tối đa2 page tasks chỉ sau POC. Severe/critical thermal pause/giải phóng, sensor thiếu fallback tiết kiệm, charging không bỏ guard. Cloud chỉ đề nghị sau consent và eligibility; Gemini Free không phải fallback cho file cá nhân. Hysteresis/cooldown chuyển tier cần đo, không dao động tải liên tục.
+
+Native metrics qua DeviceInfo/DevicePolicy adapter hiện có trong thiết kế, không package/service mới. [MemoryInfo](https://developer.android.com/reference/android/app/ActivityManager.MemoryInfo), [Thermal](https://developer.android.com/games/optimize/adpf/thermal). Đo time/page, peak RAM, pin lô, bytes local/text/raw, draft latency và baseline trên ≥1 máy/tier; ngưỡng là giả thuyết, không dựa total RAM để cam kết tốc độ.
+
 ![Sequence worker foreground, claim hàng đợi, kiểm hiệu lực và cập nhật kết quả](images/luong-hang-doi-phuc-hoi.png)
 
 `foreground + online → OfflineQueueRunner → claim pending → consent/expiry/generation → RequestCoordinator/ChatApi → terminal/backoff/interrupted`.
@@ -427,36 +346,113 @@ Hình rút gọn RequestCoordinator trong cột ChatApi. Worker chỉ lấy yêu
 
 Lịch unknown dùng journal recovery riêng, không đưa vào queue AI hoặc tự ghi lại. Không có worker đồng bộ chat cloud.
 
-## Luồng 5 — Google thay đổi và Lens cập nhật lịch
+## Luồng 5 — Calendar Google trực tiếp và lịch thiết bị
 
-![Hai tầng: Google đồng bộ về lịch OS, Lens đọc lại kho lịch trên máy](images/luong-cap-nhat-lich.png)
+Chốt 12/10/2026, thay phương án chỉ Google → OS → Lens. Chưa tạo CalendarModule, OAuth grant, observer, scheduler hoặc handler chạy thật.
 
 ```mermaid
 sequenceDiagram
   participant G as Google Calendar
-  participant S as Bộ đồng bộ tài khoản
-  participant O as Kho lịch hệ điều hành
-  participant C as CalendarRefreshCoordinator
-  participant U as Giao diện Lens
-  G->>S: Thay đổi sự kiện (phụ thuộc cấu hình/mạng)
-  S->>O: Đưa thay đổi về thiết bị
-  Note over G,O: Không có SLA cloud; Lens không ép đồng bộ
-  U->>C: Foreground / vào lịch / kéo làm mới
-  C->>O: Kiểm quyền, đọc khoảng đang xem ngoài luồng UI
-  O-->>C: Snapshot hoặc lỗi quyền/đọc
-  C-->>U: Dữ liệu trên máy + thời điểm đọc / chưa xác minh
+  participant B as NestJS CalendarModule
+  participant D as MongoDB / Outbox
+  participant W as Worker chung qua Redis
+  participant U as Lens Calendar
+  G->>B: POST webhook: channel/resource/token, không event body
+  B->>D: Kiểm binding/generation, lưu syncRequested bền vững
+  B-->>G: ACK nhanh sau commit
+  D->>W: Dispatcher publish job tham chiếu idempotent
+  W->>G: Lấy thay đổi bằng syncToken, đủ pagination
+  W->>D: Commit cache rồi nextSyncToken / sync revision
+  U->>B: Foreground / vào lịch / làm mới: yêu cầu sync và đọc cache
+  B-->>U: Cache + revision + lastSuccessfulSync / pending / stale
 ```
 
-`calendar/` dự kiến có `services/calendar-refresh-coordinator.ts`, `services/reminder-reconciliation.service.ts`, `native/calendar-change-source.ts` và tests riêng; tất cả thuộc Tâm, cùng hợp đồng vòng đời app và tính năng lịch. Không tạo module sync phía backend.
+### Kết nối và phạm vi OAuth
 
-- Mốc bắt buộc: khởi động/quay lại foreground, vào lịch, làm mới, trước đọc bận/rảnh và trước xác nhận nếu có quyền đọc. Luôn kiểm quyền ghi/lịch đích/revision trước ghi; chỉ có quyền ghi thì không giả đã kiểm xung đột.
-- Tín hiệu native chỉ đánh dấu snapshot cần đọc lại: Android có thể dùng `ContentObserver`. Không giả thư viện Expo đã có listener dùng được; cố định phiên bản/thử bản thật tuần 1. Listener là tối ưu có điều kiện, không thay mốc làm mới bắt buộc. [ContentObserver](https://developer.android.com/reference/android/database/ContentObserver), [Expo Calendar](https://docs.expo.dev/versions/latest/sdk/calendar/).
-- Gộp tín hiệu dồn, chỉ một lần đọc đang chạy/khoảng; nếu có tín hiệu mới thì đánh dấu cần đọc lại. Loại kết quả cũ bằng generation khi đổi khoảng, thu hồi quyền hoặc rời feature. Không polling liên tục. Lỗi đọc tạm thời retry tối đa 2 lần trong phiên active, không retry lỗi quyền; người dùng vẫn có nút làm mới.
-- Snapshot ở bộ nhớ, không sao chép toàn bộ lịch vào SQLite. Không thấy sự kiện trong khoảng đọc không đủ kết luận đã xóa: đối chiếu eventId/journal bằng lookup khi có quyền, kể cả khi sự kiện đã dời ngoài khoảng.
-- Nhắc OS để hệ thống quản lý. Với nhắc riêng của Lens, chỉ sửa/hủy sau khi xác minh sự kiện đổi/xóa; lỗi quyền/đọc giữ trạng thái chưa xác minh. Không sửa nhắc của app khác, không tự ghi đè bản nháp hoặc tái tạo sự kiện.
-- Nhãn UI: “Đọc lịch trên máy lúc …”, “Chưa xác minh”, “Đã lưu trên thiết bị”; không báo “Google đã đồng bộ”. Nút làm mới Lens không ép cloud sync. Tài khoản tắt sync/mất mạng/lịch local dùng hướng dẫn cài đặt hoặc mở ứng dụng Lịch. [Calendar Provider](https://developer.android.com/identity/providers/calendar-provider).
+- Google sign-in hiện có giữ identity-only. Calendar authorization riêng cho mọi account Lens, Google email có thể khác email Lens; không auto-link identity, không biến email account thành Google-only.
+- MVP một connection và một lịch sở hữu được chọn. Scope dự kiến `calendar.calendarlist.readonly` + `calendar.events.owned`; không xin full calendar/ACL/Gmail/Drive. OAuth scopes cho phép rộng hơn UI tạo event, disclosure phải mô tả quyền thực tế; shared calendar/multiple accounts để ngoài MVP. [Scopes](https://developers.google.com/workspace/calendar/api/auth).
+- Android ưu tiên AuthorizationClient riêng: xin server auth code/offline access, gửi code qua HTTPS tới BE exchange; Credential Manager vẫn chỉ sign-in. BE tạo connection attempt single-use gắn session/owner/expiry/generation, không giả định SDK echo OAuth state. POC kiểm bridge Expo/native, Google account được chọn, granted scopes, server client ID và code replay. Browser flow chỉ là lựa chọn dự phòng cần POC riêng với state/redirect allowlist; không embedded WebView hoặc token URL. Grant/refresh mã hóa server, khóa ngoài DB/repo; response không có refresh token mới không được xóa token còn hợp lệ. Partial scope/revoke/invalid_grant → reconnect_required; local vẫn dùng được. [Android authorization](https://developer.android.com/identity/authorization), [offline access](https://developers.google.com/identity/protocols/oauth2/web-server#offline).
+- Ngắt Calendar khóa generation và job trước cleanup: dừng watch, revoke/xóa token/cache, không xóa Google/OS events. Kiểm tác động revoke trên OAuth clients/grant của cùng project trước chốt topology; không hứa revoke Calendar không ảnh hưởng Google grant khác nếu chưa thử. Account deletion mở rộng hooks khi Calendar có runtime.
 
-Khi Lens bị đóng, bộ đồng bộ tài khoản có thể tiếp tục làm việc theo chính sách hệ thống; bản thân Lens không chạy coordinator. Mở lại app mới đối chiếu. Vì vậy nhắc riêng có thể chưa phản ánh sự kiện sửa bên ngoài lúc app đóng; ưu tiên nhắc hệ thống, công bố giới hạn thay vì hứa realtime.
+### API và đồng bộ Google
+
+Routes dưới đây là contract dự kiến, chưa có endpoint chạy: `/v1/calendar/connections` (start/exchange/status/disconnect), `/v1/calendar/calendars` (list/select), `/v1/calendar/events` (list/create confirmed), `/v1/calendar/sync` (request/status), `/v1/calendar/operations/:clientRequestId` (lookup unknown). Native code exchange có connection attempt riêng; browser callback nếu dùng có state riêng. `/v1/integrations/google-calendar/webhook` có channel binding thay Bearer, không dùng cookie hoặc body owner làm danh tính. Các route user còn lại dùng session/owner guards hiện có.
+
+API Google chọn cho MVP (không tương đương route Lens):
+
+| Google API v3 | Mục đích / giới hạn |
+| --- | --- |
+| `calendarList.list` / `calendarList.get` | Chọn và kiểm lại lịch owner, timezone/accessRole; list có pagination, `minAccessRole=owner` cho list chọn lịch, không dùng bộ lọc này với calendarList syncToken. |
+| `events.list` / `events.get` | Sync hoặc đọc khoảng xem; lookup event ID khi create unknown. Hai loại list có query/cache khác nhau. |
+| `events.insert` | Tạo event thường sau confirm, ID cố định đúng base32hex; operation journal vẫn cần, không hứa exactly-once. Không attendees/Meet/attachments trong MVP. |
+| `events.watch` / `channels.stop` | Watch một lịch đã chọn; dừng bằng channel ID + resourceId với đúng OAuth client/user đã tạo. |
+
+[API reference](https://developers.google.com/workspace/calendar/api/v3/reference), [calendarList.list](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list), [events.insert](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert), [channels.stop](https://developers.google.com/workspace/calendar/api/v3/reference/channels/stop).
+
+Không gọi ACL, calendars insert/delete, events import/move/update/delete/patch trong MVP. `calendars.get` cần scope khác nên dùng calendarList metadata; `freebusy.query` không nhận hai scope hiện chọn, không tự xin thêm. Busy/free tính từ lịch đã chọn phải kiểm recurring/transparency/cancelled và freshness, không nói là mọi lịch Google. [Calendars.get](https://developers.google.com/workspace/calendar/api/v3/reference/calendars/get), [Freebusy.query](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query).
+
+- Webhook HTTPS kiểm channelId/resourceId/token bằng binding lưu trước watch, xử lý initial `sync` có thể đến trước watch response; token không chứa PII/credentials. ACK sau DB/outbox commit; DB lỗi không giả tiếp nhận. Chỉ nhận tín hiệu, không parse event body hoặc gọi provider dài trong handler. [Push notifications](https://developers.google.com/workspace/calendar/api/guides/push).
+- Dispatcher/outbox và handler dùng worker singleton chung. Coalesce theo connection/calendar; nếu đang sync, giữ dirty revision để đọc lượt nữa, không làm mất tín hiệu. Lock/lease/generation chặn hai sync cho cùng lịch và kết quả sau disconnect; retry lỗi tạm hữu hạn/backoff theo quota, không retry revoke/lỗi quyền. Queue chỉ IDs/revision, không event content/token.
+- Sync lưu event gốc/recurring master/exception với `singleEvents=false`, không bung toàn bộ recurrence. Query cố định, incremental `syncToken` không đi với timeMin/timeMax/orderBy/q/iCalUID/privateExtendedProperty/sharedExtendedProperty/updatedMin; không đặt showDeleted=false. Trang rỗng vẫn phải đọc nextPageToken; commit nextSyncToken sau đủ trang + dữ liệu bền vững. `410 fullSyncRequired` rebuild cache đúng connection/calendar, giữ draft/journal. Giới hạn pages/bytes/event và staging theo generation; vượt cap giữ trạng thái chưa đầy đủ, không ready/cursor giả. [Events.list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), [sync](https://developers.google.com/workspace/calendar/api/guides/sync).
+- Viewport là query khác: `events.list(singleEvents=true,timeMin,timeMax)` tối đa 31 ngày/lượt theo spec, đủ pagination; không dùng syncToken của luồng sync. Google bung instance cho khoảng xem, Lens không thêm thư viện recurrence chỉ để tự bung toàn lịch. Cache instance cùng CalendarEventCache có recordKind/range/revision/expiry, tách khóa master với instance và invalidate khi sync thay đổi; không tạo collection theo user/tháng. Vắng trong range không là deleted. Nếu lịch lớn vượt cap sync, cho đọc snapshot khoảng xem có nhãn trạng thái riêng, không công bố toàn lịch đã sync. [Recurring events](https://developers.google.com/workspace/calendar/api/guides/recurringevents).
+- Scheduler maintenance trong worker kiểm due metadata mỗi 60 giây: channel sắp hết hạn, reconciliation tới hạn hoặc retry tới hạn; không sync mọi user mỗi tick. Lưu nextRenewAt/nextReconcileAt, index due, batch/cooldown/jitter và distributed lease; ngưỡng/budget theo POC/quota. Gia hạn trước expiration provider trả, xử lý channel overlap; cleanup orphan channel nếu watch thành công nhưng lưu DB lỗi. Không consumer/scheduler service mới; Calendar jobs không starvation document jobs, tổng ≤5 active.
+- Mobile đọc cache/revision qua HTTPS, status polling chỉ foreground cho request đang pending và có backoff. FCM optional metadata invalidate do Phát sở hữu; không push nội dung lịch, không lấy push làm nguồn chuẩn, không thêm WebSocket. Mở/vào lịch/làm mới yêu cầu sync thực, nếu lỗi giữ cache stale; `lastSuccessfulSync` chỉ tiến khi provider sync commit thành công, không chỉ đọc MongoDB.
+
+### Quota, watch và lỗi provider
+
+- Watch chỉ báo thay đổi, không event body và không bảo đảm delivery. TTL `events.watch` mặc định 604800 giây; gia hạn theo expiration thực trả về, không hard-code ngày hết hạn. Initial sync có thể đến trước watch response; message number không liên tiếp, không dùng gap để suy ra mất event. HTTPS public/certificate hợp lệ; loopback Compose không đủ nhận webhook. [Watch](https://developers.google.com/workspace/calendar/api/v3/reference/events/watch), [push](https://developers.google.com/workspace/calendar/api/guides/push).
+- Tick 60 giây chỉ due metadata; cấu hình đối soát khởi điểm 15 phút ±25% jitter cho connection đang hoạt động, chỉnh theo quota/POC, không SLA. Mở app/manual refresh có coalesce/cooldown; giới hạn theo project và Google connection ngoài quota user Lens. Một consumer tổng ≤5, sync chia trang/checkpoint và reschedule để không giữ slot vô hạn.
+- Dùng fields projection có đủ ID/status/recurrence/timezone/cursor cho correctness; events.list mặc định 250, tối đa 2500/trang, không lấy max lớn bằng cách tải mọi thứ vào RAM. Batch N request vẫn tính N quota, không cần batch trong MVP. [List](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), [performance](https://developers.google.com/workspace/calendar/api/guides/performance), [batch](https://developers.google.com/workspace/calendar/api/guides/batch).
+- Phân loại HTTP + error reason: 401 refresh single-flight có giới hạn; 403 rateLimitExceeded/userRateLimitExceeded và 429 backoff+jitter hữu hạn; 403 thiếu scope/quyền không retry mù. 404 kiểm quyền/đích và operation trước kết luận deleted; 409 duplicate lookup ID và đối chiếu operation, không đổi ID; 410 cursor invalid mới rebuild, event already-deleted không rebuild. 5xx/timeout của write → unknown + lookup. Nếu sau này có update, 412 If-Match conflict phải refetch/confirm, không ghi đè. [Errors](https://developers.google.com/workspace/calendar/api/guides/errors).
+- Backend đã khai báo google-auth-library 11.1.0: ưu tiên REST qua auth client trong Calendar adapter, chưa thêm toàn bộ googleapis. Tách retry của SDK với job retry để không nhân số lần gọi; chỉ retry write theo journal. Scoped client/credentials theo connection, không global auth dùng chung các owner. [Google Auth Library](https://github.com/googleapis/google-auth-library-nodejs).
+
+### Lịch thiết bị và chống trùng
+
+- Native Calendar Provider là nguồn chuẩn; ContentObserver chỉ đánh dấu dirty khi active, đọc ngoài UI thread. Gộp tín hiệu, bỏ response cũ khi đổi owner/range/quyền. Foreground/vào lịch/làm mới/prior confirm vẫn đọc lại; không scheduler mobile hoặc hứa app chạy khi đóng. [ContentObserver](https://developer.android.com/reference/android/database/ContentObserver), [Calendar Provider](https://developer.android.com/identity/providers/calendar-provider).
+- Lens không copy Google events sang native. Với lịch Google đã kết nối, chỉ hiển thị bản API; bản native cùng lịch bị loại khi mapping account/calendar chắc chắn. Không tự match theo title/time; mapping không rõ thì cho chọn một nguồn để xem, không gộp hai bản như hai sự kiện độc lập.
+- Sửa Google trong app Lịch Android vẫn phải chờ OS upload; webhook chỉ phản ánh thay đổi đã đến Google. Nút Google làm mới gọi API, không ép OS sync. Nhãn tách “Google: sync thành công lúc…”, “Thiết bị: đọc lúc…”, stale/pending/unknown; không SLA realtime.
+- Offline: cache SQLite tối thiểu đúng owner, draft và freshness; logout/switch xóa cache theo owner. Không tự gửi draft Google khi có mạng; xác nhận lại. Không tự chuyển Google write sang local. Native snapshot chỉ khoảng xem, không mirror toàn bộ lịch; event vắng trong range chưa chứng minh deleted, lookup khi cần.
+- Nhắc Google dùng cơ chế Google/OS đã chọn; nhắc local ưu tiên OS. Không thêm FCM/calendar push thành reminder thứ hai. Nhắc riêng Lens chỉ sửa/hủy sau đối chiếu có bằng chứng, công bố giới hạn lúc app đóng, không ghi đè nhắc app khác hoặc hồi sinh deleted event.
+
+### Contract riêng của lịch thiết bị
+
+NativeCalendarAdapter không là sync adapter. Chỉ đọc lịch user đã chọn; READ/WRITE kiểm độc lập từng operation, catch revoke/auto-reset, dừng observer/chặn cache dùng để lách quyền. Denied không chặn chat/local draft. Intent INSERT là fallback khi phù hợp, không cần WRITE, nhưng launched/returned không chứng minh saved; nếu không có handler giữ draft. Không tạo local calendar/account mới, sửa sync metadata/VISIBLE/SYNC_EVENTS hoặc vượt work-profile policy trong MVP. [Provider](https://developer.android.com/identity/providers/calendar-provider), [runtime permissions](https://developer.android.com/training/permissions/requesting).
+
+“Thiết bị” là đường truy cập, không bảo đảm offline-only: lịch Google/Exchange có thể được OS sync. UI ghi source/account/đích trước confirm; offline-only chỉ khi có lịch local thật. Recheck calendar ID/account type/access trước write; account bị gỡ/restore/ID stale phải chọn lại, không ghép theo tên. User Lens mới không tự kế thừa lựa chọn/cache user cũ; deletion không xóa provider events.
+
+Instances query khoảng ≤31 ngày, projection/cap/async/cursor close; recurring occurrence khác master. All-day domain là date/end exclusive, Android direct-write encode UTC midnight; không chuyển ngày thành timed event. Reminder kiểm allowed method/max count; event saved/reminder failed báo partial không insert lần hai. Observer callback có thể thiếu URI, chỉ dirty/coalesce + foreground refetch; response stale bị bỏ, không hứa app kill vẫn nhận mọi thay đổi. [Instances](https://developer.android.com/reference/android/provider/CalendarContract.Instances), [Events](https://developer.android.com/reference/android/provider/CalendarContract.Events), [Calendars](https://developer.android.com/reference/android/provider/CalendarContract.Calendars), [Observer](https://developer.android.com/reference/android/database/ContentObserver). E-60–64/AC-23 là gate native thật, chưa runtime.
+
+### Ranh giới xử lý lỗi lịch
+
+Các ca bắt buộc và tiêu chí test nằm ở [spec E-18–21, E-36–64 và AC-18–23](product-spec.md#5-tình-huống-biên-edge-cases). Phân trách nhiệm để không xử lý lặp ở nhiều tầng:
+
+| Tầng | Trách nhiệm |
+| --- | --- |
+| UI / Calendar service | Validate thời gian/timezone/all-day, giữ draft, hủy confirmation khi draft/đích đổi; reveal lỗi đúng field. Cache stale không được báo đã sync hoặc rảnh chắc chắn. |
+| Calendar write / operation journal | Recheck owner/quyền/đích, unique clientRequestId, giữ event ID qua retry; lookup trước xử lý unknown. Không fallback provider hoặc tự xóa event để bù lỗi. |
+| Connection / OAuth | State single-use + session/owner/generation; phân loại permanent/retryable, reconnect có consent. Callback/job cũ không hồi sinh connection mới. |
+| Webhook / sync handler | Pending binding/overlap, lease + dirty revision; pagination đủ mới commit cursor. Response write cũ không ghi đè sync mới; tombstone/recurring instance đúng nguồn. |
+| Scheduler / cleanup | Chỉ due metadata; backoff/jitter/budget, dọn orphan channel và token/cache đúng generation. TTL không xóa draft/journal hoặc dữ liệu provider. |
+| Native adapter / reminders | Lifecycle/quyền/dirty observer, đọc ngoài UI thread; không đoán duplicate theo title/time, không hứa sync nền hoặc delivery khi OS chặn. |
+
+### Cache, store và pattern
+
+- MongoDB dự kiến CalendarConnections, CalendarSyncStates, CalendarEventCache (collection theo nghiệp vụ, không theo user/lịch); unique owner/connection và connection/calendar/event, projection + owner + pagination ≤100. Sync state embed channel hiện tại/overlap có giới hạn. Cache tối thiểu, mã hóa dữ liệu nhạy cảm; không attachments/attendees/note mặc định. Trần nội bộ 7 ngày không dùng và cleanup connection 90 ngày không thay quyền lưu theo điều khoản/quyền nội dung/cache directive. Chưa xác minh thì không bật persistent cache production; hết hạn chặn đọc ngay, đóng watch và rebuild hợp lệ, không chờ TTL monitor. Token không nằm trong cache/outbox; backup restore phải áp tombstone/generation trước phục vụ. [API Terms §5](https://developers.google.com/terms).
+- Calendar disclosure trong luồng kết nối, trước consent: dữ liệu, server/background sync, thời hạn, bên nhận, export và disconnect/delete; dismiss không là đồng ý. Privacy công khai có tuyên bố Limited Use; native permission chỉ nhánh native. Export dữ liệu Google đang lưu theo owner/phạm vi thật, báo partial, không gọi thêm API khi hết budget. Disconnect/delete dọn token/cache/dữ liệu dẫn xuất, không xóa sự kiện Google/OS. [Workspace policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy).
+- Calendar không gửi AI/RAG mặc định; busy/free tính trong code. Không dùng dữ liệu Workspace hoặc dữ liệu dẫn xuất để training/cải thiện model chung. Nếu mở AI sau này phải kiểm provider, mục đích và consent riêng; không gửi lịch cá nhân vào Gemini API unpaid. Paid API cần project billing và review riêng, không đồng nghĩa zero retention. Không cho admin đọc lịch đại trà; runbook sự cố, audit metadata không nội dung. [Gemini terms](https://ai.google.dev/gemini-api/terms), [User Data Policy](https://developers.google.com/terms/api-services-user-data-policy).
+
+### Admission, cooldown và phục hồi quota
+
+Đây là contract cần triển khai/test, không phải limiter runtime hiện có; xem spec BR-33–37, E-54–59, AC-20–22.
+
+- Refresh thủ công/foreground tối thiểu 60 giây theo connection/calendar, atomic server và dùng chung các thiết bị. Shared Redis gate theo Lens owner + Google principal đã xác minh + OAuth project; mọi HTTP call, trang và retry đều tính budget. Đổi account Lens không né quota Google. Giới hạn lấy từ Console thực tế với headroom; không hard-code quota công bố. Cache GET hợp lệ không gọi provider.
+- Lưu nextEligibleAt/blockedUntil/dirty revision trong SyncStates hiện có. Webhook vẫn được ghi bền vững rồi ACK khi cooldown; coalesce một pending sync, không một webhook/một job. Scheduler 60 giây chỉ xét due metadata. Job chờ được reschedule, không ngủ chiếm slot worker; tạo/lookup/renew/cleanup có ưu tiên nhưng cùng project budget, không starvation document jobs.
+- Chưa tiếp nhận refresh bị giới hạn: 429 + Retry-After/retryAt. Đã accepted thì trả cùng request/status và next eligibility, không tạo job mới hoặc báo chưa nhận. Redis limiter lỗi: fail closed call mới, giữ DB/outbox/dirty, không fallback memory/reset counter. Local, cache còn hợp lệ và yêu cầu disconnect/delete vẫn dùng được; stop/revoke chưa hoàn tất báo pending.
+- Rate-limit tạm thời: lịch retry Lens 60 → 120 → 240 → tối đa 300 giây, cộng jitter, không sớm hơn Retry-After hợp lệ. Tối đa 3 attempts cho một HTTP request lỗi trong một recovery cycle, không giới hạn pagination ở 3 trang; hết attempts chuyển paused/error, không tạo vòng job mới reset budget. Permission/revoke không retry quota.
+- Project quota/ngân sách ngày cạn: breaker chặn provider calls mới; quota_paused, chỉ hiển thị retryAt nếu biết. Không hứa một phút là quota hồi phục, không coi billing threshold là quota hard stop và không đổi project/token/account để né giới hạn. Hồi phục có ramp-up/fairness; draft chưa gửi phải confirm lại. Write đã confirm chỉ recover journal cũ trong deadline/generation bằng lookup ID cố định, không gửi payload draft mới.
+
+60 giây/backoff/budget dự phòng là quyết định Lens cần đo POC, không yêu cầu Google hay SLA. [Quota/backoff](https://developers.google.com/workspace/calendar/api/guides/quota).
+- Adapter + DI cho Google/native; Strategy nhỏ chọn nguồn đích; Observer native/UI; bảng state transition cho connection/sync/write, outbox + idempotency cho recovery. Không Factory/Command/State subclass chỉ để đủ pattern. Không sửa Auth adapter hay token contract hiện có.
 
 ## Luồng 6 — Tài liệu dài, thoát app và lấy kết quả
 
@@ -515,7 +511,7 @@ Thời hạn theo spec: upload 15 phút, job deadline 15 phút từ accepted, in
 | Runtime | Được phép | Không được phép |
 | --- | --- | --- |
 | API NestJS | Chat, auth/quota/reports, upload/submit/status/result/cancel/delete | Consumer hoặc parse/cleanup PDF nặng |
-| Worker riêng | Dispatcher, consumer phân tích, cleanup/đối soát; health nội bộ | API public, Google token hoặc ghi lịch điện thoại |
+| Worker riêng | Dispatcher, document/RAG/Calendar handlers, cleanup/đối soát; token qua Calendar connection service có quyền | API public, token trong queue/log, tự gửi draft chưa xác nhận hoặc ghi lịch điện thoại |
 | Redis | Queue tham chiếu, lock và queue state | Raw content, secret, public port hoặc eviction tùy ý |
 | MongoDB | Security metadata, JobMetadata/Outbox/lease/tombstone | Kho hội thoại cloud/raw result trong metadata |
 | Volume tệp VPS | Input/checkpoint/result tạm, quyền filesystem | Tệp public, URL client tùy ý hoặc lưu vô hạn |
@@ -525,6 +521,18 @@ Redis cần persistence/AOF đã kiểm, `maxmemory-policy=noeviction` và cản
 API/worker có entrypoint, health, resource limits, restart và graceful shutdown riêng. Cùng VPS vẫn chung rủi ro host. Cần kế hoạch phục hồi, backup metadata có thời hạn, metrics heartbeat/queue age/failed/stalled/storage/deletion backlog và chi phí. Worker sống không đồng nghĩa job tiến triển. Dashboard queue quản trị phải private/có auth; log không chứa nội dung/tên tệp/URL có quyền truy cập.
 
 ## Khởi tạo và bảo mật
+
+### Provider rollout: Gemini Free trước, Groq có điều kiện
+
+Giữ AI Adapter/DI và worker chung. Giai đoạn đầu Gemini Free chỉ fixture tổng hợp/công khai không PII/bí mật; không đưa private history, account, Calendar hoặc file cá nhân vào prompt/embedding/file upload. Consent không override eligibility. Model ID cấu hình server từ model stable có Free tier thực, capability/schema/token POC; chưa chốt model hoặc cài SDK mới. API key chỉ server. Phát sở hữu adapter/limiter/model registry; Thanh UI/OCR/input consent; Tâm admission/outbox/worker wiring.
+
+Limiter shared user + provider/project/model tính RPM/TPM/RPD/context, embeddings/tools/retries; quota thật từ AI Studio/Groq Console và response hints, không hard-code bảng public hoặc quay key. Rate-limit cooldown ≥60s với jitter/retry hint, daily pause theo reset biết được; default không nhận upload cloud mới khi không provider eligible/budget, vẫn cho local. Accepted operation giữ journal/deadline, không đổi dữ liệu khi retry. Calendar quota và Gemini quota là hai budget riêng.
+
+Groq fallback opt-in trước request hoặc hỏi lại khi lỗi: user biết provider và payload sẽ gửi. Chỉ Gemini quota/unavailability, không safety/policy/auth/invalid input; check capability modality/tool/JSON/token/context/retention/budget Groq. Không coi OpenAI-compatible là hỗ trợ mọi PDF/vision/embedding. Một switch/request, tổng ≤3 executions/job; cả hai cạn thì pause, không ping-pong. Stream partial không nối model khác; request mới phải user xác nhận. RAG embedding version/dimension không đổi ngầm, Files API URI Gemini không chuyển Groq; chỉ text đã trích được user review nếu phù hợp. Không calendar write qua AI hoặc fallback.
+
+Codex/Hermes-style chỉ roadmap Phát sau Gemini; chưa xác định “Codex” là API model hay agent runtime/CLI và chưa có contract được duyệt. Không giả consumer login/subscription là API credential, không thêm agent shell/tools/worker thứ hai. Cần research chính thức/auth/terms/capabilities và checkpoint riêng trước triển khai.
+
+Xem [Gemini terms](https://ai.google.dev/gemini-api/terms), [limits](https://ai.google.dev/gemini-api/docs/rate-limits), [Groq data controls](https://console.groq.com/docs/your-data), [Groq limits](https://console.groq.com/docs/rate-limits). Không source provider runtime được thêm trong lượt docs này.
 
 `App entrypoint → migrations → storage service → recover journal/queue → Facade Provider → UI`.
 
@@ -537,12 +545,13 @@ Khi dùng AI: `consent → network → challenge/proof → backend verify → qu
 | SQLite / tệp riêng | Conversations, Messages, Attachments, Pages, Drafts, AiRequests, OperationJournal | Riêng ứng dụng không đồng nghĩa đã mã hóa |
 | SQLite job local | CloudJobRefs, CloudResultImports, PendingRemoteDeletions | Tham chiếu không đồng nghĩa đã tiếp nhận; cần state server và credential |
 | SecureStore | Thông tin xác thực bản cài dung lượng nhỏ | Không lưu tài liệu/hội thoại lớn hoặc khóa provider |
-| OS Calendar | Sự kiện và cơ chế nhắc được chọn | Ghi thành công trên máy không đồng nghĩa đã sync cloud |
-| MongoDB phía server | Xác thực/challenge/counter/quota/reports, JobMetadata/Outbox/lease/tombstone | Không raw input/result; không thay volume tệp riêng |
+| OS Calendar | Nguồn chuẩn lịch thiết bị và nhắc được chọn | Không phải nguồn chuẩn Google kết nối API; không ghi thêm bản Google native |
+| Google Calendar | Nguồn chuẩn lịch Google đã chọn qua grant riêng | Không biết OS upload xong hay chưa, không đồng bộ realtime tuyệt đối |
+| MongoDB phía server | Auth/jobs metadata; Calendar connection mã hóa, sync state, event cache tối thiểu | Calendar cache riêng không phải kho chat/document; không raw input/result hoặc token plaintext |
 | Redis/BullMQ | Payload tham chiếu và queue lock/state | Không raw input/result, secret hoặc quyền truy cập API |
 | Volume tệp riêng trên VPS | Input/checkpoint/result của job cloud đã consent | Tạm theo TTL; không phải đồng bộ/sao lưu hội thoại |
 
-Các tên trên là mô hình khái niệm, chưa phải schema thật. Xóa Lens không tự xóa sự kiện OS Calendar; thu hồi consent không thu hồi nội dung đã gửi. Nhật ký SQLite và OS Calendar không có giao dịch chung, không cam kết exactly-once tuyệt đối.
+Các tên trên là mô hình khái niệm, chưa phải schema thật. Ngắt/xóa Lens không tự xóa sự kiện Google/OS; dọn credential/cache/job app. Google/SQLite/MongoDB/OS không có giao dịch chung, không cam kết exactly-once tuyệt đối.
 
 ## Các nhánh lỗi bắt buộc
 
@@ -553,7 +562,7 @@ Các tên trên là mô hình khái niệm, chưa phải schema thật. Xóa Len
 | Stream bị ngắt | interrupted; không thực thi partial tool-call | Giữ phần đã nhận, không báo hoàn tất |
 | Cancel/delete/revoke | Abort + generation invalidation + dọn queue/tệp phù hợp | Không hồi sinh nội dung đã xóa |
 | Thiếu quyền | Chặn thao tác tương ứng; phương án hệ thống/thủ công | Giải thích và cho lựa chọn |
-| Calendar unknown | Journal reconcile hoặc kiểm thủ công; không auto-write | Mở lịch kiểm, không báo giả đã lưu |
+| Calendar unknown | Tra operation/provider event ID hoặc journal native trước retry | Chưa xác minh, không saved giả/tạo lại mù |
 | PDF hỏng/thiếu RAM/dung lượng | Dừng an toàn, giải phóng, checkpoint hợp lệ | Chọn lại/nhập tay; cloud chỉ nếu đồng ý |
 | Tool-call sai/ngoài danh sách | Chặn dispatch; không tải/chạy mã plugin | Thông báo không hỗ trợ |
 | Job upload/submit chưa rõ | Tra owner/clientRequestId; chưa commit không 202, không tạo lại mù | Upload chưa xong/đang xác minh tiếp nhận |
@@ -655,7 +664,7 @@ sequenceDiagram
   M->>M: Access memory, refresh SecureStore
 ```
 
-Không mở browser qua Expo WebBrowser; không Calendar scope, offline grant, client secret hoặc callback BE cho mobile. Nonce claim phải khớp nonce BE cấp; ID token chỉ đi qua HTTPS, không log/lưu SQLite. Link/reauth dùng Bearer và challenge gắn session/user/version. SDK provider session được signOut sau lấy token; phiên Lens do SessionManager quản lý. Hủy/lỗi không cấp phiên, không fallback browser. Android không có Play Services dùng email.
+Riêng luồng Google sign-in hiện có: không mở browser qua Expo WebBrowser; không Calendar scope, offline grant, client secret hoặc callback BE cho mobile. Nonce claim phải khớp nonce BE cấp; ID token chỉ đi qua HTTPS, không log/lưu SQLite. Link/reauth dùng Bearer và challenge gắn session/user/version. SDK provider session được signOut sau lấy token; phiên Lens do SessionManager quản lý. Hủy/lỗi không cấp phiên, không fallback browser. Android không có Play Services dùng email. Calendar authorization là luồng riêng tại Luồng 5, không áp dụng hạn chế callback này.
 
 Các route browser cũ còn code/test tương thích nhưng UI không gọi; để GOOGLE_OAUTH_CLIENT_ID/SECRET trống. Endpoint ID-token không challenge bị khóa mặc định; chỉ test compatibility override, không có env bật.
 
@@ -707,7 +716,7 @@ Runtime: cấp env theo apps/backend/.env.example, MongoDB replica set/mongos; k
 
 Giới hạn: SMTP đồng bộ, accepted không đảm bảo delivered; người dùng resend, chưa mail queue bền vững. Limiter local cần shared/per-account và proxy trust theo topology trước production. UI/native Google/link/Google-only password đã có code nhưng chưa native build/Google-SMTP thật; admin MFA chưa làm. Custom scheme cần đánh giá verified links trước production. SecureStore không bảo vệ tuyệt đối trên máy root/jailbreak. Không requireAuthentication cho silent refresh; biometric là tính năng riêng.
 
-Tâm sở hữu Auth/Profile, lịch native và cloud job/worker runtime. Thanh sở hữu chat, tài liệu local/OCR/PDF, DeviceInfo/DevicePolicy và ingestion/UI nguồn RAG. Phát sở hữu AI adapter, embedding/retrieval RAG, báo cáo nội dung, admin/flags và toàn bộ push FCM; ưu tiên CI/CD/deploy, không triển khai rollback trong admin. Handler RAG export từ package riêng để Tâm đăng ký, không có worker thứ hai. Admin dùng danh tính Auth exported, không có hệ password thứ hai. Root tích hợp chỉ Tâm sửa, feature chỉ chủ feature sửa; giao tiếp qua contract/mock theo [kế hoạch triển khai](implementation-plan.md). Vai trò user/viewer/operator/owner không tự cấp từ request body.
+Tâm sở hữu Auth/Profile, Calendar Google/local end-to-end (authorization/API/webhook/sync/native) và cloud job/worker runtime. Thanh sở hữu chat, tài liệu local/OCR/PDF, DeviceInfo/DevicePolicy và ingestion/UI nguồn RAG. Phát sở hữu AI adapter, embedding/retrieval RAG, báo cáo nội dung, admin/flags và toàn bộ push FCM; ưu tiên CI/CD/deploy, hỗ trợ HTTPS/OAuth deployment chứ không sửa Calendar feature của Tâm. Handler RAG export từ package riêng để Tâm đăng ký, không có worker thứ hai. Admin dùng danh tính Auth exported, không có hệ password thứ hai. Root tích hợp chỉ Tâm sửa, feature chỉ chủ feature sửa; giao tiếp qua contract/mock theo [kế hoạch triển khai](implementation-plan.md).
 
 ## RAG tài liệu được chọn — thiết kế đề xuất, chưa triển khai
 
@@ -739,7 +748,7 @@ Index dài chạy trong singleton hiện có cùng job tài liệu; handler và 
 
 `compose.yaml` có backend NestJS → MongoDB replica set `rs0` và Redis riêng. Android trên máy ảo gọi host qua `adb reverse` cổng 3000. Backend bind `0.0.0.0` bên trong container; Docker chỉ publish `127.0.0.1:3000`. MongoDB/Redis không publish port; mạng private nội bộ, backend có mạng outbound cho Google/SMTP/FCM. Mongo init idempotent, backend chờ primary/Redis healthy. Đây là development stack chưa có DB credentials/TLS/backup, không dùng nguyên trạng trên VPS.
 
-MongoDB/Redis dùng named volume, Redis AOF + `noeviction` để không tự đẩy job ra khi thiếu RAM. Redis đã có hạ tầng, nhưng API chưa dùng queue/cache/rate limiter Redis; worker vẫn Scaffolded, không bật consumer giả. Dataset demo opt-in qua `stack:seed`, chỉ thêm 2 Users tổng hợp bằng `$setOnInsert`, không tạo collection mới, admin hay Google identity giả.
+MongoDB/Redis dùng named volume, Redis AOF + `noeviction` để không tự đẩy job ra khi thiếu RAM. Redis đã có hạ tầng, nhưng API chưa dùng queue/cache/rate limiter Redis; worker vẫn chưa có runtime, không bật consumer giả. Dataset demo opt-in qua `stack:seed`, chỉ thêm 2 Users tổng hợp bằng `$setOnInsert`, không tạo collection mới, admin hay Google identity giả.
 
 DB đã áp dụng: pool tối đa 20/API, maxConnecting 2, timeout đợi pool 5 giây, bỏ buffer command khi mất kết nối; truy vấn kiểm phiên chỉ lấy `_id/roles/authVersion` và dùng `exists` cho session, tránh kéo avatar/PII vào mọi request. Index unique identity/email và TTL giữ nguyên; thêm index `userId` phục vụ reset/verification/OAuth cleanup khi xóa account. Index được tạo bằng `createIndexes`, không drop/rebuild mù hoặc `syncIndexes` trên dữ liệu thật.
 
@@ -747,21 +756,22 @@ Quy tắc phát triển: collection theo nghiệp vụ, không theo user/job/ng�
 
 Khi tải tăng: đo p95/p99, scanned/returned, pool wait và CPU/RAM; kiểm quota/rate limit trước tăng pool/replicas. Rate limit hiện tại trong memory chỉ phù hợp một API instance; cần shared limiter Redis trước scale nhiều API. Không dùng Redis queue chung làm cache eviction, không tuyên bố cấu hình dev hiện chịu được số user chưa đo. Xem [MongoDB TTL](https://www.mongodb.com/docs/manual/core/index-ttl/), [Compose readiness](https://docs.docker.com/compose/how-tos/startup-order/) và [Redis eviction](https://redis.io/docs/latest/develop/reference/eviction/).
 
-Xóa account: email dùng current password; Google-only dùng Google native `reauth` lấy proof 120 giây, owner/identity/authVersion và single-use được BE kiểm. UI chỉ logout sau DELETE thành công, hủy picker/lỗi giữ session. Auth/Profile/avatar/push binding và OAuth/session/token hiện có được xóa trong transaction; không xóa lịch hệ điều hành. Jobs/RAG chưa runtime; phải bổ sung cleanup hooks trước khi các feature đó có dữ liệu. Web deletion và nghiệm thu Google trên thiết bị vẫn là release gate riêng.
+Xóa account: email dùng current password; Google-only dùng Google native `reauth` lấy proof 120 giây, owner/identity/authVersion và single-use được BE kiểm. UI chỉ logout sau DELETE thành công, hủy picker/lỗi giữ session. Auth/Profile/avatar/push binding và OAuth/session/token hiện có được xóa trong transaction; không xóa lịch hệ điều hành hoặc sự kiện Google. Jobs/RAG/Calendar chưa runtime; phải bổ sung cleanup hooks trước khi các feature đó có dữ liệu. Calendar cleanup phải vô hiệu generation, dừng watch/revoke grant và dọn token/cache/jobs theo Luồng 5. Web deletion và nghiệm thu Google trên thiết bị vẫn là release gate riêng.
 
-Implemented = có implementation và caller thật trong source, không đồng nghĩa đã nghiệm thu provider thật. Scaffolded = module/thư mục khung, chưa có nghiệp vụ. Planned = thiết kế cần triển khai sau, không được tính là pattern đã dùng.
 
-| Pattern / thành phần | Trạng thái | Quyết định và bằng chứng |
-| --- | --- | --- |
-| Adapter Google identity | Implemented, giữ nguyên | Mobile `features/auth/services/google-sign-in.ts` chuẩn hóa SDK/native errors; BE `features/oauth/services/google-oauth.service.ts` bao SDK/token verification. Không đổi sign-in, nonce hoặc API. |
-| Adapter SMTP | Implemented, refactor | `features/mail/adapters/mail-delivery.ts` khai báo interface/token; `SmtpMailAdapter` dùng Nodemailer; MailModule bind qua NestJS DI. MailService giữ eligibility config, người nhận, link fragment/template và lỗi chung. Không queue/retry SMTP mới. |
-| Adapter FCM | Implemented, refactor | `features/notifications/adapters/push-delivery.ts` + `FcmPushAdapter`, bind trong NotificationsModule. Service giữ owner/opt-in/session/version/device freshness và cleanup token; adapter chuẩn hóa payload/provider errors. Không endpoint gửi public hoặc retry tự động. |
-| Observer SessionManager | Implemented, giữ nguyên | `apps/mobile/src/features/auth/services/session-manager.ts`: `subscribe` đăng ký Set listener/trả hàm unsubscribe; `update` đổi snapshot rồi báo listeners; AuthProvider dùng external-store subscription cập nhật UI. Đây là observer trong một process, không bus sự kiện worker/server. |
-| AI/document-jobs module, worker/packages | Scaffolded | Các module rỗng/thư mục khung không chứng minh có Gemini Adapter, processor hoặc queue consumer runtime. |
-| Adapter Gemini/OCR, Strategy document processing | Planned | Khi có các thuật toán trích nội dung thật, dùng interface và registry provider qua DI; không subclass factory chỉ để chọn MIME. |
-| State machine job lifecycle | Planned | Bảng transition đơn giản trước State classes; MongoDB conditional update phải kiểm state/owner/lease/generation. State trong memory không thay outbox/idempotency/fencing. |
-| Observer sự kiện job liên process | Planned | Chỉ publish sau commit qua outbox/queue bền vững; EventEmitter trong memory không vượt process hoặc đảm bảo delivery. |
-| Factory Method / Command | Chưa áp dụng | Chưa có nhu cầu; không thêm lớp tạo processor hoặc command object vào skeleton. BullMQ tự nó không chứng minh GoF Command. |
+| Pattern / thành phần | Quyết định và bằng chứng |
+| --- | --- |
+| Adapter Google identity | Mobile `features/auth/services/google-sign-in.ts` chuẩn hóa SDK/native errors; BE `features/oauth/services/google-oauth.service.ts` bao SDK/token verification. Không đổi sign-in, nonce hoặc API. |
+| Adapter SMTP | `features/mail/adapters/mail-delivery.ts` khai báo interface/token; `SmtpMailAdapter` dùng Nodemailer; MailModule bind qua NestJS DI. MailService giữ eligibility config, người nhận, link fragment/template và lỗi chung. Không queue/retry SMTP mới. |
+| Adapter FCM | `features/notifications/adapters/push-delivery.ts` + `FcmPushAdapter`, bind trong NotificationsModule. Service giữ owner/opt-in/session/version/device freshness và cleanup token; adapter chuẩn hóa payload/provider errors. Không endpoint gửi public hoặc retry tự động. |
+| Observer SessionManager | `apps/mobile/src/features/auth/services/session-manager.ts`: `subscribe` đăng ký Set listener/trả hàm unsubscribe; `update` đổi snapshot rồi báo listeners; AuthProvider dùng external-store subscription cập nhật UI. Đây là observer trong một process, không bus sự kiện worker/server. |
+| AI/document-jobs module, worker/packages | Các module rỗng/thư mục khung không chứng minh có Gemini Adapter, processor hoặc queue consumer runtime. |
+| Adapter Calendar Google/native, Strategy nguồn lịch | CalendarModule/NativeCalendarAdapter qua DI; chọn provider theo lịch đích đã xác nhận, không fallback ghi hai nguồn; chưa tạo source. |
+| Calendar observer/state/outbox | Observer native/UI; bảng transition connection/sync/write và conditional update; outbox/idempotency qua worker chung. Webhook là external signal, không Observer trong memory vượt process. |
+| Adapter Gemini/OCR, Strategy document processing | Khi có các thuật toán trích nội dung thật, dùng interface và registry provider qua DI; không subclass factory chỉ để chọn MIME. |
+| State machine job lifecycle | Bảng transition đơn giản trước State classes; MongoDB conditional update phải kiểm state/owner/lease/generation. State trong memory không thay outbox/idempotency/fencing. |
+| Observer sự kiện job liên process | Chỉ publish sau commit qua outbox/queue bền vững; EventEmitter trong memory không vượt process hoặc đảm bảo delivery. |
+| Factory Method / Command | Chưa có nhu cầu; không thêm lớp tạo processor hoặc command object vào skeleton. BullMQ tự nó không chứng minh GoF Command. |
 
 Luồng hiện có sau refactor: caller Auth → MailService → MAIL_DELIVERY → SMTP; caller nội bộ → NotificationsService (quyền/phiên) → PUSH_DELIVERY → FCM. Interface không export SDK types hoặc giữ token trong storage mới. DI token chỉ cho test/configuration thay implementation, không cho client chọn provider. Không thay UI, API contract, DB schema hoặc thêm dependency.
 

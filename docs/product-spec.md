@@ -10,12 +10,15 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 
 - Chỉ Android/Google Play, không iOS/App Store; 8 tuần, 3 người kỹ thuật; Nam hỗ trợ tài liệu/báo cáo cuối kỳ.
 - React Native/Expo và NestJS; SQLite lưu lịch sử/bản nháp local, MongoDB lưu tài khoản/trạng thái server, Redis/BullMQ cho job dài. Không object storage; nội dung job lưu tạm trong volume riêng trên VPS.
-- Lịch hệ điều hành là nguồn chuẩn. Google đồng bộ qua tài khoản trên điện thoại; không Google Calendar REST/webhook hoặc sync worker server.
+- Google Calendar là nguồn chuẩn cho lịch Google đã kết nối; Calendar Provider là nguồn chuẩn cho lịch thiết bị. Lens không xây cầu sao chép hai chiều giữa hai nguồn. Calendar OAuth/API/webhook là thiết kế đã chốt 12/10/2026, chưa có runtime.
 - Duy nhất 1 worker consumer toàn deployment, tách process/container và giới hạn tài nguyên khỏi API; concurrency: 5, tối đa 5 job active. Không consumer trong API hoặc worker thứ hai khi deploy.
-- Local: tối đa 3 tệp/tin nhắn, 10 MiB/tệp, PDF 50 trang. Máy yếu giảm trang/ảnh; pin <20% tiết kiệm, nhiệt nguy hiểm dừng. Ngưỡng phải xác nhận bằng đo thực tế.
+- Calendar MVP: 1 kết nối Google/tài khoản Lens, 1 lịch do người dùng sở hữu được chọn; tạo sự kiện qua API, nhận sửa/xóa bên ngoài. Sync/gia hạn/đối soát dùng worker chung, không làm document jobs bị starvation. Scheduler kiểm due metadata mỗi 60 giây, không gọi Google cho mọi user mỗi 60 giây; ngưỡng đối soát chốt bằng quota/POC.
+- Calendar cache chỉ field phục vụ UI; 7 ngày không dùng là trần nội bộ đề xuất, không phải quyền lưu do Google cấp. Thời hạn thực phải theo điều khoản/quyền nội dung/cache directive áp dụng và nhu cầu tối thiểu; chưa xác minh thì không bật persistent cache production. Expire chặn đọc/cleanup/watch rồi rebuild hợp lệ; token mã hóa, revoke/xóa khi không cần. Connection 90 ngày không hoạt động là trần cleanup nội bộ, không cho phép giữ dữ liệu trái policy.
+- Attachment local/cloud: tối đa 3 tệp/tin nhắn, mỗi tệp ≤25 MB = 25.000.000 bytes (không MiB), tổng ≤75.000.000 bytes; PDF ≤50 trang/tệp. Không tăng giới hạn sau nén/chia request; context/token/trang/RAM có thể chặn sớm hơn.
 - Thích nghi dùng Android version/API level, app version/build, khả năng native, RAM, pin/sạc/tiết kiệm, thermal status, dung lượng, mạng và vòng đời. Thiếu chỉ số dùng chế độ tiết kiệm; không suy RAM trống từ tổng RAM, không bịa nhiệt độ °C và không gửi cấu hình máy cho AI.
 - Chat: 1 yêu cầu đồng thời/bản cài, 10/phút, 50/ngày; tối đa 12.000 ký tự/2 MiB; phản hồi đầu 30 giây, tổng 90 giây, stream ngừng 20 giây báo gián đoạn.
-- Cloud: 1 tệp/job ≤10 MiB/PDF ≤50 trang hoặc text ≤50.000 ký tự/2 MiB; 1 job chưa kết thúc/bản cài, 5 job mới/ngày. Upload/deadline job 15 phút; provider ≤90 giây/lần, tổng ≤3 lần thực thi trong ngân sách; kết quả ≤1 MiB/5 bản nháp.
+- Cloud: 1 tệp/job ≤25.000.000 bytes/PDF ≤50 trang hoặc text ≤50.000 ký tự/2 MiB; tối đa 3 tệp/tin nhắn xử lý tuần tự trong batch tham chiếu. 1 batch chưa kết thúc/user, 5 file-jobs mới/ngày/user dùng chung thiết bị; atomic reserve đủ số tệp trước upload, không nhận một phần ngầm. Upload/deadline job 15 phút; provider ≤90 giây/lần, tổng ≤3 executions/job kể cả retry/fallback trong ngân sách; kết quả ≤1 MiB/5 bản nháp.
+- Gemini API Free giai đoạn đầu chỉ demo dữ liệu tổng hợp/công khai không cá nhân, nhạy cảm hoặc bí mật; chặn private chat/file/Calendar và context dẫn xuất vào unpaid. Consent không vượt điều khoản. Groq fallback có eligibility/consent/quota riêng; Codex/Hermes-style của Phát là hướng sau chưa chốt contract/auth/model, không triển khai trong lượt docs.
 - RAG bản đầu: một tài liệu đã chọn/đồng ý gửi, text ≤50.000 ký tự, ≤100 đoạn và tối đa 5 đoạn truy xuất/câu hỏi; embedding và trả lời cùng chịu quota/budget. Dữ liệu dẫn xuất theo TTL input, không thêm vector DB riêng trong MVP.
 - Input/trung gian xóa khi kết thúc, hạn cứng 24 giờ; kết quả 24 giờ sau thành công, không quá 48 giờ từ accepted; metadata tối thiểu ≤30 ngày. Hết hạn chặn truy cập dù cleanup chưa chạy.
 - Khóa AI/SMTP/FCM chỉ server; access token mobile trong memory, refresh trong SecureStore. Không log token/tài liệu/lịch riêng tư.
@@ -31,7 +34,8 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 - Chat streaming, lịch sử local, dừng/thử lại/sao chép và báo cáo câu trả lời.
 - Camera/picker, PDF/TXT/MD; OCR tiếng Việt, trích/xem/sửa chữ và thích nghi cấu hình thiết bị.
 - RAG hỏi đáp trên tài liệu đã chọn: chia đoạn, embedding/truy xuất và trích nguồn mở đúng trang/đoạn; không đủ nguồn thì nói rõ.
-- Đọc lịch được cấp quyền, đề xuất bản nháp, xác nhận từng sự kiện rồi ghi native; nhắc theo quyền.
+- Đọc lịch thiết bị được cấp quyền và lịch Google qua kết nối riêng; đề xuất bản nháp, xác nhận từng sự kiện rồi ghi đúng một nguồn. Google sign-in không tự cấp quyền Calendar; tài khoản Lens email/password vẫn kết nối Google được, có thể khác email.
+- Google thay đổi qua webhook + incremental sync; mở/foreground/vào lịch/làm mới cũng sync. Lịch thiết bị dùng observer khi active và đọc lại theo vòng đời, không scheduler mobile liên tục.
 - Offline: lịch sử, xử lý local/lịch thủ công; AI chờ gửi khi foreground và có mạng.
 - Job tài liệu cloud có consent riêng, tiếp nhận bền vững, trạng thái/hủy/xóa và lấy kết quả sau khi mở lại.
 - Push FCM tùy chọn; foreground refetch vẫn dùng khi push không đến.
@@ -39,7 +43,8 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 
 ### Ngoài phạm vi
 
-- Google Calendar API/OAuth đồng bộ trực tiếp; sửa/xóa sự kiện và lịch lặp trong bản đầu.
+- Sửa/xóa sự kiện trong Lens, tạo/sửa lịch lặp, lịch Google chia sẻ hoặc nhiều kết nối/lịch Google trong bản đầu. Hiển thị recurrence bên ngoài vẫn cần kiểm timezone/instance.
+- Sao chép/di chuyển tự động sự kiện Google ↔ lịch thiết bị; tự fallback Google sang local hoặc tự gửi Google write khi mạng trở lại.
 - Chợ plugin/mã tải động, chạy code/URL tùy ý, web search, tạo ảnh/video, thanh toán/quảng cáo hoặc LLM local.
 - Sao lưu/đồng bộ hội thoại nhiều máy, kho RAG nhiều tài liệu/chỉ mục dài hạn và vector DB riêng.
 - Bảo đảm upload tiếp khi app đóng hoặc mobile chạy nền vô hạn.
@@ -52,7 +57,7 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 | --- | --- |
 | BR-01 | Người dùng khởi tạo; AI chỉ đề xuất. Tài liệu/tool output không được bỏ qua quyền, consent hoặc xác nhận. |
 | BR-02 | Email chuẩn hóa/duy nhất; đăng ký hợp lệ cấp phiên ngay, không gửi mail xác minh. Không chuyển đăng nhập sang username. |
-| BR-03 | Google chỉ identity, không Calendar scope; BE kiểm token/nonce, challenge single-use. Không tự gộp account trùng email. |
+| BR-03 | Google sign-in chỉ identity, không Calendar scope; BE kiểm token/nonce, challenge single-use. Calendar authorization riêng, không gộp/đổi danh tính Lens theo email Google kết nối. |
 | BR-04 | Change password chỉ khi có password và không có Google identity; BE 403 với Google OAuth, kể cả account cũ có password. Đổi/reset thu hồi phiên và đăng nhập lại. |
 | BR-05 | Forgot phản hồi chung, gửi tới email account đủ điều kiện; reset link 15 phút/single-use. GET không consume token. |
 | BR-06 | API kiểm session/owner/role; đăng ký không cấp admin. Logout/switch user vô hiệu callback/queue cũ, không rò dữ liệu. |
@@ -64,19 +69,39 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 | BR-12 | Một consumer, ≤5 active; dư ở queue. Lease/generation chặn stale result; không hứa provider xử lý/tính phí exactly-once. |
 | BR-13 | Cancel best-effort; delete/revoke chặn kết quả muộn. Offline hiện chờ gửi xóa; chỉ báo xóa server khi đã xác nhận cleanup. |
 | BR-14 | Kết quả kiểm schema/owner/consent/generation và dedup trước import. Lịch chỉ là draft, worker không đọc/ghi lịch điện thoại. |
-| BR-15 | Đọc lịch cần quyền, khoảng ≤31 ngày/≤100 kết quả; mặc định chỉ gửi thời gian bận, không title/note. Lỗi đọc không coi là lịch trống. |
+| BR-15 | Đọc lịch thiết bị cần quyền; Google cần connection/owner/scopes hợp lệ. UI khoảng ≤31 ngày, ≤100 kết quả/trang, không cắt ngầm; sync provider phân trang riêng. Mặc định chỉ gửi thời gian bận cho AI, không title/note; lỗi đọc không coi là lịch trống. |
 | BR-16 | Draft có tiêu đề, thời gian/múi giờ, lịch đích/nhắc; ngày mơ hồ hỏi lại, kết thúc sau bắt đầu; trùng/quá khứ cảnh báo. Xác nhận từng sự kiện và đúng phiên bản. |
-| BR-17 | Chỉ báo lưu khi native xác nhận; ghi chưa rõ phải đối chiếu, không tạo lại mù. Một sự kiện lỗi không xóa sự kiện khác thành công. |
-| BR-18 | Đọc lại khi mở/foreground/vào lịch/làm mới và trước bận-rảnh/xác nhận. Google thay đổi chỉ hiện sau OS sync; không tự sửa draft cũ. |
+| BR-17 | Chỉ báo lưu khi đúng provider xác nhận: Google qua BE/API, lịch thiết bị qua native; không ghi cả hai. clientRequestId/journal và Google event ID hợp lệ ổn định phục vụ đối chiếu unknown-write trước retry. Không hứa exactly-once; một sự kiện lỗi không xóa sự kiện khác thành công. |
+| BR-18 | Mở/foreground/vào lịch/làm mới và trước bận-rảnh/xác nhận: Google yêu cầu sync API, thiết bị đọc native. Webhook/observer chỉ báo thay đổi, không thay dữ liệu chuẩn. Sửa Google qua app Lịch Android vẫn chờ OS đẩy lên Google; không SLA realtime, không tự sửa draft cũ. |
 | BR-19 | Một cơ chế nhắc/sự kiện; thiếu notification không làm mất lịch. Push chỉ metadata, không PII/AI content; lấy kết quả vẫn kiểm owner. |
 | BR-20 | Push token gắn session, ≤5 thiết bị/user; logout/reset/delete không gửi phiên cũ. Push lỗi không đổi job completed thành failed. |
-| BR-21 | Xóa local/account không xóa lịch OS. Account deletion cần xác nhận danh tính, revoke và dọn dữ liệu app; chưa xong hiện pending. |
-| BR-22 | Flag boolean/allowlist, revision/lý do/audit; không bypass auth/owner/consent/TTL/native confirm. Stale fail closed online, không chặn local. |
+| BR-21 | Ngắt Calendar/xóa account khóa connection generation trước, dừng watch/revoke token/dọn cache và job; không tự xóa sự kiện đã lưu trong Google/OS. Account deletion cần xác nhận danh tính và biên nhận cleanup; offline/chưa xong hiện pending. |
+| BR-22 | Flag boolean/allowlist, revision/lý do/audit; không bypass auth/owner/consent/TTL hoặc user confirm với provider đã chọn. Stale fail closed online, không chặn local. |
 | BR-23 | Rollback chỉ manual job trên CD, không nút/API admin. ≤5 digest Lens, bảo vệ active/bản tốt/target; không prune hạ tầng/volume. |
 | BR-24 | CD lỗi trước switch giữ active; lỗi sau switch auto restore bản tốt một lần. Chặn version không tương thích, không down migration/xóa DB/queue. |
 | BR-25 | Markdown không chạy HTML/code/tải ảnh remote; link do user mở. Report AI có preview/consent, không gửi cả hội thoại. |
 | BR-26 | RAG chỉ truy xuất tài liệu thuộc owner/phiên bản/consent còn hiệu lực; nguồn phải thuộc đoạn đã truy xuất. Không đủ nguồn báo thiếu dữ liệu; chỉ đổi sang chat thường khi user chọn. Tài liệu không được ra lệnh cho tool. |
 | BR-27 | Xóa/hết hạn tài liệu vô hiệu chunk/embedding/cache và job liên quan; chặn đọc ngay, dọn vật lý có biên nhận. Index dài chạy trên worker singleton hiện có; retry không tạo bản chỉ mục trùng. |
+| BR-28 | Calendar consent riêng trước authorization: scope calendar.calendarlist.readonly + calendar.events.owned; BE chỉ dùng lịch đã chọn dù grant cho phép nhiều lịch owned và sửa/xóa. Android ưu tiên AuthorizationClient/server auth code, connection attempt single-use gắn session/owner; không gộp sign-in. Từ chối/revoke vẫn dùng local; không mặc định gửi lịch AI/training. |
+| BR-29 | Webhook HTTPS kiểm channelId/resourceId/token và generation; không tin header đơn lẻ. ACK sau lưu sync request bền vững, queue chỉ tham chiếu. Gộp/khóa theo lịch; cursor chỉ tiến sau mọi trang commit, kể cả page rỗng có nextPageToken. 410 cursor invalid rebuild cache đúng lịch, không xóa draft/journal; không coi mọi 410 đều là cursor lỗi. |
+| BR-30 | Calendar offline chỉ cache đúng owner với freshness và draft; Google write cần user xác nhận lại khi online. Không hiện bản sao native của lịch Google đã kết nối; nếu mapping không chắc, tách nguồn rõ, không tự ghép theo title/time. |
+| BR-31 | Google incremental sync query ổn định, lưu event gốc/recurring master/exception, không gắn viewport filter vào syncToken. Instance cho khoảng xem ≤31 ngày dùng query riêng, invalidate theo revision; vắng trong range không là deleted. Cache/cap thiếu không được ready giả. |
+| BR-32 | Calendar rate budget theo project + Google connection, cooldown/coalesce và retry reason-aware hữu hạn. Scheduler 60 giây chỉ due; đối soát mặc định đề xuất 15 phút ±25% jitter cho connection active, có thể chỉnh bằng POC/quota. Renew theo expiration thực tế, không polling mọi lịch mỗi phút; không hứa SLA. |
+| BR-33 | Manual refresh/foreground provider refresh cùng lịch dùng cooldown tối thiểu 60 giây từ lần được nhận, khóa atomic ở BE và dùng chung mọi thiết bị. GET cache không gọi Google được dùng trong cooldown nếu retention còn hợp lệ. Webhook gộp dirty, không tạo thêm job cho mỗi lần bấm; create/lookup/renew có budget riêng nhưng không bypass rate budget chung. |
+| BR-34 | Calendar rate-limit tạm: blockedUntil theo scope user/project; thời gian chờ đề xuất 60 →120 →240 →300 giây + jitter, không sớm hơn Retry-After hợp lệ nếu có. Tối đa 3 attempts cho một HTTP request lỗi trong một recovery cycle (không giới hạn pagination ở 3 trang), sau đó paused/error + hành động user; không tạo cycle tự động vô hạn, retry thủ công không xóa budget/cooldown. Rate/quota giữ draft/stale/pending đúng trạng thái, write unknown lookup trước retry. |
+| BR-35 | Hết ngân sách request/ngày hoặc project breaker mở: ngừng provider calls/job dispatch, giữ một pending sync marker, trả retryAt/retryAfterSeconds hoặc quota_paused khi chưa biết reset. Không hứa hết sau 60 giây, không nhầm billing threshold là quota hard stop. Local/cache hợp lệ và disconnect/delete còn dùng; không đổi project/account/token để né giới hạn, không tự gửi draft khi hồi phục. |
+| BR-36 | Disclosure trong luồng trước consent nêu fields/server/background sync/retention/chia sẻ/cleanup; dismiss không là consent. Privacy public + Limited Use statement, scope/client/domain và environment khớp Console. Calendar không đi AI/RAG/log/analytics mặc định; consent không cho phép training model chung hay mục đích bị cấm. Human access bị giới hạn và audit không chứa nội dung lịch. |
+| BR-37 | Có đường export dữ liệu Google tương đương đang giữ, đúng owner/nguồn và phạm vi thực tế, không giả export đầy đủ khi cache partial; không gọi thêm API nếu không có quyền/budget. Disconnect/delete vô hiệu generation và xóa cache/derived data/bản sao theo lịch cleanup đã công bố; backup không hồi sinh dữ liệu/token. Xóa dữ liệu Lens không tự xóa event Google/OS. |
+
+| Mã | Quy tắc bổ sung |
+| --- | --- |
+| BR-38 | Native READ khi đọc, WRITE chỉ ghi trực tiếp; kiểm độc lập mỗi thao tác/catch revoke. Intent INSERT không cần WRITE nhưng quay lại app không chứng minh saved. Không provider/handler/lịch ghi thì giữ draft, không tạo calendar/account mới hoặc insert lại mù. |
+| BR-39 | Nhánh thiết bị hiện account/source/đích: Google/Exchange có thể được OS sync cloud; chỉ local khi chọn lịch local thực. Recheck ID/account/type/access, thay đích cần confirm lại. Không đổi VISIBLE/SYNC_EVENTS, giả sync adapter hoặc vượt work-profile policy. |
+| BR-40 | Instances đọc occurrence trong khoảng ≤31 ngày/projection giới hạn ngoài UI thread. All-day domain giữ date/end exclusive, adapter Android ghi UTC midnight đúng contract. Observer dirty/coalesce kể cả URI null, foreground refetch/quyền; reminder lỗi sau insert là partial, không tạo event lại. |
+| BR-41 | Tier thử nghiệm: yếu RAM ≤4 GB; trung >4–8 GB; mạnh >8 GB. lowMemory/pin <20%/battery saver/thermal cao thắng tier, giảm ảnh/tuần tự; severe/critical pause/checkpoint/giải phóng. Sensor thiếu dùng tiết kiệm; sạc không bỏ guard. Tối đa 2 page tasks chỉ sau POC. Cloud chỉ đề nghị với consent + provider/data eligibility. |
+| BR-42 | UI ghi “Tối đa 3 tệp • 25 MB/tệp”, slot/kích thước/lỗi từng tệp. Đủ3 khóa thêm nhưng cho bỏ/thay; hết quota khóa cloud upload với lý do/retryAt nếu biết, không khóa local/draft. FE/BE kiểm bytes thực/count/MIME/signature và atomic quota trước body; stream vượt trần abort/dọn temp, không Content-Length/base64 bypass. |
+| BR-43 | Gemini limiter shared user + provider/project/model theo RPM/TPM/RPD/context thực AI Studio, không theo key. Khi rate-limit cooldown ≥60s + retry hint/jitter; daily quota chỉ retry theo reset đã biết, không giả 60s hồi phục. Mọi embedding/tool/retry/fallback tính budget; không đổi key/project né quota. |
+| BR-44 | Gemini hết quota/không khả dụng chỉ chuyển Groq khi consent đúng provider/payload, policy/capability/context/budget đạt; một switch/request trong tổng ≤3 executions/job. Không fallback safety/permission/policy/input errors hoặc nối stream partial khác model. Groq cũng hết thì pause/local; không đổi embedding index ngầm, lưu provider/model/version. |
 
 ## 5. Tình huống biên (Edge cases)
 
@@ -102,7 +127,7 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 | E-18 | Ngày mơ hồ/DST/cả ngày/giờ sai/trùng/quá khứ | Hỏi lại/chặn/cảnh báo; user sửa/xác nhận, không tự ghi. |
 | E-19 | Không lịch ghi/quyền chỉ ghi/lịch đích đổi | Kiểm lại quyền/chọn lịch/biểu mẫu hệ thống; không bận-rảnh giả. |
 | E-20 | Double confirm/draft đổi/đóng sau ghi | Journal/version, đối chiếu khi chưa rõ; không tạo lại mù. |
-| E-21 | Google sync chậm-tắt/sửa-xóa ngoài Lens | Đọc sau OS sync, báo freshness; đối chiếu nhắc riêng, không tạo lại sự kiện. |
+| E-21 | Sửa/xóa ngoài Lens hoặc Google qua app Lịch Android chưa lên cloud | API sync/observer theo nguồn, freshness trung thực; chờ OS upload ở nhánh Android, không tạo lại sự kiện hay nhắc trùng. |
 | E-22 | Upload dở/checksum-path sai/disk đầy | Không accepted/enqueue; dọn tạm, chặn traversal/symlink, không public volume. |
 | E-23 | DB commit lỗi/Redis mất/publish response mất | Không 202 trước commit; outbox/reconcile/idempotency, không queued giả. |
 | E-24 | Worker crash/instance thứ hai/deploy giao nhau | Singleton/lease/fencing, phục hồi hữu hạn; không hai consumer hoặc >5 active. |
@@ -117,6 +142,44 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 | E-33 | Trích chữ rỗng/index lỗi/embedding sai phiên bản/quota hết | Không báo ready giả; retry hữu hạn hoặc sửa input, vẫn cho đọc local; không tự gửi toàn tệp. |
 | E-34 | Không tìm nguồn/citation bịa/nguồn không liên quan | Kiểm citation ID/trang theo tập truy xuất; báo thiếu nguồn, không cam kết AI đúng chỉ vì có citation. |
 | E-35 | Đổi tài liệu/xóa/TTL/logout khi index hoặc trả lời đang chạy | Owner/version/generation/tombstone chặn kết quả cũ và truy xuất chéo; dọn chunk/vector/cache. |
+| E-36 | Calendar consent thiếu scope/revoke/token hết hạn/code hoặc callback replay | Connection attempt single-use gắn phiên Lens; browser nếu dùng có state riêng. Không tự link identity, chặn Google feature và giải thích reconnect. External Testing token 7 ngày không là production proof; revoke mọi scope cần kiểm tác động sign-in; local vẫn dùng được. |
+| E-37 | Webhook giả/trùng/mất/channel hết hạn/Redis outage | Kiểm binding, outbox/dedupe/gia hạn/đối soát hữu hạn trong worker chung; không ack thành công khi chưa lưu bền vững. |
+| E-38 | Google syncToken 410/pagination/429/5xx/cache đầy/ngắt kết nối giữa sync | Rebuild cache riêng, retry/backoff hữu hạn, giới hạn payload/event và chặn ready khi dữ liệu thiếu; không commit token sớm hay ghi kết quả generation cũ. |
+| E-39 | Đổi timezone/đi du lịch/DST giờ không tồn tại hoặc lặp | Lưu instant + timezone IANA của sự kiện; hiển thị timezone khi khác thiết bị, hỏi lại giờ mơ hồ. All-day giữ ngày và end-date exclusive, không đổi sang UTC midnight làm lệch ngày. |
+| E-40 | Ngày AI đoán sai/end ≤ start/thời lượng hoặc reminder sai | Validate lại cả FE/BE trước confirm; thiếu timezone/ngày thì hỏi user. Giữ draft khi sửa, confirmation cũ mất hiệu lực; không tự sửa rồi ghi. |
+| E-41 | Google calendar bị xóa/mất quyền owner/chuyển read-only giữa chọn và tạo | Kiểm đích và quyền ngay khi ghi; refresh danh sách/chọn lại/xác nhận lại. Không chuyển đích mặc định hoặc ghi local thay thế. |
+| E-42 | Calendar API trả 401/403/404/409/410/429 hoặc timeout | Phân loại status + reason: 401 refresh hữu hạn/single-flight; 403 rate/userRateLimitExceeded và 429 backoff+jitter, 403 permission không retry mù. 404 kiểm quyền/đích/operation; 409 duplicate lookup ID cố định; 410 cursor invalid mới rebuild, event deleted không rebuild; write timeout giữ unknown. |
+| E-43 | Tạo thành công nhưng mất response/worker chết trước commit/bấm tạo ở hai máy | Unique operation theo owner + clientRequestId; giữ provider event ID cố định. Tra đúng operation/đích trước retry; nếu chưa xác định thì pending/unknown, không báo failed chắc chắn, không tạo ID mới hoặc tự xóa sự kiện. |
+| E-44 | Ngoài app sửa/xóa event trong lúc sync/create đang trả về | Áp dụng snapshot từ provider theo sync generation; response tạo cũ không ghi đè cache mới. Tombstone không bị hồi sinh, giữ kết quả operation tách khỏi trạng thái event hiện tại; cache phục vụ đọc, không tự đẩy bản cũ lên Google. |
+| E-45 | Recurring event/exception/canceled occurrence/all-day nhiều ngày | Hiển thị instance theo recurringEventId + originalStartTime và timezone; phân biệt xóa một instance với xóa series. Pagination đầy đủ; không tự tạo/sửa recurrence hoặc gộp theo tiêu đề/giờ. |
+| E-46 | Đổi tài khoản Lens/disconnect/reconnect cùng Google khi request còn chạy | Session/owner/connection generation chặn response/job/channel cũ, xóa cache user cũ. Callback OAuth cũ không được gắn lại connection; cleanup grant/watch không làm mất connection mới. |
+| E-47 | Watch thành công nhưng DB lỗi/initial webhook đến trước response/channel overlap | Lưu pending binding trước watch, xử lý tín hiệu init theo binding xác minh. Dọn channel orphan; hai channel overlap chỉ đánh dấu một sync request theo revision, channel cũ không kéo dài retention. |
+| E-48 | Webhook đến giữa pagination hoặc scheduler/manual refresh cùng chạy | Lease theo connection/calendar, coalesce dirty revision; sau commit còn revision mới thì sync tiếp. Không mất tín hiệu, không commit cursor của partial pages hoặc chạy hai writer cache. |
+| E-49 | Token bị thu hồi hoặc quota/retry deadline hết khi app đóng | Dừng retry khi permanent/retry budget hết, lưu trạng thái cần kết nối/làm mới; lần mở sau hiển thị cache stale và hành động rõ ràng. Không giữ spinner, không dồn retry đồng loạt khi provider hồi phục. |
+| E-50 | Native permission revoked/observer lặp/provider đọc lỗi/app bị kill | Gỡ listener đúng lifecycle, gộp dirty và đọc ngoài UI thread; foreground kiểm quyền + đọc lại. Không dùng snapshot cũ để ghi/báo rảnh; app đóng không hứa nhận mọi thay đổi tức thời. |
+| E-51 | Một lịch Google xuất hiện qua API lẫn native/mapping không chắc | Chỉ loại bản native khi mapping account/calendar chắc chắn; nếu không thì chọn một nguồn, không ghép bằng title/time. Hai event nội dung giống nhau chưa chắc là duplicate. |
+| E-52 | Cache SQLite/Mongo hết dung lượng/hết hạn hoặc event không còn trong khoảng xem | Giới hạn/pagination theo owner; không đánh dấu ready hoặc tiến syncToken khi lưu thiếu. Hết hạn chặn đọc và rebuild đúng connection; vắng trong viewport không là deleted. Giữ draft/journal, không dọn dữ liệu Google/native. |
+| E-53 | Nhắc trùng/mất quyền notification/đổi giờ hoặc event bị xóa | Một cơ chế nhắc đã chọn cho mỗi event; không cộng FCM vào nhắc Google/OS. Đối chiếu provider trước sửa/hủy nhắc Lens, không hủy nhắc app khác; denied vẫn cho xem/tạo lịch, không hứa delivery khi OS chặn. |
+| E-54 | Bấm refresh liên tục/hai thiết bị/đổi account Lens cùng Google/restart BE | Atomic cooldown + bucket theo user Lens, Google principal và project; không theo installation/IP đơn lẻ. Tái sử dụng pending request, UI countdown theo giờ BE; logout/đổi đồng hồ/restart không reset limit. Không chia sẻ cache/token giữa owner. |
+| E-55 | 403/429 lặp hoặc Retry-After dài hơn cooldown | Dời nextEligibleAt, backoff+jitter hữu hạn; không reconnect để sửa lỗi quota. Project limit mở breaker dự án, user limit chỉ user tương ứng; lý do chưa rõ giảm tải bảo thủ. Không tạo chuỗi auto retry/job mới vô hạn. |
+| E-56 | Ngân sách ngày/project cạn, reset chưa rõ hoặc Redis limiter lỗi | quota_paused kèm thời điểm chỉ khi đã biết; không countdown 60 giây giả. Limiter lỗi fail closed provider calls mới, DB giữ accepted/outbox/dirty; không chuyển sang counter memory. Cache/local và yêu cầu xóa/ngắt vẫn hoạt động, revoke/watch stop còn pending thì báo thật. |
+| E-57 | Quota hồi phục nhưng draft/đích/consent đã đổi hoặc event create còn unknown | Background chỉ sync đã được consent trong retention; draft chưa gửi cần xác nhận lại. Operation đã confirm chỉ recovery theo journal/deadline/generation và lookup, không tạo ID mới hoặc gửi payload draft mới; hết hạn giữ cần user xử lý. |
+| E-58 | Cache header/điều khoản/quyền nội dung không cho giữ, user export/delete hoặc restore backup | Không coi TTL 7 ngày là ngoại lệ policy; chặn lưu/đọc sai, giảm scope/cache và kiểm trước release. Export owner-safe nêu partial/phạm vi; cleanup derived/log/backup, restore áp tombstone/generation trước phục vụ. |
+| E-59 | Yêu cầu gửi lịch AI/provider unpaid/admin muốn xem lịch hoặc policy thay đổi | Không gửi mặc định; chặn provider không đủ điều kiện kể cả user tick consent. Không training model chung, không admin đọc tùy ý; cập nhật disclosure/consent trước dùng dữ liệu cho mục đích mới. Khi chưa rõ policy, tắt riêng tích hợp và giữ local, không đổi provider ngầm. |
+
+| Mã | Tình huống bổ sung | Hướng xử lý |
+| --- | --- | --- |
+| E-60 | Native thiếu provider/app/lịch ghi, intent hủy/đổi đích | Giữ draft, launched/returned không là saved; không đoán success bằng title/time hoặc auto insert. |
+| E-61 | READ có/WRITE thiếu/revoke/auto-reset giữa thao tác | Kiểm từng quyền/catch SecurityException, dừng listener và chặn cache lách quyền; không ép grant hoặc chặn toàn app. |
+| E-62 | Account gỡ/ID stale/ẩn/read-only/work profile locked/restore | Invalidate mapping/recheck source, không coi ID cùng số là cùng lịch sau restore; không vượt profile/đổi cloud ngầm. |
+| E-63 | Native recurring/all-day/DST/observer URI null hoặc burst/query cancel | Date→UTC midnight đúng adapter, Instances bounded/dirty revision; close cursor/cancel tác vụ, bỏ response owner/session cũ. |
+| E-64 | Event inserted/reminder failed/disk full/crash trước journal | Partial/unknown, tra URI khi có bằng chứng; không duplicate/compensating delete mù, capability reminder độc lập permission calendar. |
+| E-65 | RAM cao nhưng lowMemory/nóng/sensor thiếu/metered/offline | Safety thắng tier, tuần tự/checkpoint/pause; không tự cloud, chọn trang/text hoặc nhập tay, không báo PDF đầy đủ khi partial. |
+| E-66 | Tệp thứ4/25.000.001 bytes/size thiếu/MIME giả/decompress bomb | Reject rõ FE/BE bounded stream/pixels/pages/time/disk, không load cả75MB vào RAM, không nén để lách raw-size/nhận partial ngầm. |
+| E-67 | Hai thiết bị dùng quota cuối/cancel upload/reservation stale | Atomic theo user, server quyết định; reject không enqueue. Dọn temp/release reservation chưa tiêu thụ idempotent; đã gọi provider không hoàn quota mù. |
+| E-68 | Gemini Free nhận private context/file/Calendar, dưới18/khu vực sai | Chặn trước provider/upload kể cả consent, không coi classifier/redaction là proof sạch PII; demo fixture tổng hợp/công khai, private giữ local. |
+| E-69 | Gemini429 minute/day/503/model unavailable/partial/Groq429 | Classify/reset/retry hữu hạn; fallback một lần có consent/capability hoặc pause, không chain/key rotation/nối stream/né safety. |
+| E-70 | Groq thiếu PDF/vision/tools/schema/embedding tương thích/consent revoke | Không chuyển raw file ngầm; text đã trích cần review/consent. Embedding version/dimension nhất quán; cancel/generation chặn fallback/dọn provider file. |
 
 ## 6. Tiêu chí nghiệm thu (Acceptance criteria)
 
@@ -128,7 +191,7 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 | AC-04 | Chưa consent/offline không gửi ngầm; local dùng được. 20 câu hỏi chuẩn có ≥18 hoàn tất, ghi model/thiết bị/mạng/thời gian. |
 | AC-05 | OCR Việt/PDF chữ-quét sửa được; tệp lỗi/giới hạn chặn. Kiểm 3 nhóm máy, RAM/disk/pin/nhiệt và hủy không treo UI. |
 | AC-06 | 20 ca lịch (≥10 từ ảnh), ≥18 đúng nội dung/ngày/giờ; 100% ghi có xác nhận. Ca quyền/mơ hồ/partial/unknown không ghi trái phép/retry mù. |
-| AC-07 | Sau OS nhận Google change, Lens refresh đúng, không SLA cloud. AI/push/sync lỗi vẫn có lịch thủ công và không nhắc trùng. |
+| AC-07 | Email/Google Lens đều kết nối Calendar riêng; Google tạo qua API một lần, local qua native. Webhook + refetch nhận sửa/xóa, observer + lifecycle nhận local changes; OS sửa Google chỉ thấy cloud sau OS sync. Offline/revoke/unknown-write không saved giả, trùng UI/sự kiện/nhắc. |
 | AC-08 | Sau accepted, đóng/mở app lấy/import đúng một lần trong TTL; upload dở không enqueue, mất response không tạo job mới, cross-user bị chặn. |
 | AC-09 | ≥12 job: một consumer, ≤5 active, dư waiting; instance thứ hai chặn. Crash/Redis outage/deploy không mất accepted hoặc hồi sinh deleted result. |
 | AC-10 | Retry ≤3, quota/budget/deadline/TTL cưỡng chế; cancel/delete/cleanup/race có test. Worker không chạy trong API process. |
@@ -138,5 +201,18 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 | AC-14 | ≥100 phiên/3 nhóm máy, ≥98% không crash; 0 ghi lịch trái phép/consent bypass; bằng chứng/log không secret hoặc PII. |
 | AC-15 | Report AI và deletion email/Google đầy đủ; policy/web deletion, data safety/quyền khớp, AAB ký và Google Play gates. Nộp store phải có biên nhận. |
 | AC-16 | RAG có bộ 20 câu hỏi (15 có nguồn, 5 ngoài tài liệu): ≥12/15 trả lời đúng và dẫn đúng đoạn, 5/5 báo thiếu nguồn. Citation mở được; cross-owner/version/TTL/delete/injection bị chặn; index không tạo worker thứ hai hoặc vượt 5 active. Ghi model/budget/thời gian và evidence thật. |
+| AC-17 | Calendar fake/mất-trùng webhook/gia hạn/410/pagination/retry/outage/delete-race có test; singleton tổng ≤5 active và document job không starvation. Có bằng chứng Google/native thật, token mã hóa, cleanup và consent; OAuth verification/Privacy/Data safety/release gate đạt trước store. |
+| AC-18 | Calendar có test E-18–21, E-36–53: timezone/DST/all-day/recurrence, đích bị xóa/read-only, unknown create, sync/write/disconnect race và cache đầy/hết hạn. Dùng fault injection + provider/native thật để chứng minh không tạo trùng, không hồi sinh deleted event, không rò dữ liệu user cũ hoặc mất dirty revision; cursor chỉ tiến sau lưu đầy đủ và UI phân biệt stale/pending/unknown. |
+| AC-19 | POC Calendar chứng minh scope đúng các API chọn, native server-code exchange/granted scopes/replay; sync query không viewport filter, master/instance cache tách khóa và invalidation đúng. Có test 403 quota vs permission, 409/410 reason, trang rỗng còn cursor, renewal expiration, lịch lớn/cap/fairness; ghi quota/billing thực project, không dùng con số docs làm bằng chứng Console. |
+| AC-20 | E-54–57 có fake-clock/fault/concurrency tests: refresh tại 0/59/60 giây, ≥2 thiết bị chỉ một request được nhận; atomic gate trước mỗi provider call, page/retry đều tính budget. 403/429/backoff/Retry-After/3-attempt pause/project limit/Redis outage không vượt budget, không spam queue hoặc saved giả; hồi phục không tự gửi draft. |
+| AC-21 | E-58/59 có evidence retention/cache directive/quyền nội dung, export partial/owner, cleanup derived/backup/restore và no Calendar→AI/log leak. Disclosure trong luồng + Limited Use/public policy/consent version kiểm được; Gemini unpaid bị chặn dữ liệu Calendar thực, paid vẫn cần review và consent. |
+| AC-22 | Trước release đối chiếu chính văn ToS Console Calendar/universal, OAuth/Workspace/AI terms và Console quota/billing; record ngày/phiên bản/bằng chứng, không ghi đã duyệt nếu chưa đọc. Domain/homepage/client dev–staging–prod đúng; scope verification/incident response và quyền người chấp thuận ToS có evidence, không coi checklist là bảo đảm store approval. |
+
+| Mã | Tiêu chí bổ sung |
+| --- | --- |
+| AC-23 | E-60–64 test native/provider thật: quyền tách/revoke/no-handler/intent cancel/lịch removed/recurring/all-day/observer/unknown insert/reminder partial/work profile khi khả dụng; không saved giả/double-write/rò cache. |
+| AC-24 | E-65 fake device-state + đo máy yếu/trung/mạnh: time/page, peak RAM, pin lô, bytes gửi, draft latency và baseline không adaptive. Thermal/lowMemory thắng tier, thiếu sensor an toàn/không auto cloud; chỉ tăng song song sau số đo. |
+| AC-25 | E-66–67 boundary 25.000.000 nhận/25.000.001 reject, 3 nhận/4 reject; UI lock/remove/quota/retryAt, stream/MIME/decompress/disk/cancel/multi-device atomic. 3 file-jobs tuần tự đủ reservation, không partial ngầm. |
+| AC-26 | E-68–70 eligibility/consent/data-flow evidence Gemini Free demo-only, model/quota thật và fault429/minute/day/503/partial/safety/both exhausted. Không unpaid PII leak/implicit switch/embedding mismatch; ≤3 executions/job, một switch, cancel/revoke không retry. |
 
 Chỉ đánh dấu đạt khi có bằng chứng tương ứng; scaffold/chưa cấu hình giữ trạng thái chưa nghiệm thu.

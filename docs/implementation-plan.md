@@ -6,14 +6,14 @@ Chốt 10/10/2026: ba người kỹ thuật đều làm fullstack theo tính nă
 
 | Người | Gói sở hữu end-to-end | Không nhận |
 | --- | --- | --- |
-| Tâm | Lịch native/Google qua OS, draft/confirm/journal/nhắc local; toàn bộ job cloud và worker; duy trì Auth/Profile/nền source đã có | Chat/OCR local, push FCM, admin/CD |
+| Tâm | Calendar Google API/OAuth/webhook/sync và lịch thiết bị, draft/confirm/journal/nhắc; toàn bộ job cloud và worker chung; duy trì Auth/Profile | Chat/OCR local, push FCM, admin/CD |
 | Thanh | Chat/stream/lịch sử/offline queue; tài liệu local/OCR/PDF; DeviceInfo/DevicePolicy; RAG chọn tài liệu/trích/chia đoạn và UI trích nguồn | Embedding/retrieval, worker runtime, lịch native, provider/CI/CD |
 | Phát | AI provider/tool schema; RAG embedding/chỉ mục/truy xuất; báo cáo AI; admin/flags; toàn bộ push FCM; VPS/deploy/CI/CD/MR/rollback | Chat screen/SQLite hội thoại, OCR/PDF/chia đoạn, worker runtime hoặc lịch native |
 | Nam | Biên tập docs, báo cáo và slide cuối kỳ từ bằng chứng nhóm bàn giao | Source, kiểm thử kỹ thuật, vận hành/phát hành |
 
 **Thông báo đẩy chỉ Phát làm:** FE quyền/toggle/token/tap/fallback, BE API/schema/binding/sender, Firebase config, retry/dedupe/cleanup và test delivery. Tâm chỉ phát sự kiện job hoàn tất qua contract; không viết sender/processor push. Nhắc lịch local thuộc Tâm là tính năng riêng, không chia việc FCM cho Tâm/Thanh.
 
-**Worker runtime chỉ Tâm làm:** API/UI job cloud, upload/consent/status/result/import/cancel/delete; outbox/dispatcher, processor phân tích lịch, retry/lease/fencing/cleanup và entrypoint. Phát export handler index RAG từ package riêng; Tâm chỉ đăng ký handler vào runtime chung. Duy nhất một consumer, concurrency 5 cho tổng mọi loại job, tách khỏi API; không thêm worker riêng cho RAG/push.
+**Worker runtime chỉ Tâm làm:** job cloud, outbox/dispatcher/document processor, retry/lease/fencing/cleanup; Calendar sync/renew/reconcile và scheduler due metadata. Phát export handler index RAG; Tâm đăng ký vào runtime chung. Một consumer, tổng concurrency 5 cho mọi loại job, chống Calendar làm document starvation; không worker riêng cho Calendar/RAG/push. Scheduler mỗi 60 giây kiểm due trong DB, không tải lại mọi lịch mỗi tick.
 
 **RAG Thanh + Phát, không chung file:** Thanh trích/chia đoạn và giữ page/chunk ID, làm UI chọn tài liệu/hỏi đáp/mở nguồn trong chat/documents. Phát nhận chunk contract để embedding, lưu chỉ mục tạm, truy xuất và trả ngữ cảnh/citation allowlist; không sửa chat screen hoặc OCR. RAG chỉ một tài liệu text ≤50.000 ký tự/≤100 đoạn, top-k ≤5; dùng MongoDB hiện có cho metadata/vector tạm, adapter so độ tương đồng trên tập nhỏ có giới hạn. Không giả định VPS có Atlas Vector Search, không thêm DB/dịch vụ mới; POC tuần 2 kiểm thời gian/RAM trước khi nghiệm thu. Đây là thiết kế đề xuất, chưa có runtime RAG.
 
@@ -25,7 +25,7 @@ Các đường dẫn chưa tồn tại là vùng mục tiêu; lượt này chỉ
 
 | Chủ | FE/native | BE/worker/hạ tầng |
 | --- | --- | --- |
-| Tâm | features/auth, features/profile, features/calendar, features/cloud-jobs; modules/calendar; app/navigation và nền shared | features/auth/users/oauth/rbac/mail/tools/document-jobs; apps/worker toàn bộ; packages/job-runtime |
+| Tâm | features/auth, features/profile, features/calendar, features/cloud-jobs; modules/calendar; app/navigation và nền shared | features/auth/users/oauth/rbac/mail/calendar/tools/document-jobs; apps/worker toàn bộ; packages/job-runtime |
 | Thanh | features/chat, features/documents; modules/documents; DevicePolicy/DeviceInfo trong documents; SQLite chat/tài liệu | features/chat/documents; API kiểm input/consent/stream và dữ liệu tài liệu của gói |
 | Phát | features/notifications, features/reports; apps/admin | features/notifications/reports/ai/rag/feature-flags/platform-admin; packages/ai-provider/rag-core/feature-flags; deploy và CI workflows |
 
@@ -71,7 +71,7 @@ Ngưỡng đề xuất: RAM ≤4 GiB nhóm yếu, >4–6 trung bình, >6 mạnh;
 
 | Người | Công việc | Đầu ra |
 | --- | --- | --- |
-| Tâm | Rà Auth/Profile đã có; chốt lịch/CloudJob APIs, singleton worker; thử Google → OS → Lens và confirm native | Contract lịch/job/session v1; demo quyền/ghi/refresh; POC API-worker hai process |
+| Tâm | Rà Auth/Profile; chốt Calendar/CloudJob contracts; POC Calendar authorization riêng, Google đọc/tạo API và native local | Scope/redirect/consent v1, demo confirm một nguồn, chống trùng; POC singleton API-worker |
 | Thanh | Chốt chat/local documents; thử stream/OCR/PDF và thu thập khả năng Android/RAM/pin/nhiệt | Contract content/device v1; demo trích chữ và bảng support/unknown trên thiết bị |
 | Phát | Chốt AI provider/flags/push; thiết kế VPS/TLS/CI/MR, mount/retention và ngân sách | Provider fake + schema; pipeline plan và owner config Firebase; checklist build/release |
 
@@ -83,7 +83,7 @@ Chuẩn bị tài khoản/khóa ký/người thử và quyền nộp store từ 
 
 | Người | Công việc | Đầu ra |
 | --- | --- | --- |
-| Tâm | Lịch đọc/draft/UI/API tools, upload/submit/status cloud; outbox/quota/worker consumer | Demo accepted 202 bền vững; ≤5 active với ≥12 job và instance thứ hai bị chặn |
+| Tâm | Calendar connect/select/draft/API create/operation lookup và cache/refetch; cloud outbox/quota/consumer | Google/local không double-write; unknown/offline đúng; ≥12 job, tổng ≤5 active và singleton |
 | Thanh | Chat UI/API stream/SQLite; chọn tệp/OCR/preview, policy tiết kiệm | Demo chat lưu local; test partial/cancel/giới hạn tệp và device unknown |
 | Phát | GeminiAdapter timeout/budget/schema; CI tests/build/MR gate, VPS private DB/Redis/TLS | AI adapter dùng được; CI gate thật và deploy preflight; không fake pipeline |
 
@@ -103,7 +103,7 @@ RAG: Thanh có UI tài liệu/indexing/citation + chat caller; Phát có index i
 
 | Người | Công việc | Đầu ra |
 | --- | --- | --- |
-| Tâm | Cloud UI consent/result/import; refresh Google qua OS; Auth/Profile integration | Đóng app sau 202 rồi lấy kết quả; chat → draft → confirm; không import trùng |
+| Tâm | Cloud UI consent/result/import; Calendar webhook/incremental sync và scheduler renew/reconcile; Auth/Profile integration | Đóng app lấy kết quả; Google đổi ngoài app/refetch, local observer, webhook mất/trùng/410 tests |
 | Thanh | Chat tool-call qua exported action; documents local completion/error; offline | 20 câu hỏi chuẩn, stream lỗi/hủy; OCR → sửa → mở cloud/lịch không copy feature |
 | Phát | Push sender/tap/refetch và kiểm Android; admin flags/audit/RBAC; report AI UI/API | Push device thật nếu đã có quyền/config; report endpoint + receipt; admin MVP |
 
@@ -115,7 +115,7 @@ Tâm chuẩn bị AAB từ pipeline Phát; cả ba bàn giao evidence phần mì
 
 | Người | Công việc | Đầu ra |
 | --- | --- | --- |
-| Tâm | Calendar reminders/unknown-write/refresh; cancel/delete/TTL/cleanup cloud | Không ghi/nhắc trùng, offline deletion pending; cleanup/race tests |
+| Tâm | Calendar reminders/unknown-write/disconnect/cache retention; cancel/delete/TTL cloud | Không ghi/nhắc trùng; OAuth revoke, cache cleanup, pagination và connection-generation race tests |
 | Thanh | Điều chỉnh DevicePolicy bằng đo RAM/pin/nhiệt/version/network; queue/recovery | Bảng đo 3 nhóm máy; pause/resume/unknown/fallback; không tự đẩy lên cloud |
 | Phát | CD manual/auto rollback/catalog ≤5; push dedupe/retry/invalid token/session revoke | Demo rollback và retention; push lỗi không làm job failed, không gửi phiên cũ |
 
@@ -159,10 +159,14 @@ Nam nhận nội dung đã duyệt để biên tập báo cáo/slide cuối kỳ
 
 ## Cân tải và thu hẹp
 
-- Tâm có hai phần rủi ro lớn (native calendar + cloud runtime), nên Auth/Profile chỉ bảo trì phần đã có, không nhận thêm admin/push.
+Chốt bổ sung12/10: Tâm native Calendar E-60–64 và admission batch3 files/25MB + quota reservation/worker tuần tự; Thanh DevicePolicy E-65, attachment UI/OCR validation/lock và benchmark AC-24–25; Phát Gemini Free adapter/demo eligibility/quota trước, Groq fallback có consent/capability/retention sau, Codex/Hermes-style chỉ research checkpoint tiếp theo. Tâm wiring handler từ contract Phát, không thêm worker; Nam tổng hợp nguồn/policy/evidence đã duyệt. Không hứa private-data production trên Gemini Free hoặc deadline tích hợp Codex khi chưa định nghĩa contract.
+
+Calendar policy/quota theo spec BR-33–37, E-54–59, AC-20–22: Tâm sở hữu shared admission/cooldown/dirty/recovery và export/cleanup end-to-end; Phát hỗ trợ Redis vận hành, quota/billing alerts, domain/client/project môi trường và incident runbook, không sửa chồng Calendar feature. Nam tổng hợp policy/evidence được chủ dự án duyệt; Console ToS/Privacy/OAuth verification cần chủ dự án xác nhận thật. Không thêm service/consumer/collection theo user; chưa có evidence thì giữ release blocked.
+
+- Tâm tăng tải vì Calendar OAuth/API/webhook ngoài native + cloud runtime; Auth/Profile chỉ bảo trì, không thêm admin/push. Calendar MVP 1 connection/1 owned calendar, create + nhận thay đổi ngoài; API/refetch trước webhook/scheduler. OAuth verification/POC bắt đầu tuần 1, không dồn cuối kỳ.
 - Thanh có mobile/native OCR/PDF/DevicePolicy, chat BE/FE và ingestion/citation RAG; không nhận embedding/index hoặc runtime Tâm.
 - Phát thêm embedding/retrieval RAG nên tải tăng; CI/CD vẫn ưu tiên, admin chỉ boolean flags/audit/status, push chỉ job-ready. Cắt dashboard/polish, không targeting/analytics hoặc kho RAG dài hạn. Không khẳng định tải bằng tuyệt đối trước ước lượng ticket tuần 1.
 - Tuần 1 ước lượng từng ticket, ghi giờ thực tế hằng tuần và dành khoảng 20% cho review/tích hợp. Nếu lệch tải, cắt polish/stretch hoặc chuyển cả feature kèm owner một lần; không chia lẻ file cho hai người.
 - Cắt DOCX/voice/widget trước; cloud chỉ text đã trích nếu raw PDF quá tải. Tắt nhận cloud mới nếu owner/outbox/TTL/delete chưa an toàn, không thay bằng HTTP dài rồi quảng cáo thoát app vẫn xử lý.
-- Calendar vẫn native theo PDF: không Google Calendar API/webhook/sync worker server. Polling/refetch là fallback push; không thêm queue consumer ngoài singleton.
+- Chốt 12/10/2026 thay Calendar native-only: Google API là nguồn chuẩn Google, native là nguồn chuẩn thiết bị, không cầu sync hai chiều. Phát chỉ hỗ trợ domain HTTPS/OAuth deployment và FCM contract; Calendar feature/scheduler vẫn Tâm. Không thêm consumer; không tự bỏ security/store gate để kịp 8 tuần.
 - Mọi thay đổi qua MR theo mẫu, evidence đã ẩn dữ liệu; không commit credentials hoặc sửa ngoài vùng mình.

@@ -25,8 +25,8 @@ Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ 
 - [ ] Mức API đích 36 cho ứng dụng mới/cập nhật; mức Android tối thiểu để cài chọn riêng theo thiết bị. [Yêu cầu API](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en).
 - [ ] Kiểm đóng gói, căn chỉnh và chạy mọi thư viện riêng nền tảng trên môi trường trang bộ nhớ 16 KB; AAB xây dựng thành công chưa đủ. [Hướng dẫn 16 KB](https://developer.android.com/guide/practices/page-sizes).
 - [ ] Bản thật chạy trên máy yếu: mở mới, mất mạng, đọc ảnh/PDF, xác nhận lịch, thu hồi quyền, báo cáo và xóa.
-- [ ] Kiểm thêm/sửa/xóa từ Google Calendar sau khi lịch OS đã nhận; Lens cập nhật khi mở lại/vào lịch/làm mới. Thử lịch local, tắt sync, bỏ tài khoản và chỉ có quyền ghi; không quảng cáo realtime/cloud sync được Lens xác nhận.
-- [ ] Nhãn thời điểm là đọc trên máy, không phải đồng bộ Google. Làm mới không ép Google sync; hướng dẫn mở Lịch/cài đặt tài khoản nếu thay đổi chưa về thiết bị.
+- [ ] Calendar Planned 12/10: kiểm Google create API + webhook/incremental/refetch nhận sửa/xóa; local observer/lifecycle đọc lại. Sửa Google trong app Lịch máy phải chờ OS upload; không SLA realtime, không double-write hoặc hiển thị API/native duplicate.
+- [ ] Nhãn tách Google lastSuccessfulSync (chỉ sau provider sync commit), native lastRead và cache stale/pending/unknown. Offline giữ draft, không tự gửi Google write hoặc fallback local; mạng trở lại xác nhận lại.
 - [ ] Ưu tiên nhắc hệ thống; nhắc riêng của Lens chỉ đối chiếu khi có thể đọc/xác minh. Nêu giới hạn nếu sửa bên ngoài khi app đóng; không nhân đôi nhắc hoặc tự tạo lại sự kiện.
 - [ ] Kiểm quyền đã gộp trong bản cuối: camera/lịch/mạng/thông báo đúng mục đích; không xin toàn album, vị trí, danh bạ, định danh quảng cáo, báo thức chính xác hoặc quyền nền rộng nếu không cần.
 - [ ] Điền biểu mẫu quyền theo yêu cầu thực tế của bảng quản lý, không mặc định mọi quyền lịch cần biểu mẫu đặc biệt.
@@ -41,7 +41,13 @@ Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ 
 - [ ] Báo cáo nội dung nguy hại ngay trong ứng dụng, có nơi tiếp nhận và người xử lý thật. [Chính sách nội dung AI](https://support.google.com/googleplay/android-developer/answer/13985936?hl=en).
 - [ ] Hoàn tất đối tượng, phân loại nội dung, khai báo không quảng cáo và hướng dẫn truy cập; không quảng bá tư vấn chuyên môn. [Chuẩn bị xét duyệt](https://support.google.com/googleplay/android-developer/answer/9859455?hl=en).
 - [ ] Hướng dẫn người duyệt: cài → điều kiện tuổi → đồng ý AI → ảnh mẫu → bản nháp → xác nhận. Không bắt dùng lịch Google cá nhân; giải thích xác thực, khu vực và hạn mức.
-- [ ] Mô tả tích hợp lịch hệ điều hành, Google OAuth chỉ đăng nhập, không OAuth Calendar/backend sync. BullMQ consumer chỉ cho tài liệu dài có consent, không webhook/Google Calendar token hoặc ghi lịch server; khai báo quyền lịch native theo hành vi thực tế.
+- [ ] Mô tả đúng hai nguồn: Google sign-in identity-only, Calendar authorization riêng; BE tạo Google sau confirm, worker chung sync/gia hạn/đối soát, native chỉ nhánh thiết bị. Không bắt user kết nối Google hoặc xin native Calendar permission cho Google API branch.
+- [ ] Calendar OAuth production verification/brand/domain/consent video và scope (calendar.calendarlist.readonly + calendar.events.owned), giải thích quyền thực tế; Play review không thay OAuth review. Native exchange có connection attempt single-use/owner; browser nếu dùng có state/redirect allowlist. Không embedded WebView hoặc token URL. [OAuth verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification).
+- [ ] Disclosure trước authorization nêu calendar fields gửi/lưu server, sync khi app đóng, retention thực đã kiểm quyền/cache directive (trần nội bộ 7/90 ngày không là quyền lưu), export/disconnect/revoke/deletion; Privacy/Data safety khớp cả SDK/AI. Không tự gửi calendar AI/training, consent không vượt điều cấm provider. [Google User Data Policy](https://developers.google.com/terms/api-services-user-data-policy).
+- [ ] Webhook fake/trùng/mất/initial-sync/overlap/orphan channel, 410/pagination/429/worker-Redis outage có test; scheduler 60 giây chỉ due metadata, không sync mọi user. Tổng một consumer ≤5 active, document jobs không starvation; max cache/pages/bytes/quota có số đo.
+- [ ] Calendar token mã hóa server/khóa ngoài DB/repo/log/queue; revoke/disconnect khóa generation, dừng watch và dọn cache/jobs với biên nhận. Account deletion dọn Calendar data nhưng không tự xóa Google/OS events. Kiểm ảnh hưởng revoke với Google identity grant cùng project.
+- [ ] Android Calendar authorization POC dùng AuthorizationClient/server auth code riêng, granted scopes + connection attempt/owner/replay có test; browser nếu dùng kiểm state/redirect riêng. Không coi OAuth External Testing token 7 ngày là proof production; revokeAccess thu hồi mọi scope của application nên kiểm sign-in grant sau disconnect. [Android authorization](https://developer.android.com/identity/authorization), [token expiry](https://developers.google.com/identity/protocols/oauth2#expiration).
+- [ ] Quota/billing thực Cloud Console và rate budget có evidence; test project quota thấp, 403 rate-limit khác thiếu quyền, 409/410 reason/unknown write, SDK retry không nhân job retry. Sync cursor tách viewport/recurring instance, trang rỗng/pagination/cap và renew expiration thật có test; public HTTPS nhận webhook, Compose loopback không đủ. [Quota](https://developers.google.com/workspace/calendar/api/guides/quota), [list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), [watch](https://developers.google.com/workspace/calendar/api/v3/reference/events/watch).
 - [ ] Bản đầu không thanh toán/quảng cáo; bổ sung sau cần nghiên cứu chính sách riêng, không ẩn rồi bật sau duyệt.
 
 ### Kiểm thử và phát hành
@@ -64,9 +70,10 @@ Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ 
 | JobId/clientRequestId/state/consent | SQLite + MongoDB; Redis chỉ tham chiếu | Tạo/upload/submit/status/result/cancel/delete | Metadata tối thiểu/tombstone ≤30 ngày, không raw content; owner kiểm từng route |
 | Result tóm tắt/bản nháp | Volume tệp riêng → SQLite khi tải | App lấy kết quả đã tiếp nhận sau mở lại | Server 24 giờ sau succeeded và ≤48 giờ từ accepted; local đến khi xóa; không tự ghi lịch |
 | Yêu cầu xóa cloud đang chờ | Deletion outbox tối thiểu/SecureStore | Foreground + online gửi trước job mới | Giữ đến xác nhận/hết hạn, không giữ nội dung; offline không báo đã xóa server |
-| Khoảng bận trong lịch | Lịch hệ thống/bộ nhớ | Câu hỏi liên quan và đồng ý | Không lưu lịch trên máy chủ |
-| Tiêu đề/địa điểm/ghi chú | Lịch/bản nháp | Chỉ trường người dùng chọn hoặc nhập | Không quét toàn bộ lịch |
-| Sự kiện/dấu thao tác | Lịch/nhật ký trên máy | Hệ điều hành đồng bộ tài khoản nếu cấu hình | Xóa Lens không xóa sự kiện; quản lý qua ứng dụng Lịch |
+| Lịch thiết bị/busy slots | Calendar Provider/snapshot | Chỉ dữ liệu AI tối thiểu đã đồng ý | Không mirror toàn lịch native server; nhãn đọc trên máy |
+| Google Calendar connection/sync/cache | Cache tối thiểu SQLite đúng owner, trong quyền retention đã kiểm | Calendar grant riêng → Google API/BE/worker; chỉ lịch chọn | Token mã hóa; trần cleanup nội bộ 7/90 ngày không vượt điều khoản/cache directive; export/disconnect/delete/backup cleanup có receipt |
+| Tiêu đề/thời gian/địa điểm và draft | Google cache hoặc lịch thiết bị/bản nháp | Google API branch có server data; AI cần consent riêng, không note/attendees/attachments mặc định | Privacy/Data safety không còn nói calendar chỉ local; backup/TTL chặn read và cleanup kiểm thực tế |
+| Sự kiện/dấu thao tác | Nguồn Google/OS và operation journal đúng owner | Ghi đúng một provider sau confirm | Xóa Lens/ngắt kết nối không tự xóa Google/OS events; không báo saved trước xác minh |
 | Định danh/khóa xác thực | SecureStore/mã nền tảng | Máy chủ và dịch vụ xác thực hệ điều hành | Theo vòng đời hoạt động; đề xuất hết hạn sau 90 ngày không hoạt động |
 | Địa chỉ mạng/thông tin kỹ thuật/mức dùng | Máy chủ | Kết nối bình thường | Nhật ký 30 ngày; yêu cầu kiểm chứng ngắn hạn 120 giây |
 | Đoạn trả lời báo cáo | Chờ trên máy → máy chủ | Người dùng đồng ý báo cáo | 30 ngày, mã yêu cầu xóa; không toàn bộ hội thoại |
@@ -98,7 +105,7 @@ Lưu phiên bản/thời điểm/phạm vi đồng ý; thu hồi làm yêu cầu
 - [ ] Đường dẫn tệp nội bộ, tên tệp, raw provider errors, payload/result không lọt vào queue/log/crash SDK/ảnh dashboard. Metrics chỉ metadata giả danh và thời gian/lượng dùng.
 - [ ] Policy/Data safety phản ánh **lưu cloud tạm để lấy kết quả sau**, không mô tả mọi xử lý là chỉ trên máy hoặc chỉ forwarding không lưu. Xét phân loại dữ liệu theo hành vi/SDK/storage/provider thực tế, không mặc định miễn khai báo vì TTL ngắn.
 - [ ] Nút xóa job và xóa tất cả có biên nhận/trạng thái offline, credential tối thiểu đến hoàn tất; chỉ báo đã xóa server sau kiểm. Có account: xóa user/profile/identity/session/cloud qua receipt, không chỉ dữ liệu bản cài.
-- [ ] Hướng dẫn người duyệt có PDF/text tổng hợp, jobId sau tiếp nhận, đóng/mở app và trạng thái result/expiry; không bắt upload tài liệu cá nhân. Kết quả calendar-drafts vẫn xác nhận native.
+- [ ] Hướng dẫn người duyệt có PDF/text tổng hợp, jobId sau tiếp nhận, đóng/mở app và trạng thái result/expiry; không bắt upload tài liệu cá nhân. Calendar drafts xác nhận từng sự kiện và chọn Google/local; có demo local không cần Google riêng của reviewer.
 - [ ] Budget tính upload/storage/Redis/MongoDB/worker và AI retry/chunk; có tắt tiếp nhận cloud mới mà không phá status/delete/cleanup hoặc chat/local.
 - [ ] Độ trễ upload/chờ/chạy/tải hiển thị riêng; UI không hiển thị queued nếu accepted đang chờ publish, không tạo progress/ETA giả. Không thêm quyền nền rộng để giữ app sống.
 
@@ -126,6 +133,16 @@ Phiên bản mã/thư viện/bản xây dựng/dấu kiểm AAB và thông tin k
 
 Các bằng chứng phát hành chưa tồn tại ở thời điểm viết tài liệu.
 
+### Cổng Calendar policy và quota
+
+- [ ] AC-20: cooldown refresh tối thiểu 60s phía server dùng chung thiết bị; budget user/Google/project tính mọi page/retry, webhook coalesce, backoff hữu hạn tôn trọng Retry-After, breaker và Redis outage fail closed. Hết quota không spinner/retry vô hạn hoặc countdown giả; cache hợp lệ/local dùng được, draft không auto gửi khi hồi phục.
+- [ ] AC-21: disclosure trong luồng trước consent, Privacy có Limited Use; export dữ liệu đang lưu đúng owner/phạm vi, xóa token/cache/dẫn xuất và restore không hồi sinh. TTL 7 ngày/90 ngày là trần nội bộ, phải giảm/tắt persistent cache nếu quyền/điều khoản/cache directive không cho phép.
+- [ ] Calendar không gửi AI/RAG mặc định, không training model chung; chặn dữ liệu Calendar cá nhân tới Gemini API unpaid. Paid API không là consumer subscription hay zero retention; review riêng provider/purpose/consent trước bật.
+- [ ] AC-22: chủ dự án lưu bằng chứng đọc đúng Console ToS [Calendar](https://console.cloud.google.com/tos?id=calendar) và [universal](https://console.cloud.google.com/tos?id=universal), phiên bản/ngày/đơn vị chấp nhận. Công cụ chưa đọc được hai trang này; public policy không thay nội dung Console. Kiểm quota/billing thực, verified domain/homepage/privacy, client type và project dev/staging/prod riêng, consent scopes và verification tương ứng.
+- [ ] Runbook sự cố dữ liệu/credentials có người phụ trách, chặn access/rotate/revoke/cleanup và thông báo đúng policy; Workspace yêu cầu báo Google nhanh khi biết/nghi ngờ truy cập trái phép, trước thông báo công khai. Không nội dung lịch/token trong logs hoặc audit cho admin.
+
+Nguồn: [API Terms](https://developers.google.com/terms), [Workspace policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy), [OAuth policy](https://developers.google.com/identity/protocols/oauth2/policies), [quota](https://developers.google.com/workspace/calendar/api/guides/quota), [Gemini terms](https://ai.google.dev/gemini-api/terms). Checklist không thay review pháp lý hoặc bảo đảm store duyệt.
+
 ### Cổng nghiệm thu MongoDB và volume riêng
 
 - [ ] MongoDB replica set đã POC transaction job/outbox/quota; không public cổng DB, có auth và kiểm restore metadata. Một node trên cùng VPS không là HA.
@@ -150,9 +167,18 @@ Chi tiết: [admin](product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules), [
 
 ## Gate auth/account/OAuth mới
 
+### Native Calendar, attachment và provider rollout gates
+
+- [ ] AC-23 native thật: quyền đọc/ghi độc lập và auto-reset/revoke, source Google/Exchange/local đúng; intent cancel/no handler/đổi đích không saved giả, account/ID/work-profile/recurrence/all-day/unknown insert/reminder partial không mất/trùng event. Không sync adapter hoặc can thiệp OS sync.
+- [ ] AC-24 thiết bị yếu/trung/mạnh có số liệu time/RAM/pin/bytes/draft latency; lowMemory/thermal/saver thắng tier, không cloud ngầm. Không khẳng định emulator thay mọi OEM/thiết bị thật.
+- [ ] AC-25 UI “Tối đa 3 tệp • 25 MB/tệp” và quota/upload lock có thao tác remove/local; FE/BE bytes/count/MIME/stream/pixels/pages/cancel/disk + multi-device atomic reservation đúng. Chấp nhận tệp không đồng nghĩa đủ model context; không tải75MB vào RAM hoặc upload free trước eligibility.
+- [ ] AC-26 Gemini Free chỉ demo dữ liệu tổng hợp/công khai phù hợp; không public production private Calendar/file/chat. Tuổi/khu vực/provider/model/quota/terms thật được chủ dự án duyệt. Groq consent/privacy/Data controls/retention/location/capability đã kiểm, không tự tuyên bố zero retention; both quota exhausted pause, không fallback safety/partial/index ngầm.
+- [ ] Privacy/Data safety mô tả lịch máy và transfer sang app Lịch/AI đúng flow, xét ngoại lệ user-initiated theo policy; không tự khai “không thu thập/chia sẻ” vì tên tính năng local. Provider file deletion/TTL48h không thay cleanup Lens24h; evidence cleanup không cam kết xóa provider safety logs trái điều khoản.
+
+
 - [ ] In-app account deletion và web resource yêu cầu xóa cho Play, link store/policy đúng; account data retention/deletion exceptions minh bạch.
 - [ ] Email/profile/userId/session và OAuth identity bổ sung Data safety; không dùng khai báo không account cũ.
-- [ ] Google login native Credential Manager: Android OAuth package/SHA-1 và Web Client ID audience; rebuild development binary, test nonce/audience/issuer/expiry/cancel/replay/app kill thật. Không client secret/callback BE cho native. Không Calendar/Gmail/Drive scope hoặc Google token trong URL; domain .example phải thay domain thật.
+- [ ] Riêng Google login native Credential Manager: Android OAuth package/SHA-1 và Web Client ID audience; rebuild development binary, test nonce/audience/issuer/expiry/cancel/replay/app kill thật. Không client secret/callback BE cho native sign-in. Không Calendar/Gmail/Drive scope trong sign-in hoặc Google token trong URL; Calendar authorization kiểm riêng theo checklist phía trên. Domain .example phải thay domain thật.
 - [ ] Email HTTPS bridge + fragment + custom scheme trên cold/warm start, scanner GET không consume; verify/reset expired/resend và SMTP delivery thật. Kiểm intro/Reduce Motion/form 30–70/keyboard/máy nhỏ; web preview không thay test native.
 - [ ] Password reset/verify email delivery/refresh rotation/revoke/RBAC/cross-user local isolation được kiểm; có review access instructions an toàn.
 - [ ] Test Auth API/MongoDB đã chạy không thay bằng chứng native/Google-SMTP thật/UI/xóa dữ liệu toàn sản phẩm; readiness auth-api không là store-ready.
