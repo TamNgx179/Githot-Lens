@@ -305,11 +305,11 @@ Khóa Gemini và credential Codex chỉ ở backend. Mọi API nội dung đều
 
 ## Luồng 1 — Chat và API streaming
 
-![Sequence kỹ thuật UI đến core, backend, Gemini và chiều phản hồi](images/luong-api-tro-chuyen.png)
+![Sequence kỹ thuật UI đến core, backend, AI provider (Gemini/Codex) và chiều phản hồi](images/luong-api-tro-chuyen.png)
 
 `UI → MobileFacade → RequestCoordinator → ChatApi/HttpClient → Guard → Controller → ChatService → AiProvider (GeminiAdapter local; CodexAdapter khi demo)`.
 
-Hình luồng ghi Gemini (provider local); khi demo giảng viên, cùng luồng đi qua CodexAdapter theo mục AI provider theo môi trường bên dưới.
+Hình ghi "Gemini / Codex": cùng luồng, provider chọn bằng `AI_PROVIDER` theo mục AI provider theo môi trường bên dưới.
 
 Core kiểm consent/generation và lưu trạng thái. Backend chuẩn hóa đầu ra provider; parser core phát ChatEvent. Chỉ tool-call hoàn chỉnh, hợp schema mới được dispatch. Hủy/xóa/thu hồi đồng ý: abort và vô hiệu generation; phần trả lời gián đoạn không tự gửi lại.
 
