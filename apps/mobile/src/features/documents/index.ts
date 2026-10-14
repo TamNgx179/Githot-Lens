@@ -1,0 +1,12 @@
+export { DocumentsScreen, type DocumentsScreenProps } from './screens/DocumentsScreen';
+export { AttachmentPanel, type AttachmentPanelProps } from './components/AttachmentPanel';
+export { DocumentService, type DocumentServiceOptions } from './services/document-service';
+export { DocumentProcessor, type NativeDocumentSource, type ProcessorOptions } from './services/document-processor';
+export { DocumentSqliteStore, DOCUMENT_SCHEMA_V1, type FeatureSqliteConnection } from './storage/document-sqlite-store';
+export { AttachmentSelection, type AttachmentSnapshot, type CloudAvailability } from './services/attachment-selection';
+export { ATTACHMENT_LIMITS, validateAttachments } from './services/attachment-validation';
+export { selectDevicePolicy, type DeviceState, type ProcessingPolicy } from './services/device-policy';
+export { DevicePolicyController } from './services/device-policy-controller';
+export { createRagChunks, resolveCitation } from './services/rag-chunking';
+export { ingestText, selectPages } from './services/text-ingestion';
+export type { DocumentPage, DocumentSession, DocumentStore, LocalDocument, SelectedContent } from './types/document.types';
