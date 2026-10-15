@@ -44,7 +44,7 @@ Quyết định Lens, không phải quy định Google: refresh ≥60 giây theo
 - Trần25MB/3 attachments là Lens không là quota Gemini: Files API có vòng đời48h và delete riêng; PDF capability cao hơn Lens nhưng context/token thực vẫn giới hạn. 25MB có thể vượt inline request khi cộng prompt/base64; chọn transport theo capability, không ép inline, theo dõi upload/processing/error/expired/cleanup và không upload private lên Free. [Files](https://ai.google.dev/gemini-api/docs/files), [PDF](https://ai.google.dev/gemini-api/docs/document-processing). Lens vẫn50 trang và TTL riêng, không chờ48h thay cleanup24h.
 - Groq inference không giữ customer data mặc định nhưng có reliability/abuse exceptions đến30 ngày; ZDR có controls cần xác nhận org, không suy “Free=zero retention”. Không bật batch/fine-tuning cho fallback. Dữ liệu retained tại US; consent/privacy phản ánh transfer. [Data](https://console.groq.com/docs/your-data), [Terms](https://groq.com/terms-of-use). Quota org/model và retry/reset headers phải kiểm Console thực; Groq cũng hết thì pause. [Limits](https://console.groq.com/docs/rate-limits). Lens chưa chọn model/token/context/modality thật, nên không hứa raw PDF/vision hay RAG embedding thay thế được.
 
-Scope mới user chốt: Gemini trước, Groq fallback có điều kiện, Phát research Codex/Hermes-style sau; không tự triển khai agent runtime hay giả auth. 25MB=25.000.000bytes, 3/tin nhắn, cloud5 file-jobs/ngày/user và reserve batch nguyên vẹn theo spec. Source vẫn chưa AI/native calendar runtime; các quyết định cần POC và evidence, không docs là nghiệm thu.
+Scope user chốt 12/10/2026 (cập nhật): local dùng Gemini, demo giảng viên dùng GPT qua Codex theo cách Hermes Agent (xem mục dưới); Groq là dự phòng tùy chọn. Không tự triển khai agent runtime hay giả auth. 25MB=25.000.000bytes, 3/tin nhắn, cloud5 file-jobs/ngày/user và reserve batch nguyên vẹn theo spec. Source vẫn chưa AI/native calendar runtime; các quyết định cần POC và evidence, không docs là nghiệm thu.
 
 ## UI và push — research 09/10/2026
 
@@ -85,7 +85,15 @@ Cache chỉ phục vụ UI; 7 ngày không dùng/connection 90 ngày không ho�
 
 Đề tài khả thi có điều kiện trong 8 tuần: React Native/Expo/local OCR/PDF/lịch native + Google Calendar API; API NestJS + worker chung; Redis/BullMQ, MongoDB và volume tệp riêng trên VPS. Calendar OAuth verification và webhook public HTTPS tăng rủi ro tiến độ, không đồng nghĩa đã đủ điều kiện production. Cần POC tuần 1–2, demo thoát app tuần 4 và ưu tiên cắt phần mở rộng nếu tải công việc tăng.
 
-Chỉ Android. Nhóm đã có Tâm, Thanh, Phát làm fullstack và Nam làm docs/báo cáo cuối kỳ. Khả thi còn phụ thuộc thời gian mỗi tuần và kinh nghiệm native/queue. Tuổi, Gemini trả phí/ngân sách và chủ vận hành cần xác nhận.
+Chỉ Android. Nhóm đã có Tâm, Thanh, Phát làm fullstack và Nam làm docs/báo cáo cuối kỳ. Khả thi còn phụ thuộc thời gian mỗi tuần và kinh nghiệm native/queue. Tuổi, tài khoản ChatGPT dùng cho demo Codex và chủ vận hành cần xác nhận.
+
+### Quyết định 12/10/2026: Gemini khi chạy local, GPT qua Codex khi demo giảng viên (Planned)
+
+Người dùng chốt: đây là đồ án môn học. Chạy trên máy dùng Gemini Free; demo cho giảng viên chạy GPT qua Codex, giả lập API theo cách Hermes Agent làm, để có quota, tốc độ và chịu tải tốt hơn. Chưa có runtime.
+
+- **Hermes Agent làm thế nào:** provider `openai-codex` đăng nhập tài khoản ChatGPT bằng OAuth device code (hoặc nhập credential Codex CLI `~/.codex/auth.json`), lưu token trong `~/.hermes/auth.json`, refresh tự động, gọi model qua chế độ Codex Responses và tính vào lượt plan ChatGPT thay cho API key. Refresh lỗi vĩnh viễn thì dừng và yêu cầu đăng nhập lại. [Hermes providers](https://hermes-agent.nousresearch.com/docs/integrations/providers).
+- **Áp dụng cho Lens:** CodexAdapter trên server demo dùng credential tài khoản ChatGPT của nhóm; chọn bằng `AI_PROVIDER`, mobile không đổi. Hạn mức theo plan ChatGPT (giới hạn 5 giờ/tuần, Plus thấp hơn Pro) nên vẫn có thể gặp 429 khi demo tải nặng; cần kiểm quota trước buổi demo.
+- **Rủi ro:** luồng này không phải API công khai có SLA, endpoint/model có thể đổi; chưa rõ có embedding cho RAG. Đường lui là chuyển về Gemini. Không dùng cấu hình này để phát hành store/public cho người ngoài; nếu cần phát hành phải nghiên cứu lại provider (API trả phí hoặc [Sign in with ChatGPT](https://developers.openai.com/siwc) có OpenAI duyệt).
 
 ### Mở rộng so với PDF: job dài server
 
@@ -124,7 +132,7 @@ Các ngưỡng 1 job/bản cài, 5/ngày, 15 phút deadline, 3 lần thực thi,
 | R-02 | Android cũ không có khả năng lấy chữ PDF mới | API 35+ lấy chữ nếu hỗ trợ; cũ hơn chuyển trang thành ảnh rồi đọc chữ [S07] |
 | R-03 | Không mở nhiều trang trên cùng bộ kết xuất | Tuần tự mặc định; tăng tốc chỉ sau đo và giới hạn tài nguyên [S06] |
 | R-04 | Máy chủ không trạng thái không đủ cho bảo mật hoặc job bền vững | Chat không lưu mặc định; security/job/outbox ở MongoDB, input/result job tạm trong storage riêng [S15,S16,S42–46] |
-| R-05 | Gói Gemini miễn phí không chỉ cần chính sách quyền riêng tư | Dữ liệu thật dùng trả phí; miễn phí dùng dữ liệu tổng hợp phù hợp điều khoản [S21] |
+| R-05 | Gói Gemini miễn phí không chỉ cần chính sách quyền riêng tư | Gemini Free chỉ dùng local với dữ liệu tổng hợp [S21]; demo giảng viên qua Codex dùng dữ liệu demo của nhóm |
 | R-06 | Một số sinh viên có thể dưới 18 tuổi | Bản đầu cho người từ 18; phục vụ người nhỏ hơn cần nghiên cứu nhà cung cấp và chính sách mới |
 | R-07 | Mã bản nháp không bảo đảm ghi lịch đúng một lần tuyệt đối | Nhật ký thao tác, trạng thái chưa rõ và kiểm lịch trước thử lại |
 | R-08 | Thư viện xác thực Expo còn thay đổi | Cố định phiên bản, thử sớm; thay bằng mã nền tảng nếu cần, không bỏ xác thực bản thật [S15] |
@@ -145,6 +153,7 @@ Các ngưỡng 1 job/bản cài, 5/ngày, 15 phút deadline, 3 lần thực thi,
 | R-24 | Có tài khoản không đồng nghĩa ai biết jobId cũng được đọc | Owner là userId đã xác thực, installationId chỉ phục vụ integrity/rate limit, kiểm từng endpoint và volume tệp riêng |
 | R-25 | Xóa app không tự gửi được xóa server | PendingRemoteDeletions tối thiểu khi offline, trạng thái trung thực và TTL; gỡ/cài lại không khôi phục quyền |
 | R-26 | TTL tệp không tự xóa checkpoint/provider files/bản sao lưu | Cleanup + quét đối soát, chặn read quá hạn, cảnh báo và hạn backup; không bảo đảm thu hồi bên thứ ba |
+| R-28 | Codex qua tài khoản ChatGPT không phải API có SLA; plan có hạn mức 5 giờ/tuần, token có thể hết hạn đúng lúc demo | POC tuần 1–2; checklist trước demo (đăng nhập lại, kiểm quota); đường lui `AI_PROVIDER=gemini`; không dùng cho phát hành public |
 | R-27 | Một VPS không cách ly lỗi host | Process/container/resources riêng nhưng DB/Redis/storage/host vẫn là phụ thuộc chung; có diễn tập failure |
 
 ## Nguồn chính thức
@@ -205,7 +214,7 @@ Phạm vi và nghiệm thu hiện chỉ áp dụng Android; không có cổng ph
 | Play Integrity | Bắt đầu tuần 1, kiểm tuần 2 | Bản thật hợp lệ, nội dung sai/gửi lại bị chặn | Sửa cấu hình/mã nền tảng; chưa đạt chỉ gọi bản thử |
 | Quyền lịch và phục hồi ghi | Tuần 1/4 | Từ chối/chỉ ghi/thu hồi/ứng dụng đóng sau lưu | Biểu mẫu thủ công, không báo kết quả giả |
 | Thích nghi thiết bị | Tuần 3–5 | Ba nhóm máy, số liệu và cách xử lý cố định để so | Hạ giới hạn bảo thủ, không khẳng định tăng tốc chưa đo |
-| Gemini trả phí/ngân sách | Trước dữ liệu thật | Chủ thanh toán, thị trường/tuổi/mô hình/giới hạn | Dữ liệu tổng hợp đến khi được phép; đổi nhà cung cấp cần nghiên cứu lại |
+| Codex cho demo giảng viên | POC tuần 1–2, tổng duyệt tuần 7 | Đăng nhập/refresh/429/stream/tool-call, 20 câu hỏi chuẩn so với Gemini về thời gian/lỗi | Demo bằng Gemini với dữ liệu tổng hợp |
 | Cloud job độc lập app | POC tuần 1–2, demo tuần 4 | API/worker hai process, accepted/outbox/owner và đóng app lấy result | Thu hẹp text-only trước; không đạt thì xin duyệt hoãn cloud, không bỏ local |
 | Queue/DB/storage fault | Tuần 2–6 | JOB-12–24: publish crash, Redis/worker restart, lease, conditional commit | Chặn tiếp nhận mới, giữ status/deletion/local; sửa trước phát hành |
 | Consent/delete/TTL cloud | Tuần 4–6 | JOB-25–36: offline xóa, late output, owner, cleanup/provider file, expire | Tắt cloud mới, dọn backlog; không phát hành nếu privacy sai |

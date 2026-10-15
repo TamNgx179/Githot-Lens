@@ -11,7 +11,7 @@
 - Giao diện cam, intro Lottie, chế độ Light/Dark và ngôn ngữ EN/VN.
 - Đăng ký token và bộ gửi thông báo FCM; chưa nối vào luồng hoàn tất job.
 
-**Đang ở mức khung/kế hoạch:** chat AI, OCR/PDF, RAG, lịch thiết bị và Google Calendar kết nối riêng qua API/webhook, xử lý tài liệu dài bằng Redis/BullMQ, admin và CI/CD. Worker dự kiến chạy riêng, một consumer chung với concurrency 5. Calendar chưa có runtime; Google sign-in hiện tại chỉ xác thực, không cấp quyền lịch.
+**Đang ở mức khung/kế hoạch:** chat AI (chạy local dùng Gemini Free; demo giảng viên dùng GPT qua Codex theo cách Hermes Agent, chọn bằng `AI_PROVIDER`), OCR/PDF, RAG, lịch thiết bị và Google Calendar kết nối riêng qua API/webhook, xử lý tài liệu dài bằng Redis/BullMQ, admin và CI/CD. Worker dự kiến chạy riêng, một consumer chung với concurrency 5. Calendar chưa có runtime; Google sign-in hiện tại chỉ xác thực, không cấp quyền lịch.
 
 Project chưa được nghiệm thu bản release hoặc sẵn sàng phát hành Google Play.
 

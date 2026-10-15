@@ -8,7 +8,7 @@ Chốt 10/10/2026: ba người kỹ thuật đều làm fullstack theo tính nă
 | --- | --- | --- |
 | Tâm | Calendar Google API/OAuth/webhook/sync và lịch thiết bị, draft/confirm/journal/nhắc; toàn bộ job cloud và worker chung; duy trì Auth/Profile | Chat/OCR local, push FCM, admin/CD |
 | Thanh | Chat/stream/lịch sử/offline queue; tài liệu local/OCR/PDF; DeviceInfo/DevicePolicy; RAG chọn tài liệu/trích/chia đoạn và UI trích nguồn | Embedding/retrieval, worker runtime, lịch native, provider/CI/CD |
-| Phát | AI provider/tool schema; RAG embedding/chỉ mục/truy xuất; báo cáo AI; admin/flags; toàn bộ push FCM; VPS/deploy/CI/CD/MR/rollback | Chat screen/SQLite hội thoại, OCR/PDF/chia đoạn, worker runtime hoặc lịch native |
+| Phát | AI provider/tool schema (GeminiAdapter local, CodexAdapter cho demo giảng viên); RAG embedding/chỉ mục/truy xuất; báo cáo AI; admin/flags; toàn bộ push FCM; VPS/deploy/CI/CD/MR/rollback | Chat screen/SQLite hội thoại, OCR/PDF/chia đoạn, worker runtime hoặc lịch native |
 | Nam | Biên tập docs, báo cáo và slide cuối kỳ từ bằng chứng nhóm bàn giao | Source, kiểm thử kỹ thuật, vận hành/phát hành |
 
 **Thông báo đẩy chỉ Phát làm:** FE quyền/toggle/token/tap/fallback, BE API/schema/binding/sender, Firebase config, retry/dedupe/cleanup và test delivery. Tâm chỉ phát sự kiện job hoàn tất qua contract; không viết sender/processor push. Nhắc lịch local thuộc Tâm là tính năng riêng, không chia việc FCM cho Tâm/Thanh.
@@ -63,7 +63,7 @@ Contract v1 chốt tuần 1, có fake adapter để phát triển độc lập. 
 | Mạng/khả năng truy cập, Wi-Fi/cellular/offline | Queue foreground, consent/dung lượng upload | Timeout/probe; Wi-Fi không đồng nghĩa Internet, không dùng IMEI/serial/location |
 | App foreground/background, quyền hiện hành | Pause/resume/cancel và refresh khả năng | Kiểm lại khi quay lại; bỏ response generation cũ |
 
-Thanh làm adapter native/FE policy + UI tiến độ/cảnh báo và test; BE chat/documents vẫn kiểm giới hạn input/quota, không tin RAM/pin do client báo để cấp quyền. Thông tin máy không gửi cho Gemini hoặc dùng làm danh tính; chỉ số thử nghiệm phải tối thiểu/không PII. Tâm dùng policy exported, Phát kiểm version/SDK/16 KB ở build/release nhưng không viết lại DevicePolicy.
+Thanh làm adapter native/FE policy + UI tiến độ/cảnh báo và test; BE chat/documents vẫn kiểm giới hạn input/quota, không tin RAM/pin do client báo để cấp quyền. Thông tin máy không gửi cho AI provider hoặc dùng làm danh tính; chỉ số thử nghiệm phải tối thiểu/không PII. Tâm dùng policy exported, Phát kiểm version/SDK/16 KB ở build/release nhưng không viết lại DevicePolicy.
 
 Ngưỡng đề xuất: RAM ≤4 GiB nhóm yếu, >4–6 trung bình, >6 mạnh; batch PDF 3/10 trang, ≤2 triệu pixel/trang; ảnh OCR cạnh dài 1.600/2.400. Đo tuần 1/5/7 rồi điều chỉnh; không nhận số đo máy dev/AVD là cấu hình điện thoại người dùng.
 
@@ -73,7 +73,7 @@ Ngưỡng đề xuất: RAM ≤4 GiB nhóm yếu, >4–6 trung bình, >6 mạnh;
 | --- | --- | --- |
 | Tâm | Rà Auth/Profile; chốt Calendar/CloudJob contracts; POC Calendar authorization riêng, Google đọc/tạo API và native local | Scope/redirect/consent v1, demo confirm một nguồn, chống trùng; POC singleton API-worker |
 | Thanh | Chốt chat/local documents; thử stream/OCR/PDF và thu thập khả năng Android/RAM/pin/nhiệt | Contract content/device v1; demo trích chữ và bảng support/unknown trên thiết bị |
-| Phát | Chốt AI provider/flags/push; thiết kế VPS/TLS/CI/MR, mount/retention và ngân sách | Provider fake + schema; pipeline plan và owner config Firebase; checklist build/release |
+| Phát | Chốt AI provider/flags/push; POC Codex theo cách Hermes bằng tài khoản ChatGPT của nhóm; thiết kế VPS/TLS/CI/MR, mount/retention và ngân sách | Provider fake + schema; kết quả POC Codex (stream/tool-call/429/embedding); pipeline plan và owner config Firebase; checklist build/release |
 
 RAG: Thanh chốt chunk/page/citation và UI states; Phát chốt retriever/index/version/TTL/budget; Tâm chốt loại job và handler registration. Đầu ra: contract v1 + fake tương ứng, mỗi người chỉ sửa vùng mình.
 
@@ -85,7 +85,7 @@ Chuẩn bị tài khoản/khóa ký/người thử và quyền nộp store từ 
 | --- | --- | --- |
 | Tâm | Calendar connect/select/draft/API create/operation lookup và cache/refetch; cloud outbox/quota/consumer | Google/local không double-write; unknown/offline đúng; ≥12 job, tổng ≤5 active và singleton |
 | Thanh | Chat UI/API stream/SQLite; chọn tệp/OCR/preview, policy tiết kiệm | Demo chat lưu local; test partial/cancel/giới hạn tệp và device unknown |
-| Phát | GeminiAdapter timeout/budget/schema; CI tests/build/MR gate, VPS private DB/Redis/TLS | AI adapter dùng được; CI gate thật và deploy preflight; không fake pipeline |
+| Phát | GeminiAdapter timeout/budget/schema; CodexAdapter (đăng nhập/refresh kiểu Hermes, chọn bằng `AI_PROVIDER`); CI tests/build/MR gate, VPS private DB/Redis/TLS | Gemini chạy local, Codex chạy trên server demo; CI gate thật và deploy preflight; không fake pipeline |
 
 RAG: Thanh có chunking/provenance tests; Phát có POC embedding/truy xuất trên ≤100 đoạn và số đo; Tâm ghép handler fake vào queue chung. Không đạt budget/latency thì giảm corpus, không thêm consumer.
 
@@ -159,7 +159,7 @@ Nam nhận nội dung đã duyệt để biên tập báo cáo/slide cuối kỳ
 
 ## Cân tải và thu hẹp
 
-Chốt bổ sung12/10: Tâm native Calendar E-60–64 và admission batch3 files/25MB + quota reservation/worker tuần tự; Thanh DevicePolicy E-65, attachment UI/OCR validation/lock và benchmark AC-24–25; Phát Gemini Free adapter/demo eligibility/quota trước, Groq fallback có consent/capability/retention sau, Codex/Hermes-style chỉ research checkpoint tiếp theo. Tâm wiring handler từ contract Phát, không thêm worker; Nam tổng hợp nguồn/policy/evidence đã duyệt. Không hứa private-data production trên Gemini Free hoặc deadline tích hợp Codex khi chưa định nghĩa contract.
+Chốt bổ sung12/10: Tâm native Calendar E-60–64 và admission batch3 files/25MB + quota reservation/worker tuần tự; Thanh DevicePolicy E-65, attachment UI/OCR validation/lock và benchmark AC-24–25; Phát GeminiAdapter cho local và CodexAdapter theo cách Hermes cho demo giảng viên (tuần 7 tổng duyệt demo bằng Codex, checklist đăng nhập/quota), Groq là dự phòng tùy chọn. Tâm wiring handler từ contract Phát, không thêm worker; Nam tổng hợp nguồn/policy/evidence đã duyệt. Không hứa private-data production trên Gemini Free; cấu hình Codex chỉ dùng cho demo, không đưa vào bản phát hành public.
 
 Calendar policy/quota theo spec BR-33–37, E-54–59, AC-20–22: Tâm sở hữu shared admission/cooldown/dirty/recovery và export/cleanup end-to-end; Phát hỗ trợ Redis vận hành, quota/billing alerts, domain/client/project môi trường và incident runbook, không sửa chồng Calendar feature. Nam tổng hợp policy/evidence được chủ dự án duyệt; Console ToS/Privacy/OAuth verification cần chủ dự án xác nhận thật. Không thêm service/consumer/collection theo user; chưa có evidence thì giữ release blocked.
 
