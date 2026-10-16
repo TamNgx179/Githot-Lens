@@ -4,18 +4,30 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActivityIndicator, Button, HelperText, Text, TextInput, useTheme } from 'react-native-paper';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import type { ChatService } from '../services/chat-service';
-import type { ChatConsent, ChatTurn, Conversation, ConversationSummary } from '../types/chat.types';
+import { segmentAnswer } from '../services/citation-display';
+import type { ChatConsent, ChatRagSelection, ChatSourceRef, ChatToolProposal, ChatTurn, Conversation, ConversationSummary } from '../types/chat.types';
 
 export interface ChatScreenProps {
   service: ChatService;
   /** Root presents disclosure/provider eligibility; null means declined. */
   requestConsent?: (conversationId: string, turn: ChatTurn) => Promise<ChatConsent | null>;
+  /**
+   * Document version the next question is about, chosen in Documents and confirmed indexed
+   * (RagIndexService.canAsk). Null/undefined means ordinary chat.
+   */
+  ragSelection?: (ChatRagSelection & { name: string }) | null;
+  /** Clears the selection; switching to ordinary chat is always the user's explicit choice (BR-26). */
+  onClearRagSelection?: () => void;
+  /** Opens the cited page through Documents; the source must come from this turn's citations. */
+  onOpenCitation?: (selection: ChatRagSelection, source: ChatSourceRef) => void;
+  /** Hands a proposal to its owning feature (e.g. Calendar draft) for review; chat never executes it. */
+  onReviewToolProposal?: (proposal: ChatToolProposal) => void;
 }
 
 type Snapshot = { service: ChatService; conversations: ConversationSummary[]; selected: Conversation | null };
 
 /** Integration-ready screen. It does not create a transport, credential or database. */
-export function ChatScreen({ service, requestConsent }: ChatScreenProps) {
+export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSelection, onOpenCitation, onReviewToolProposal }: ChatScreenProps) {
   const theme = useTheme();
   const { t } = usePreferences();
   const insets = useSafeAreaInsets();
@@ -94,7 +106,7 @@ export function ChatScreen({ service, requestConsent }: ChatScreenProps) {
     if (selectedId && !selected) return;
     if (!prompt.trim() || prompt.length > 12_000) { setFieldError(true); return; }
     const conversation = selected ?? await service.create();
-    await service.queue(conversation.id, prompt);
+    await service.queue(conversation.id, prompt, ragSelection ? { documentId: ragSelection.documentId, version: ragSelection.version } : undefined);
     if (alive.current && currentService.current === service) {
       setSelection({ service, id: conversation.id });
       setDraft({ service, text: '' });
@@ -106,6 +118,13 @@ export function ChatScreen({ service, requestConsent }: ChatScreenProps) {
     const consent = await requestConsent(selected.id, { ...turn });
     if (!alive.current || currentService.current !== service || !consent) return;
     await service.send(selected.id, turn.id, consent);
+  };
+
+  const approve = async (turn: ChatTurn) => {
+    if (!selected || !requestConsent) return;
+    const consent = await requestConsent(selected.id, { ...turn });
+    if (!alive.current || currentService.current !== service || !consent) return;
+    await service.approve(selected.id, turn.id, consent);
   };
 
   return <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -131,23 +150,66 @@ export function ChatScreen({ service, requestConsent }: ChatScreenProps) {
       {selected?.turns.map((turn) => <View key={turn.id} style={{ backgroundColor: theme.colors.surface, padding: 16, borderRadius: 16, gap: 12 }}>
         <Text variant="labelLarge">{t('You', 'Bạn')}</Text>
         <Text selectable>{turn.prompt}</Text>
+        {turn.rag && <Text variant="labelMedium">{t(`About document · version ${turn.rag.version}`, `Hỏi theo tài liệu · phiên bản ${turn.rag.version}`)}</Text>}
         {!!turn.answer && <>
           <Text variant="labelLarge">{t('Assistant', 'Trợ lý')}</Text>
           {/* Plain Text deliberately does not execute HTML/Markdown or load remote images. */}
-          <Text selectable>{turn.answer}</Text>
+          <Text selectable>
+            {segmentAnswer(turn.answer, turn.citations, (page) => t(`p. ${page}`, `tr. ${page}`)).map((segment, index) => segment.kind === 'text'
+              ? segment.text
+              : <Text key={index} accessibilityRole="link" style={{ color: theme.colors.primary, textDecorationLine: 'underline' }}
+                onPress={onOpenCitation && turn.rag ? () => onOpenCitation({ ...turn.rag! }, segment.source) : undefined}>
+                {` [${segment.label}]`}
+              </Text>)}
+          </Text>
         </>}
+        {turn.sourceStatus === 'insufficient_sources' && <Text accessibilityLiveRegion="polite">
+          {t('The selected document does not contain enough information to answer. Nothing was guessed.', 'Tài liệu đã chọn không đủ thông tin để trả lời. Lens không đoán thêm.')}
+        </Text>}
+        {turn.status === 'complete' && turn.sourceStatus === 'ok' && !turn.citations?.length && <Text>
+          {t('No valid source was cited. Check the document before relying on this answer.', 'Không có nguồn hợp lệ được trích. Hãy kiểm tra tài liệu trước khi dùng câu trả lời.')}
+        </Text>}
+        {!!turn.citations?.length && <View style={{ gap: 8 }}>
+          <Text variant="labelLarge">{t('Sources', 'Nguồn')}</Text>
+          {turn.citations.map((source) => <Button key={source.chunkId} mode="outlined" contentStyle={{ minHeight: 48 }}
+            disabled={!onOpenCitation || !turn.rag} onPress={() => onOpenCitation?.({ ...turn.rag! }, source)}>
+            {t(`Open page ${source.page}`, `Mở trang ${source.page}`)}
+          </Button>)}
+        </View>}
+        {!!turn.toolProposals?.length && <View style={{ gap: 8 }}>
+          <Text variant="labelLarge">{t('Suggested actions · nothing has been changed', 'Đề xuất · chưa thay đổi gì')}</Text>
+          {turn.toolProposals.map((proposal) => <Button key={proposal.callId} mode="contained-tonal" contentStyle={{ minHeight: 48 }}
+            disabled={busy || !onReviewToolProposal} onPress={() => onReviewToolProposal?.({ ...proposal, arguments: { ...proposal.arguments } })}>
+            {proposalLabel(proposal.name, t)}
+          </Button>)}
+        </View>}
         <Text accessibilityLiveRegion="polite">{statusLabel(turn.status, t)}</Text>
         {turn.status === 'queued' && <View style={{ gap: 8 }}>
           <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={busy || !requestConsent} onPress={() => void run(() => send(turn))}>{t('Review and send', 'Xem lại và gửi')}</Button>
+          {turn.approval
+            ? <>
+              <Text>{t('Approved · will send when the app is open and online', 'Đã đồng ý · sẽ gửi khi mở app và có mạng')}</Text>
+              <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(() => service.revokeApproval(selected.id, turn.id))}>{t('Withdraw approval', 'Rút lại đồng ý')}</Button>
+            </>
+            : <Button contentStyle={{ minHeight: 48 }} disabled={busy || !requestConsent} onPress={() => void run(() => approve(turn))}>{t('Review and send when online', 'Xem lại và gửi khi có mạng')}</Button>}
           <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(() => service.cancelQueued(selected.id, turn.id))}>{t('Cancel saved question', 'Hủy câu hỏi đã lưu')}</Button>
         </View>}
         {turn.status === 'streaming' && <Button contentStyle={{ minHeight: 48 }} onPress={() => service.cancel()}>{t('Stop response', 'Dừng phản hồi')}</Button>}
       </View>)}
+      {ragSelection && <View style={{ backgroundColor: theme.colors.secondaryContainer, padding: 12, borderRadius: 12, gap: 8 }}>
+        <Text>{t(`Next question is about “${ragSelection.name}” (version ${ragSelection.version}).`, `Câu hỏi tiếp theo hỏi theo “${ragSelection.name}” (phiên bản ${ragSelection.version}).`)}</Text>
+        {onClearRagSelection && <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={onClearRagSelection}>{t('Ask without the document', 'Hỏi không theo tài liệu')}</Button>}
+      </View>}
       <TextInput mode="outlined" label={t('Question', 'Câu hỏi')} placeholder={t('Write a question to save on this device', 'Nhập câu hỏi để lưu trên thiết bị')} multiline value={prompt} error={fieldError} disabled={busy} onChangeText={(text) => { setDraft({ service, text }); setFieldError(false); }} />
       <HelperText type={fieldError ? 'error' : 'info'} visible>{fieldError ? t('Enter 1–12,000 characters.', 'Nhập từ 1–12.000 ký tự.') : `${prompt.length}/12.000`}</HelperText>
       <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={busy || (!!selectedId && !selected) || !!selected?.turns.some((turn) => turn.status === 'queued' || turn.status === 'streaming')} onPress={() => void run(queue)}>{t('Save question locally', 'Lưu câu hỏi local')}</Button>
     </ScrollView>
   </KeyboardAvoidingView>;
+}
+
+function proposalLabel(name: string, t: (...copy: readonly string[]) => string): string {
+  if (name === 'propose_calendar_draft') return t('Review calendar draft', 'Xem bản nháp lịch');
+  return t('Review suggestion', 'Xem đề xuất');
 }
 
 function statusLabel(status: ChatTurn['status'], t: (...copy: readonly string[]) => string): string {

@@ -15,6 +15,10 @@ This feature exports an integration-ready screen, local SQLite storage and a for
 - Recover previously streaming turns as interrupted without replaying them.
 - List conversation summaries; read full content only for the selected conversation.
 - Render answers as selectable plain text; no HTML, executable Markdown or remote images.
+- HTTP/SSE transport for `POST /v1/chat/stream` (envelope v1): strict requestId/sequence/type checks, server refusals mapped to `ChatError` codes with retry hints, no automatic retry. Production uses `createExpoChatTransport` (`expo/fetch` streams bodies; RN global fetch does not).
+- RAG turns: a question can be bound to one document version (`queue(id, prompt, rag)`); consent must name exactly that version. Sources arrive once before text; citations are kept only if they belong to the retrieved sources; "insufficient sources" is a complete turn without guessing.
+- Tool proposals are persisted only with a complete answer and handed to the owning feature via `onReviewToolProposal`; chat never executes them. Document answers cannot carry tool calls.
+- Offline queue: `approve()` stores explicit consent for a queued turn; `ChatQueueRunner` sends approved, unexpired turns one at a time when foreground + online, records failures once and never retries.
 
 ## Wiring handoff
 
@@ -26,6 +30,9 @@ This feature exports an integration-ready screen, local SQLite storage and a for
 6. Mount `ChatScreen` with the service and a disclosure/consent callback. A missing callback disables AI sending while local queuing remains available.
 7. On account deletion, invalidate the session, cancel the active service and await `deleteAll(ownerId)` on the store before claiming local cleanup is complete.
 8. Run `recover()` once after restoring a valid session. Do not run recovery while a foreground send is active.
+9. Create one `ChatQueueRunner` per session; call `run()` when the app becomes active or reachability returns, and `stop()` on logout/owner switch.
+10. Pass `ragSelection` only after `RagIndexService.canAsk(documentId, version)` is true; wire `onOpenCitation` to Documents and `onReviewToolProposal` to the owning feature's exported action.
+11. `requestConsent` must return `disclosureVersion` and `dataClass` (`demo` only for synthetic/public fixtures). Missing `dataClass` is sent as `private`, which the server refuses for providers outside `CHAT_PRIVATE_DATA_PROVIDERS`.
 
 Only the current prompt is passed to the transport. Sending conversation history requires a separately agreed consent/context contract; private history must not enter Gemini Free by default.
 
@@ -33,7 +40,7 @@ Only the current prompt is passed to the transport. Sending conversation history
 
 The local storage has explicit capacity errors rather than silent truncation: 100 conversations, 100 turns/conversation, 2,000,000 JSON characters/conversation and 100,000 answer characters/turn. Prompt limits follow the spec: 12,000 characters and 2 MiB. These local capacity ceilings do not replace server per-user quotas.
 
-Pending: root/navigation integration, real authenticated chat endpoint/stream framing, backend consent and provider eligibility checks, tool-call continuations, RAG context orchestration, report integration owned by Phát, clipboard adapter, durable unsaved composer drafts and native UI/device acceptance. Current queued turns are durable; unsubmitted composer text is screen state only. There is no automatic queue runner or retry of a possibly sent request.
+Pending: root/navigation integration, binding Phát's retriever and tool definitions in the backend, `POST /v1/chat/continue` tool continuations, report integration owned by Phát, clipboard adapter, durable unsaved composer drafts and native UI/device acceptance (stream behaviour of `expo/fetch` on real Android networks is untested). Current queued turns are durable; unsubmitted composer text is screen state only. Nothing retries a possibly sent request automatically.
 
 ## Verification
 
