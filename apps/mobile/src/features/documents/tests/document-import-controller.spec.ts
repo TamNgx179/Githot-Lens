@@ -60,10 +60,19 @@ describe('document import controller', () => {
     const { controller } = setup();
     await expect(controller.importAll([file('a'), file('b'), file('c'), file('d')])).rejects.toThrow('ATTACHMENTS_INVALID');
     await expect(controller.importAll([file('a', { sizeBytes: 25_000_001 })])).rejects.toThrow('ATTACHMENTS_INVALID');
-    await expect(controller.importAll([file('a', { pdfPages: null })])).rejects.toThrow('ATTACHMENTS_INVALID');
+    await expect(controller.importAll([file('a', { pdfPages: 51 })])).rejects.toThrow('ATTACHMENTS_INVALID');
+    await expect(controller.importAll([file('a', { pdfPages: 0 })])).rejects.toThrow('ATTACHMENTS_INVALID');
     await expect(controller.importAll([file('a'), file('a')])).rejects.toThrow('DUPLICATE_ATTACHMENT');
     await expect(controller.importAll([])).rejects.toThrow('ATTACHMENTS_INVALID');
     expect(await fixture.service.list()).toHaveLength(0);
+  });
+
+  it('accepts PDFs whose page count the picker does not know; native inspect enforces the limit', async () => {
+    const { controller } = setup({ sources: { big: fakeSource(51) } });
+    const [unknown] = await controller.importAll([file('a', { pdfPages: null }), file('noinfo', { pdfPages: undefined })]);
+    expect(unknown).toMatchObject({ status: 'ready', pagesDone: 2 });
+    const [tooMany] = await controller.importAll([file('big', { pdfPages: null })]);
+    expect(tooMany).toMatchObject({ status: 'failed', errorCode: 'INVALID_PAGE_COUNT', pagesDone: 0 });
   });
 
   it('a failing file keeps its checkpoints as partial and the next file still runs', async () => {

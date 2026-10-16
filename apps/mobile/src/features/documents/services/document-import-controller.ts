@@ -71,7 +71,10 @@ export class DocumentImportController {
     this.check();
     if (this.running) throw new DocumentError('DOCUMENT_BUSY');
     const validation = validateAttachments(files.map((file) => ({ kind: file.kind, sizeBytes: file.sizeBytes, pdfPages: file.kind === 'pdf' ? file.pdfPages ?? null : undefined })));
-    if (!validation.valid) throw new DocumentError('ATTACHMENTS_INVALID');
+    // Pickers do not report PDF page counts; an unknown count is checked by native inspect() before
+    // any page is extracted (≤50, else INVALID_PAGE_COUNT). A known count above the limit still fails here.
+    const blocking = validation.batchErrors.length > 0 || validation.files.some((entry) => entry.errors.some((error) => error !== 'unknown-pages'));
+    if (blocking) throw new DocumentError('ATTACHMENTS_INVALID');
     if (new Set(files.map((file) => file.id)).size !== files.length) throw new DocumentError('DUPLICATE_ATTACHMENT');
     this.items = files.map((file) => ({ fileId: file.id, name: file.name, status: 'waiting', pagesDone: 0 }));
     this.emit();
