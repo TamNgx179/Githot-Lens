@@ -13,7 +13,7 @@ Chốt 10/10/2026: ba người kỹ thuật đều làm fullstack theo tính nă
 
 **Thông báo đẩy chỉ Phát làm:** FE quyền/toggle/token/tap/fallback, BE API/schema/binding/sender, Firebase config, retry/dedupe/cleanup và test delivery. Tâm chỉ phát sự kiện job hoàn tất qua contract; không viết sender/processor push. Nhắc lịch local thuộc Tâm là tính năng riêng, không chia việc FCM cho Tâm/Thanh.
 
-**Worker runtime chỉ Tâm làm:** job cloud, outbox/dispatcher/document processor, retry/lease/fencing/cleanup; Calendar sync/renew/reconcile và scheduler due metadata. Phát export handler index RAG; Tâm đăng ký vào runtime chung. Một consumer, tổng concurrency 5 cho mọi loại job, chống Calendar làm document starvation; không worker riêng cho Calendar/RAG/push. Scheduler mỗi 60 giây kiểm due trong DB, không tải lại mọi lịch mỗi tick.
+**Worker runtime chỉ Tâm làm:** job cloud, outbox/dispatcher/document processor, retry/lease/fencing/cleanup; Calendar sync/renew/reconcile và scheduler due metadata. Phát export handler index RAG; Tâm đăng ký vào runtime chung. Một consumer, tổng concurrency 3 cho mọi loại job, chống Calendar làm document starvation; không worker riêng cho Calendar/RAG/push. Scheduler mỗi 60 giây kiểm due trong DB, không tải lại mọi lịch mỗi tick.
 
 **RAG Thanh + Phát, không chung file:** Thanh trích/chia đoạn và giữ page/chunk ID, làm UI chọn tài liệu/hỏi đáp/mở nguồn trong chat/documents. Phát nhận chunk contract để embedding, lưu chỉ mục tạm, truy xuất và trả ngữ cảnh/citation allowlist; không sửa chat screen hoặc OCR. RAG chỉ một tài liệu text ≤50.000 ký tự/≤100 đoạn, top-k ≤5; dùng MongoDB hiện có cho metadata/vector tạm, adapter so độ tương đồng trên tập nhỏ có giới hạn. Không giả định VPS có Atlas Vector Search, không thêm DB/dịch vụ mới; POC tuần 2 kiểm thời gian/RAM trước khi nghiệm thu. Đây là thiết kế đề xuất, chưa có runtime RAG.
 
@@ -51,6 +51,39 @@ Các đường dẫn chưa tồn tại là vùng mục tiêu; lượt này chỉ
 
 Contract v1 chốt tuần 1, có fake adapter để phát triển độc lập. Giữa tuần kiểm compatibility; cuối tuần demo tích hợp. Thay đổi contract do chủ sửa, consumer cập nhật trong MR riêng. Không hứa không phụ thuộc nhau; mục tiêu là không trùng tính năng/file.
 
+## Bàn giao contract tuần 1 cho Thanh và Phát
+
+| Bên nhận | Import từ source hiện có | Dùng để |
+| --- | --- | --- |
+| Thanh | `apps/mobile/src/features/calendar/index.ts` | `CalendarDraft`, `CalendarAction`, `createCalendarAction`, `parseCalendarDraftRequest` để chuyển bản nháp sang bước xem lại. Không gọi API/native ghi lịch từ chat/OCR. |
+| Thanh | `apps/mobile/src/features/document-jobs/index.ts` | `CloudJobAction`, manifest/upload/state/result/error v1, giới hạn và validator. Adapter thật chưa có thì dùng `unavailableCloudJobAction`, hiển thị chưa hỗ trợ thay vì báo đã gửi. |
+| Thanh/Phát khi test | `calendar/fixtures/calendar-action.fixture.ts`, `document-jobs/fixtures/document-jobs.fixture.ts` trong mobile | Giả lập độc lập, `mode: fixture`, không đọc tệp, không mạng, không AI và không hàng đợi thật. Không import vào cấu hình production. |
+| Phát | `apps/backend/src/features/document-jobs/index.ts` | `DocumentJobHandler`, `JobExecutionContext`, `JobCleanupContext`, `DocumentJobHandlerRegistry`, `JobCompleted` và `JobCompletedPort`. Phát viết nghiệp vụ RAG, Tâm ghép vào worker chung sau. |
+| Tâm/Phát khi test | `apps/backend/src/features/document-jobs/fixtures/job-handler.fixture.ts` | Fixture giới hạn 0–100 đơn vị để thử đăng ký/checkpoint/cleanup. Không đăng ký sẵn vào module chạy thật. |
+
+Ví dụ Thanh chạy thử vòng đời job ngay trong test, các import dưới đây tính từ `src/features` của mobile:
+
+```ts
+import { createDocumentJobsFixture } from './document-jobs/fixtures/document-jobs.fixture';
+const fixture = createDocumentJobsFixture({ currentSession: () => 'demo-owner/session' });
+const file = { fileId: 'ec178889-53c2-4d51-b2e1-000000000002', mediaType: 'text/plain',
+  byteLength: 10, sha256: 'b'.repeat(64) };
+const job = await fixture.action.create({ version: 1,
+  clientRequestId: 'ec178889-53c2-4d51-b2e1-000000000001', fingerprint: 'a'.repeat(64),
+  purpose: 'extract-text', consentVersion: 'documents-v1', confirmed: true,
+  referenceTime: '2026-10-16T12:00:00Z', timezone: 'Asia/Ho_Chi_Minh', files: [file] });
+await fixture.action.uploadInput(job.jobId, { fileId: file.fileId, byteLength: file.byteLength,
+  sha256: file.sha256, localUri: 'content://synthetic/2' });
+await fixture.action.submit(job.jobId);
+fixture.advance(job.jobId, 'start');
+fixture.advance(job.jobId, 'succeed');
+const result = await fixture.action.result(job.jobId); // mode fixture, văn bản rỗng mẫu
+```
+
+`uploadInput` của fixture chỉ ghi nhận khai báo, không kiểm chứng bytes/hash thật. Host cấp danh tính hiện hành, không lấy owner từ payload. `advance` chỉ là điều khiển test, không nằm trong `CloudJobAction`. Fixture hỗ trợ thành công mẫu cho `extract-text`; `calendar-draft`/`rag-index` chưa có result handler thì trả lỗi rõ ràng, không giả kết quả AI. Giới hạn fixture là 64 job, deadline 30 phút và TTL 60 phút theo đồng hồ test, không phải cam kết runtime sản phẩm. Hủy đang xử lý phải đợi `ack-cancel`, gọi hủy lặp không tự biến thành đã hủy. Xóa/hết hạn làm mất quyền lấy kết quả.
+
+Phần bàn giao này không phải API upload hay processor tài liệu tuần 2–3. Backend hiện export registry rỗng, không route xử lý tài liệu, không consumer/fake handler thứ hai. `JobCompletedPort` chỉ là cổng tích hợp metadata sau commit; chưa nối sender FCM. Test hợp đồng/fixture không thay nghiệm thu provider, quyền Android hay độ bền dữ liệu thật. Kiểm tra bằng `npm run mobile:check` và `npm run api:test` (Docker đang chạy), kiểm tra tổng bằng `npm run verify`.
+
 ## Thông tin thiết bị và thích nghi — Thanh sở hữu
 
 | Dữ liệu/khả năng | Dùng để | Khi thiếu/sai |
@@ -83,7 +116,7 @@ Chuẩn bị tài khoản/khóa ký/người thử và quyền nộp store từ 
 
 | Người | Công việc | Đầu ra |
 | --- | --- | --- |
-| Tâm | Calendar connect/select/draft/API create/operation lookup và cache/refetch; cloud outbox/quota/consumer | Google/local không double-write; unknown/offline đúng; ≥12 job, tổng ≤5 active và singleton |
+| Tâm | Calendar connect/select/draft/API create/operation lookup và cache/refetch; cloud outbox/quota/consumer | Google/local không double-write; unknown/offline đúng; ≥12 job, tổng ≤3 active và singleton |
 | Thanh | Chat UI/API stream/SQLite; chọn tệp/OCR/preview, policy tiết kiệm | Demo chat lưu local; test partial/cancel/giới hạn tệp và device unknown |
 | Phát | GeminiAdapter timeout/budget/schema; CI tests/build/MR gate, VPS private DB/Redis/TLS | AI adapter dùng được; CI gate thật và deploy preflight; không fake pipeline |
 
@@ -97,7 +130,7 @@ RAG: Thanh có chunking/provenance tests; Phát có POC embedding/truy xuất tr
 | Thanh | PDF chữ/quét/render/OCR, edit content; queue mobile và xử lý file/RAM lỗi | Bộ PDF lỗi/đúng, tiến độ/hủy/release tài nguyên; chat nhận SelectedContent |
 | Phát | CD candidate/mount/start/readiness, provider safety; push FE/BE binding/quyền/token | Candidate fail giữ active; Notifications tests và UI denied/unconfigured |
 
-RAG: Thanh có UI tài liệu/indexing/citation + chat caller; Phát có index idempotent/retrieval/allowlist và cleanup hooks; Tâm ghép handler thật. Đầu ra: tests độc lập và kiểm không vượt tổng 5 active.
+RAG: Thanh có UI tài liệu/indexing/citation + chat caller; Phát có index idempotent/retrieval/allowlist và cleanup hooks; Tâm ghép handler thật. Đầu ra: tests độc lập và kiểm không vượt tổng 3 active.
 
 ## Tuần 4 — Demo end-to-end
 

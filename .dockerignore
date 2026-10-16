@@ -8,6 +8,5 @@ node_modules
 **/google-services.json
 apps/mobile
 apps/admin
-apps/worker
 **/dist
 coverage

@@ -31,7 +31,7 @@
 <text x="489" y="482" font-size="19">Google hoặc native, không cả hai</text>
 <rect x="813" y="337" width="324" height="208" rx="9" fill="#fff5dd" stroke="#dfc481"/><text x="829" y="368" font-size="23" font-weight="700" fill="#765114">Worker chung</text>
 <text x="829" y="426" font-size="19">Document / RAG / Calendar</text>
-<text x="829" y="454" font-size="19">Một consumer · tổng ≤5 active</text>
+<text x="829" y="454" font-size="19">Một consumer · tổng ≤3 active</text>
 <text x="829" y="482" font-size="19">Scheduler 60s: chỉ due metadata</text>
 <text x="829" y="510" font-size="19">Retry · lease · renew · cleanup</text>
 <rect x="473" y="587" width="664" height="164" rx="9" fill="#eff1f4" stroke="#b4beca"/><text x="489" y="618" font-size="23" font-weight="700" fill="#344555">Data · storage dùng chung</text>

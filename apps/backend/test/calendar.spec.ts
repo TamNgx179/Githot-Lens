@@ -1,0 +1,517 @@
+import 'reflect-metadata';
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
+import { Test } from '@nestjs/testing';
+import type { INestApplication } from '@nestjs/common';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
+import request from 'supertest';
+import { randomBytes, randomUUID, createHash } from 'node:crypto';
+import { AppModule } from '../src/app.module.js';
+import { Configuration } from '../src/infrastructure/config/configuration.module.js';
+import { configureApp } from '../src/configure-app.js';
+import { CalendarConfig } from '../src/features/calendar/calendar.config.js';
+import { CalendarService, toCalendarView, validDate, wallTime } from '../src/features/calendar/calendar.service.js';
+import { GoogleCalendarTransport, readGoogleJson } from '../src/features/calendar/google-calendar.transport.js';
+import { CalendarQuota } from '../src/features/calendar/calendar.quota.js';
+import { CalendarWorkerRuntime } from '../src/features/calendar/calendar.worker.js';
+import { CalendarWebhook } from '../src/features/calendar/calendar.webhook.js';
+import { DocumentJobHandlerRegistry } from '../src/features/document-jobs/index.js';
+import { CalendarFailure, classifyGoogle, reconcileDelay, recoveryDelay } from '../src/features/calendar/calendar.policy.js';
+import type { CalendarWriteDto } from '../src/features/calendar/calendar.dto.js';
+
+const event = (id = 'event1') => ({ id, summary: 'Synthetic meeting', etag: '"version1"', status: 'confirmed',
+  start: { dateTime: '2026-10-13T09:00:00Z', timeZone: 'UTC' }, end: { dateTime: '2026-10-13T10:00:00Z', timeZone: 'UTC' } });
+describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
+  let app: INestApplication, mongo: MongoMemoryReplSet, service: CalendarService, quota: CalendarQuota, webhook: CalendarWebhook;
+  let worker: CalendarWorkerRuntime | undefined, authRuntime: ReturnType<typeof configureApp>;
+  let failure: CalendarFailure | undefined, handler: ((path: string, method: string, body?: any) => Promise<any>) | undefined;
+  const calls: { path: string; method: string; body?: any; etag?: string; cost: number }[] = [], provider = new Map<string, any>();
+  const config = Object.assign(new CalendarConfig(), { enabled: true, clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
+    key: randomBytes(32).toString('hex'), redisUrl: process.env.CALENDAR_TEST_REDIS_URL || '', webhookUrl: '', projectPerMinute: 10000, connectionPerMinute: 1000 });
+  // External provider boundary only. Domain services/guards/models/queue/limiter are real.
+  const transport = {
+    exchange: async (_owner: string, code: string) => {
+      if (code === 'denied') throw new CalendarFailure('PERMISSION_REQUIRED', 403);
+      return { accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh', expiresAt: Date.now() + 3600000 };
+    },
+    token: async () => { if (failure) throw failure; return { access_token: 'synthetic-refreshed', expires_in: 3600 }; },
+    call: async (userId: string, _access: string, path: string, method = 'GET', body?: any, etag?: string, cost = 1): Promise<any> => {
+      await quota.reserve(userId, cost); calls.push({ path, method, body, etag, cost });
+      if (handler) return handler(path, method, body);
+      if (failure) throw failure;
+      if (path === 'users/me/calendarList/primary' || path === 'users/me/calendarList/owned') return { id: 'owned', summary: 'Synthetic owned calendar', accessRole: 'owner', timeZone: 'UTC' };
+      if (path === 'users/me/calendarList/foreign') return { id: 'foreign', accessRole: 'reader', timeZone: 'UTC' };
+      if (path.startsWith('users/me/calendarList?')) return { items: [{ id: 'owned', summary: 'Owned', accessRole: 'owner', timeZone: 'UTC' }, { id: 'foreign', accessRole: 'reader' }] };
+      if (path.includes('/events?')) return { items: [event()], nextSyncToken: 'cursor-new' };
+      if (method === 'POST' && path.endsWith('/events')) { const result = { ...body, etag: '"created"' }; provider.set(body.id, result); return result; }
+      const id = decodeURIComponent(path.split('?')[0].split('/').at(-1)!);
+      if (method === 'GET') { const result = provider.get(id); if (!result) throw new CalendarFailure('EVENT_GONE', 404); return result; }
+      if (method === 'PATCH') { const result = { ...provider.get(id), ...body, etag: '"updated"' }; provider.set(id, result); return result; }
+      if (method === 'DELETE') { if (provider.get(id)?.etag !== etag) throw new CalendarFailure('EVENT_CONFLICT', 412); provider.delete(id); return {}; }
+      return {};
+    },
+  };
+  beforeAll(async () => {
+    if (!process.env.CALENDAR_TEST_REDIS_URL || process.env.CALENDAR_TEST_ISOLATED !== 'true') throw new Error('Run npm run api:test with its isolated Redis runner.');
+    mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 }, binary: { version: '7.0.24' } });
+    const auth = Object.assign(new Configuration(), { mongoUri: mongo.getUri('lens_calendar_test'), jwtSecret: randomBytes(48).toString('base64url') });
+    const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(Configuration).useValue(auth)
+      .overrideProvider(CalendarConfig).useValue(config).overrideProvider(GoogleCalendarTransport).useValue(transport).compile();
+    app = module.createNestApplication({ logger: false }); authRuntime = configureApp(app, auth); await app.init();
+    service = app.get(CalendarService); quota = app.get(CalendarQuota); webhook = app.get(CalendarWebhook);
+    await (await quota.connect()).ping(); // Intentionally fails if isolated Redis is absent, no memory fallback.
+  });
+  afterAll(async () => { await worker?.stop(); await app?.close(); await mongo?.stop(); });
+  beforeEach(async () => {
+    Object.assign(config, { webhookUrl: '', enabled: true, projectPerMinute: 10000, connectionPerMinute: 1000 });
+    await worker?.stop(); worker = undefined;
+    await Promise.all([service.jobs.deleteMany({}), service.connections.deleteMany({}), service.cache.deleteMany({}), service.attempts.deleteMany({}), webhook.channels.deleteMany({})]);
+    await (await quota.connect()).flushdb(); // Only the named disposable Redis container/database above.
+    await authRuntime.authRateLimitStore.resetAll(); failure = undefined; handler = undefined; calls.length = 0; provider.clear();
+  });
+  async function account() { return (await request(app.getHttpServer()).post('/v1/auth/register').set('X-Lens-Client', 'mobile')
+    .send({ email: `test-${randomUUID()}@example.com`, password: 'Synthetic-calendar-password-2026!' }).expect(201)).body; }
+  const post = (path: string, token: string, body: object = {}) => request(app.getHttpServer()).post('/v1/calendar/' + path).auth(token, { type: 'bearer' }).send(body);
+  async function connect(a: any) {
+    const start = (await post('connections/start', a.accessToken).expect(201)).body;
+    await post('connections/exchange', a.accessToken, { attemptId: start.attemptId, serverAuthCode: 'synthetic-code', consent: true }).expect(201);
+    await post('calendars/select', a.accessToken, { calendarId: 'owned' }).expect(201); return start;
+  }
+  const input = (): CalendarWriteDto => ({ clientRequestId: randomUUID(), confirmed: true, calendarId: 'owned', generation: 2, title: 'Synthetic meeting', date: '2026-10-13', start: '09:00', end: '10:00', timezone: 'UTC' });
+  it('keeps the real application document registry empty until an explicit production handler exists', async () => {
+    expect(app.get(DocumentJobHandlerRegistry).kinds()).toEqual([]);
+    await request(app.getHttpServer()).post('/v1/document-jobs').send({}).expect(404);
+  });
+  async function startWorker() {
+    // Prevent unrelated background sync while focused write tests run.
+    await service.connections.updateMany({}, { $set: { nextSyncAt: new Date(Date.now() + 3600000) } });
+    worker = new CalendarWorkerRuntime(service, quota, webhook); expect(await worker.start()).toBe(true);
+  }
+  async function state(id: string, target: string, timeout = 10000) {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) { const job = await service.jobs.findById(id).select('+pageToken +baseSyncToken'); if (job?.state === target) return job;
+      await new Promise(resolve => setTimeout(resolve, 20)); }
+    throw new Error('Expected job state ' + target);
+  }
+  async function jobFor(a: any, kind: 'sync' | 'view', payload?: object) {
+    const c = await service.current(a.user.id); return service.jobs.create(service.makeJob(c, kind, payload));
+  }
+  it('dispatches a newly confirmed write without waiting for the reconciliation tick', async () => {
+    const a = await account(); await connect(a); await startWorker();
+    await post('events', a.accessToken, { ...input(), title: 'Họp nhóm tiếng Việt' }).expect(201);
+    const job = await service.jobs.findOne({ userId: a.user.id, kind: 'create' });
+    await state(job!._id, 'done', 3000);
+    expect((await service.events(a.user.id)).items.some((item: any) => item.title === 'Họp nhóm tiếng Việt')).toBe(true);
+  });
+  it('dispatches manual refresh immediately without a scheduler tick and reports its view state', async () => {
+    const a = await account(); await connect(a); await startWorker();
+    const response = await post('sync', a.accessToken, { startDate: '2026-10-12', endDate: '2026-10-19' }).expect(201);
+    expect(response.body.accepted).toBe(true); expect(response.body.syncJob.window.startDate).toBe('2026-10-12');
+    await state(response.body.syncJob.id, 'done', 3000);
+    expect((await service.events(a.user.id)).items).toHaveLength(1);
+  });
+  it('preserves a change hint during an in-flight view and queues a cooldown-bounded follow-up', async () => {
+    const a = await account(); await connect(a); await startWorker();
+    let release!: () => void, entered!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; }), started = new Promise<void>(resolve => { entered = resolve; });
+    handler = async () => { entered(); await held; return { items: [event()], nextSyncToken: 'cursor-view' }; };
+    const range = { startDate: '2026-10-12', endDate: '2026-10-19' };
+    const first = await post('sync', a.accessToken, range).expect(201); await started;
+    try {
+      await service.requestSync(a.user.id, range, true, 2);
+      expect(await service.jobs.countDocuments({ kind: 'view' })).toBe(1);
+    } finally { release(); }
+    await state(first.body.syncJob.id, 'done', 3000);
+    const next = await service.jobs.findOne({ kind: 'view', _id: { $ne: first.body.syncJob.id } });
+    expect(next).toBeTruthy(); expect(next!.dueAt.getTime()).toBeGreaterThan(Date.now() + 50000);
+    expect((await service.status(a.user.id)).syncJob?.id).toBe(next!._id);
+  });
+  it('confirms conditional delete once, removes cached events and deduplicates replay', async () => {
+    const a = await account(); await connect(a); provider.set('event1', event()); await startWorker();
+    const dto = { clientRequestId: randomUUID(), confirmed: true, calendarId: 'owned', generation: 2, eventId: 'event1', etag: '"version1"' };
+    await post('events/delete', a.accessToken, dto).expect(201);
+    const job = await service.jobs.findOne({ kind: 'delete', userId: a.user.id }); await state(job!._id, 'done', 3000);
+    expect(provider.has('event1')).toBe(false);
+    const deletes = calls.filter(call => call.method === 'DELETE'); expect(deletes).toHaveLength(1); expect(deletes[0].etag).toBe(dto.etag);
+    const replay = await post('events/delete', a.accessToken, dto).expect(201); expect(replay.body.deletedId).toBe('event1');
+    expect(await service.jobs.countDocuments({ kind: 'delete' })).toBe(1);
+    await post('events/delete', a.accessToken, { ...dto, eventId: 'another' }).expect(409);
+    expect((await service.events(a.user.id)).items).toEqual([]);
+  });
+  it('refuses unauthenticated, malformed, foreign and stale deletion without provider access', async () => {
+    const a = await account(), b = await account(); await connect(a); await connect(b);
+    const dto = { clientRequestId: randomUUID(), confirmed: true, calendarId: 'owned', generation: 2, eventId: 'event1', etag: 'v1' };
+    await request(app.getHttpServer()).post('/v1/calendar/events/delete').send(dto).expect(401);
+    await post('events/delete', a.accessToken, { ...dto, confirmed: false }).expect(400);
+    await post('events/delete', a.accessToken, { ...dto, calendarId: 'foreign' }).expect(409);
+    await post('events/delete', a.accessToken, { ...dto, generation: 1 }).expect(409);
+    await post('events/delete', a.accessToken, dto).expect(201);
+    await request(app.getHttpServer()).get('/v1/calendar/operations/' + dto.clientRequestId).auth(b.accessToken, { type: 'bearer' }).expect(404);
+    expect(calls.some(call => call.method === 'DELETE')).toBe(false);
+  });
+  it.each(['changed', 'recurring'])('rejects %s event deletion without changing provider data', async variant => {
+    const a = await account(); await connect(a); provider.set('event1', { ...event(), ...(variant === 'changed' ? { etag: 'new-version' } : { recurrence: ['RRULE:FREQ=DAILY'] }) }); await startWorker();
+    await post('events/delete', a.accessToken, { clientRequestId: randomUUID(), confirmed: true, calendarId: 'owned', generation: 2, eventId: 'event1', etag: '"version1"' }).expect(201);
+    const job = await service.jobs.findOne({ kind: 'delete' }); const failed = await state(job!._id, 'failed', 3000);
+    expect(failed.error).toBe('EVENT_CONFLICT'); expect(provider.has('event1')).toBe(true); expect(calls.some(call => call.method === 'DELETE')).toBe(false);
+  });
+  it('recovers an uncertain delete by checking absence and source permission without deleting twice', async () => {
+    const a = await account(); await connect(a); provider.set('event1', event()); await startWorker();
+    let deletes = 0;
+    handler = async (path, method) => {
+      if (path.startsWith('users/me/calendarList/')) return { accessRole: 'owner' };
+      if (method === 'GET') { const item = provider.get('event1'); if (!item) throw new CalendarFailure('EVENT_GONE', 404); return item; }
+      if (method === 'DELETE') { deletes++; provider.delete('event1'); throw new CalendarFailure('PROVIDER_TEMPORARY', 503, 0, true); }
+      return {};
+    };
+    const dto = { clientRequestId: randomUUID(), confirmed: true, calendarId: 'owned', generation: 2, eventId: 'event1', etag: '"version1"' };
+    await post('events/delete', a.accessToken, dto).expect(201);
+    const job = await service.jobs.findOne({ kind: 'delete' }); await state(job!._id, 'waiting');
+    await service.jobs.updateOne({ _id: job!._id }, { $set: { state: 'unknown', retries: 3 } });
+    await post(`operations/${dto.clientRequestId}/retry`, a.accessToken).expect(201);
+    await state(job!._id, 'done', 3000); expect(deletes).toBe(1);
+  });
+  it('dispatches a webhook view without a scheduler tick and reflects external deletion', async () => {
+    Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
+    const a = await account(); await connect(a); await startWorker();
+    const refreshed = await post('sync', a.accessToken, { startDate: '2026-10-12', endDate: '2026-10-19' }); await state(refreshed.body.syncJob.id, 'done', 3000);
+    const c = await service.current(a.user.id); let headers: Record<string, string> = {};
+    await webhook.watch(c, async (_path, _method, body: any) => { headers = { 'x-goog-channel-id': body.id, 'x-goog-channel-token': body.token, 'x-goog-resource-id': 'resource-now', 'x-goog-resource-state': 'exists' }; return { resourceId: 'resource-now', expiration: String(Date.now() + 86400000) }; });
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { cooldownUntil: new Date(0) } });
+    handler = async () => ({ items: [], nextSyncToken: 'after-external-delete' });
+    await webhook.receive(headers); const next = (await service.status(a.user.id)).syncJob!;
+    expect(next.id).not.toBe(refreshed.body.syncJob.id); await state(next.id, 'done', 3000);
+    expect((await service.events(a.user.id)).items).toEqual([]);
+    expect(calls.some(call => call.method === 'DELETE')).toBe(false);
+  });
+  it('releases a contended connection and retries promptly without a reconciliation tick', async () => {
+    const a = await account(); await connect(a); await startWorker();
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { lease: 'synthetic-reader', leaseUntil: new Date(Date.now() + 10000) } });
+    await post('events', a.accessToken, input()).expect(201);
+    const job = await service.jobs.findOne({ userId: a.user.id, kind: 'create' });
+    const waiting = await state(job!._id, 'waiting');
+    expect(waiting.dueAt.getTime() - Date.now()).toBeLessThan(2000);
+    await service.connections.updateOne({ userId: a.user.id, lease: 'synthetic-reader' }, { $unset: { lease: 1, leaseUntil: 1 } });
+    await state(job!._id, 'done', 4000); expect(provider.size).toBe(1);
+  });
+  it('requires authentication and refuses unconfigured grant without breaking Auth', async () => {
+    await request(app.getHttpServer()).get('/v1/calendar/events').expect(401);
+    const a = await account(); Object.assign(config, { enabled: false });
+    await post('connections/start', a.accessToken).expect(503);
+    expect((await request(app.getHttpServer()).get('/v1/users/me').auth(a.accessToken, { type: 'bearer' }).expect(200)).body.id).toBe(a.user.id);
+  });
+  it('uses owner/session single-use consent and keeps Lens identity unchanged', async () => {
+    const a = await account(), b = await account();
+    const start = (await post('connections/start', a.accessToken).expect(201)).body;
+    const grant = { attemptId: start.attemptId, serverAuthCode: 'synthetic-code', consent: true };
+    await post('connections/exchange', b.accessToken, grant).expect(400);
+    await post('connections/exchange', a.accessToken, { ...grant, consent: false }).expect(400);
+    const result = await post('connections/exchange', a.accessToken, grant).expect(201);
+    expect(JSON.stringify(result.body)).not.toMatch(/synthetic-access|synthetic-refresh|credentials/);
+    await post('connections/exchange', a.accessToken, grant).expect(400);
+    const me = (await request(app.getHttpServer()).get('/v1/users/me').auth(a.accessToken, { type: 'bearer' }).expect(200)).body;
+    expect(me.email).toBe(a.user.email); expect(me.canChangePassword).toBe(true);
+    const c = await service.current(a.user.id, false); expect(c.credentials).not.toContain('synthetic-refresh');
+    expect(config.decrypt(c.credentials!).refreshToken).toBe('synthetic-refresh');
+  });
+  it('denied grant stores no connection, expiry/replay remains refused', async () => {
+    const a = await account(), start = (await post('connections/start', a.accessToken).expect(201)).body;
+    await post('connections/exchange', a.accessToken, { attemptId: start.attemptId, serverAuthCode: 'denied', consent: true }).expect(400);
+    expect(await service.connections.countDocuments({ userId: a.user.id })).toBe(0);
+  });
+  it('lists owned calendars only and refuses forged selection and malformed DTO', async () => {
+    const a = await account(); await connect(a);
+    const result = await post('calendars/list', a.accessToken).expect(201); expect(result.body.items.map((x: any) => x.id)).toEqual(['owned']);
+    await post('calendars/select', a.accessToken, { calendarId: 'foreign' }).expect(400);
+    await post('events', a.accessToken, { ...input(), userId: 'other' }).expect(400);
+    await post('events', a.accessToken, { ...input(), confirmed: false }).expect(400);
+    await post('events', a.accessToken, { ...input(), date: '2025-12-31' }).expect(400);
+    await post('events', a.accessToken, { ...input(), generation: 1 }).expect(409);
+    await post('events', a.accessToken, { ...input(), calendarId: 'foreign' }).expect(409);
+  });
+  it('atomically coalesces two devices refresh with shared cooldown', async () => {
+    const a = await account(); await connect(a);
+    const dto = { startDate: '2026-10-12', endDate: '2026-10-19' };
+    const results = await Promise.all([post('sync', a.accessToken, dto), post('sync', a.accessToken, dto)]);
+    expect(results.map(x => x.body.accepted).filter(Boolean)).toHaveLength(1);
+    expect(await service.jobs.countDocuments({ userId: a.user.id, kind: 'view' })).toBe(1);
+    await post('sync', a.accessToken, { startDate: '2026-10-12', endDate: '2026-12-19' }).expect(400);
+  });
+  it('journals idempotent writes and rejects UUID payload replay and other owner lookup', async () => {
+    const a = await account(), b = await account(); await connect(a); const dto = input();
+    await post('events', a.accessToken, dto).expect(201); await post('events', a.accessToken, dto).expect(201);
+    expect(await service.jobs.countDocuments({ userId: a.user.id, kind: 'create' })).toBe(1);
+    await post('events', a.accessToken, { ...dto, title: 'Changed' }).expect(409);
+    await request(app.getHttpServer()).get('/v1/calendar/operations/' + dto.clientRequestId).auth(b.accessToken, { type: 'bearer' }).expect(404);
+  });
+  it('runs a real queue consumer and confirms provider result without duplicate create', async () => {
+    const a = await account(); await connect(a); const dto = input(); await post('events', a.accessToken, dto).expect(201);
+    const job = await service.jobs.findOne({ userId: a.user.id, kind: 'create' }); await startWorker(); await state(job!._id, 'done');
+    expect(calls.filter(x => x.method === 'POST' && x.path.endsWith('/events'))).toHaveLength(1);
+    const result = (await request(app.getHttpServer()).get('/v1/calendar/operations/' + dto.clientRequestId).auth(a.accessToken, { type: 'bearer' }).expect(200)).body;
+    expect(result.state).toBe('done'); expect(result.event.title).toBe('Synthetic meeting');
+    await post('events', a.accessToken, dto).expect(201); await worker!.tick(); expect(provider.size).toBe(1);
+  });
+  it('recovers unknown accepted insert by stable ID lookup, not blind resend', async () => {
+    const a = await account(); await connect(a); await post('events', a.accessToken, input()).expect(201);
+    const job = await service.jobs.findOne({ userId: a.user.id, kind: 'create' }).select('+payload');
+    provider.set(job!.eventId!, { ...job!.payload, id: job!.eventId, etag: '"existing"' });
+    await service.jobs.updateOne({ _id: job!._id }, { $set: { unknown: true } }); await startWorker(); await state(job!._id, 'done');
+    expect(calls.filter(x => x.method === 'POST' && x.path.endsWith('/events'))).toHaveLength(0);
+  });
+  it('unknown absent insert uses original stable ID and 409 enters lookup recovery', async () => {
+    const a = await account(); await connect(a); await post('events', a.accessToken, input()).expect(201);
+    const job = await service.jobs.findOne({ userId: a.user.id, kind: 'create' });
+    await service.jobs.updateOne({ _id: job!._id }, { $set: { unknown: true } }); await startWorker(); await state(job!._id, 'done');
+    expect(calls.find(x => x.method === 'POST' && x.path.endsWith('/events'))?.body.id).toBe(job!.eventId);
+    expect(classifyGoogle(409, 'duplicate', null, true).code).toBe('EVENT_DUPLICATE');
+  });
+  it('uses If-Match allowlisted patch with weighted quota and preserves provider metadata', async () => {
+    const a = await account(); await connect(a); provider.set('event1', { ...event(), location: 'Keep this location', description: 'Keep this note' });
+    await post('events', a.accessToken, { ...input(), eventId: 'event1', etag: '"version1"', title: 'Changed title' }).expect(201);
+    const job = await service.jobs.findOne({ userId: a.user.id, kind: 'edit' }); await startWorker(); await state(job!._id, 'done');
+    const patch = calls.find(x => x.method === 'PATCH'); expect(patch?.etag).toBe('"version1"'); expect(patch?.cost).toBe(3);
+    expect(Object.keys(patch!.body).sort()).toEqual(['end', 'start', 'summary']); expect(provider.get('event1').location).toBe('Keep this location');
+  });
+  it('refuses etag conflict and recurring edit without overwriting provider', async () => {
+    const a = await account(); await connect(a); provider.set('event1', { ...event(), etag: '"changed-elsewhere"' });
+    await post('events', a.accessToken, { ...input(), eventId: 'event1', etag: '"version1"' }).expect(201);
+    const job = await service.jobs.findOne({ userId: a.user.id, kind: 'edit' }); await startWorker(); const failed = await state(job!._id, 'failed');
+    expect(failed.error).toBe('EVENT_CONFLICT'); expect(calls.some(x => x.method === 'PATCH')).toBe(false);
+    expect(toCalendarView({ ...event(), recurringEventId: 'master' }, 'UTC')?.editable).toBe(false);
+  });
+  it('persists empty page checkpoint and resumes next page without premature cursor publication', async () => {
+    const a = await account(); await connect(a); const job = await jobFor(a, 'sync');
+    handler = async path => path.includes('pageToken=page2') ? { items: [event()], nextSyncToken: 'completed-cursor' } : { items: [], nextPageToken: 'page2' };
+    // First next page fails, leaving the committed checkpoint for a later recovery.
+    let second = false;
+    handler = async path => {
+      if (path.includes('pageToken=page2')) { if (!second) throw new CalendarFailure('PROVIDER_TEMPORARY'); return { items: [event()], nextSyncToken: 'completed-cursor' }; }
+      return { items: [], nextPageToken: 'page2' };
+    };
+    await startWorker(); const waiting = await state(job._id, 'waiting'); expect(waiting.pageToken).toBe('page2');
+    expect((await service.current(a.user.id)).syncToken).toBeUndefined();
+    second = true; await service.jobs.updateOne({ _id: job._id }, { $set: { dueAt: new Date() } }); await worker!.tick(); await state(job._id, 'done');
+    expect((await service.current(a.user.id)).syncToken).toBe('completed-cursor');
+    expect(calls.filter(x => x.path.includes('/events?') && !x.path.includes('pageToken'))).toHaveLength(1);
+  });
+  it('incremental staging retains unchanged metadata and tombstones', async () => {
+    const a = await account(); await connect(a);
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { syncToken: 'old-cursor', syncRevision: 'old-snapshot', syncLastSyncedAt: new Date() } });
+    const c = await service.current(a.user.id);
+    await service.cache.create({ userId: a.user.id, generation: c.generation, calendarId: c.calendarId, kind: 'sync', snapshot: 'old-snapshot', eventId: 'unchanged', data: event('unchanged'), expiresAt: new Date(Date.now() + 86400000) });
+    handler = async () => ({ items: [{ id: 'deleted', status: 'cancelled' }], nextSyncToken: 'new-cursor' });
+    const job = await jobFor(a, 'sync'); await startWorker(); await state(job._id, 'done');
+    const records = await service.cache.find({ userId: a.user.id, kind: 'sync' }); expect(records.map(x => x.eventId).sort()).toEqual(['deleted', 'unchanged']);
+    expect(records.every(x => x.snapshot === job.snapshot)).toBe(true);
+  });
+  it('preserves latest range during cooldown and reschedules after older view completes', async () => {
+    const a = await account(); await connect(a);
+    const oldWindow = { startDate: '2026-10-12', endDate: '2026-10-19' }, newWindow = { startDate: '2026-10-19', endDate: '2026-10-26' };
+    await post('sync', a.accessToken, oldWindow).expect(201); await post('sync', a.accessToken, newWindow).expect(201);
+    const old = await service.jobs.findOne({ userId: a.user.id, kind: 'view' }); await startWorker(); await state(old!._id, 'done');
+    const next = await service.jobs.findOne({ userId: a.user.id, kind: 'view', state: 'pending' }).select('+payload');
+    expect(next?.payload).toEqual(newWindow); expect(next?.dueAt.getTime()).toBeGreaterThan(Date.now());
+  });
+  it('410 expired cursor rebuilds within same job, keeps journal and does not loop on full rebuild failure', async () => {
+    const a = await account(); await connect(a);
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { syncToken: 'expired', syncLastSyncedAt: new Date() } });
+    handler = async path => { if (path.includes('syncToken=')) throw new CalendarFailure('CURSOR_EXPIRED', 410); return { items: [], nextSyncToken: 'rebuilt' }; };
+    const job = await jobFor(a, 'sync'); await startWorker(); await state(job._id, 'done');
+    expect((await service.current(a.user.id)).syncToken).toBe('rebuilt'); expect(calls.filter(x => x.path.includes('syncToken='))).toHaveLength(1);
+  });
+  it('only publishes view after last page and retains stale snapshot on later failure', async () => {
+    const a = await account(); await connect(a); const c = await service.current(a.user.id);
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { viewRevision: 'old-view' } });
+    await service.cache.create({ userId: a.user.id, generation: c.generation, calendarId: c.calendarId, kind: 'view', snapshot: 'old-view', eventId: 'old', data: event('old'), expiresAt: new Date(Date.now() + 86400000) });
+    handler = async path => { if (path.includes('pageToken=')) throw new CalendarFailure('PERMISSION_REQUIRED', 403); return { items: [event('new')], nextPageToken: 'second' }; };
+    const job = await jobFor(a, 'view', { startDate: '2026-10-12', endDate: '2026-10-19' }); await startWorker(); await state(job._id, 'paused');
+    expect((await service.events(a.user.id)).items.map((x: any) => x.id)).toEqual(['old']);
+  });
+  it('retry budget is durable and stops instead of creating unbounded cycles', async () => {
+    const a = await account(); await connect(a); const job = await jobFor(a, 'view', { startDate: '2026-10-12', endDate: '2026-10-19' });
+    failure = new CalendarFailure('RATE_LIMITED', 429, 180000); await startWorker();
+    const waiting = await state(job._id, 'waiting'); expect(waiting.retries).toBe(1); expect(waiting.dueAt.getTime()).toBeGreaterThan(Date.now() + 170000);
+    await service.jobs.updateOne({ _id: job._id }, { $set: { retries: 3, dueAt: new Date() } }); await worker!.tick(); const failed = await state(job._id, 'failed');
+    expect(failed.retries).toBe(3); expect(calls.filter(x => x.path.includes('/events?'))).toHaveLength(2);
+  });
+  it('refreshes one 401 under lease and repeats only the same provider request once', async () => {
+    const a = await account(); await connect(a); const job = await jobFor(a, 'sync'); let reads = 0;
+    handler = async () => { reads++; if (reads === 1) throw new CalendarFailure('RECONNECT_REQUIRED', 401); return { items: [], nextSyncToken: 'after-refresh' }; };
+    await startWorker(); await state(job._id, 'done'); expect(reads).toBe(2);
+    expect(config.decrypt((await service.current(a.user.id)).credentials!).accessToken).toBe('synthetic-refreshed');
+  });
+  it('repeated401 pauses for reconnect instead of refreshing forever', async () => {
+    const a = await account(); await connect(a); const job = await jobFor(a, 'sync'); let reads = 0;
+    handler = async () => { reads++; throw new CalendarFailure('RECONNECT_REQUIRED', 401); };
+    await startWorker(); await state(job._id, 'paused'); expect(reads).toBe(2); expect((await service.status(a.user.id)).status).toBe('reconnect_required');
+  });
+  it('daily quota pauses connection and globally blocks provider admission without fake reset', async () => {
+    const a = await account(); await connect(a); const job = await jobFor(a, 'sync'); failure = new CalendarFailure('QUOTA_PAUSED', 403);
+    await startWorker(); await state(job._id, 'paused'); expect((await service.status(a.user.id)).status).toBe('quota_paused');
+    await expect(quota.reserve('different-google-account')).rejects.toMatchObject({ code: 'QUOTA_PAUSED' });
+    expect(await (await quota.connect()).pttl('lens-calendar:breaker')).toBe(-1);
+  });
+  it('atomic Redis limiter counts each page and weighted PATCH, refuses service outage', async () => {
+    Object.assign(config, { connectionPerMinute: 3, projectPerMinute: 4 });
+    await quota.reserve('account-a', 3); await expect(quota.reserve('account-a', 1)).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+    await quota.reserve('account-b', 1); await expect(quota.reserve('account-c', 1)).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+    expect(await (await quota.connect()).get('lens-calendar:project-minute')).toBe('4');
+  });
+  it('second consumer cannot own singleton and stale running job is reclaimed from durable outbox', async () => {
+    const a = await account(); await connect(a); const job = await jobFor(a, 'sync');
+    await service.jobs.updateOne({ _id: job._id }, { $set: { state: 'running', lease: 'dead-process', leaseUntil: new Date(Date.now() - 1000) } });
+    await startWorker(); await state(job._id, 'done');
+    const other = new CalendarWorkerRuntime(service, quota, webhook); expect(await other.start()).toBe(false); await other.stop();
+    expect(await (await quota.connect()).hget('bull:lens-jobs:meta', 'concurrency')).toBe('3');
+  });
+  it('caps the single consumer at three active jobs on the real shared queue', async () => {
+    const accounts = await Promise.all(Array.from({ length: 6 }, () => account()));
+    for (const a of accounts) await connect(a);
+    await startWorker();
+    let release!: () => void, active = 0, peak = 0;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    handler = async (_path, method, body) => {
+      if (method !== 'POST') return { items: [], nextSyncToken: 'empty' };
+      active++; peak = Math.max(peak, active); await gate; active--;
+      return { ...body, etag: '"confirmed"' };
+    };
+    try {
+      await Promise.all(accounts.map(a => post('events', a.accessToken, input()).expect(201)));
+      const deadline = Date.now() + 3000;
+      while (active < 3 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+      expect(active).toBe(3); expect(peak).toBe(3);
+    } finally { release(); }
+    const jobs = await service.jobs.find({ kind: 'create' });
+    for (const job of jobs) await state(job._id, 'done');
+    expect(peak).toBe(3);
+  });
+  it('keeps the committed outbox recoverable when the immediate producer is closed', async () => {
+    const a = await account(); await connect(a);
+    await service.dispatch.enqueue('synthetic-no-domain-job', 0);
+    await service.dispatch.onModuleDestroy();
+    await post('events', a.accessToken, input()).expect(201);
+    const job = await service.jobs.findOne({ userId: a.user.id, kind: 'create' });
+    expect(job?.state).toBe('pending');
+    await startWorker(); await state(job!._id, 'done');
+    expect(provider.size).toBe(1);
+  });
+  it('disconnect fences old generation, cleans private data and never deletes provider events', async () => {
+    const a = await account(); await connect(a); await post('events', a.accessToken, input()).expect(201);
+    const job = await service.jobs.findOne({ userId: a.user.id }); await request(app.getHttpServer()).delete('/v1/calendar/connections').auth(a.accessToken, { type: 'bearer' }).expect(200);
+    expect((await service.jobs.findById(job!._id))?.state).toBe('cancelled'); expect((await service.connections.findOne({ userId: a.user.id }).select('+credentials'))?.credentials).toBeUndefined();
+    expect(calls.some(x => x.method === 'DELETE')).toBe(false); expect((await service.status(a.user.id)).status).toBe('disconnected');
+  });
+  it('does not expose expired cache while Mongo TTL cleanup is delayed', async () => {
+    const a = await account(); await connect(a); const c = await service.current(a.user.id);
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { viewRevision: 'expired-view' } });
+    await service.cache.create({ userId: a.user.id, generation: c.generation, calendarId: c.calendarId, kind: 'view', snapshot: 'expired-view', eventId: 'expired', data: event('expired'), expiresAt: new Date(Date.now() - 1000) });
+    expect((await service.events(a.user.id)).items).toEqual([]);
+  });
+  it('account deletion removes Calendar data in same transaction and old result cannot resurrect it', async () => {
+    const a = await account(); await connect(a); await post('events', a.accessToken, input()).expect(201);
+    await request(app.getHttpServer()).delete('/v1/users/me').auth(a.accessToken, { type: 'bearer' }).send({ currentPassword: 'Synthetic-calendar-password-2026!' }).expect(200);
+    expect(await service.connections.countDocuments({ userId: a.user.id })).toBe(0); expect(await service.jobs.countDocuments({ userId: a.user.id })).toBe(0);
+    expect(calls.some(x => x.method === 'DELETE')).toBe(false);
+  });
+  it('local mode refuses webhook and never registers watches', async () => {
+    await request(app.getHttpServer()).post('/v1/integrations/google-calendar/webhook').expect(404);
+    const a = await account(); await connect(a); await startWorker(); expect(await service.jobs.countDocuments({ kind: 'watch' })).toBe(0);
+  });
+  it('binds initial sync before watch response and ignores duplicates/order without trusting body owner', async () => {
+    Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
+    const a = await account(); await connect(a); const c = await service.current(a.user.id);
+    let binding: any;
+    await webhook.watch(c, async (_path, _method, body: any) => {
+      binding = body;
+      await webhook.receive({ 'x-goog-channel-id': body.id, 'x-goog-channel-token': body.token, 'x-goog-resource-id': 'resource1', 'x-goog-resource-state': 'sync' });
+      return { resourceId: 'resource1', expiration: String(Date.now() + 86400000) };
+    });
+    const headers = { 'x-goog-channel-id': binding.id, 'x-goog-channel-token': binding.token, 'x-goog-resource-id': 'resource1', 'x-goog-resource-state': 'exists', 'x-goog-message-number': '10' };
+    await expect(webhook.receive(headers)).resolves.toEqual({ ok: true }); await expect(webhook.receive({ ...headers, 'x-goog-message-number': '2' })).resolves.toEqual({ ok: true });
+    await expect(webhook.receive({ ...headers, 'x-goog-channel-token': 'wrong' })).rejects.toThrow();
+    await expect(webhook.receive({ ...headers, 'x-goog-resource-id': 'forged' })).rejects.toThrow();
+    expect((await service.current(a.user.id)).syncToken).toBeUndefined();
+    const renewCalls: string[] = [];
+    await webhook.watch(c, async (path, _method, body: any) => { renewCalls.push(path); return path === 'channels/stop' ? {} : { resourceId: 'resource2', expiration: String(Date.now() + 86400000) }; });
+    expect(renewCalls).toContain('channels/stop');
+  });
+  it('refreshes the current agenda after a bound external-change webhook without any event write', async () => {
+    Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
+    const a = await account(); await connect(a);
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { viewWindow: { startDate: '2026-10-12', endDate: '2026-10-19' } } });
+    const c = await service.current(a.user.id); let headers: Record<string, string> = {};
+    await webhook.watch(c, async (_path, _method, body: any) => {
+      headers = { 'x-goog-channel-id': body.id, 'x-goog-channel-token': body.token, 'x-goog-resource-id': 'synthetic-webhook', 'x-goog-resource-state': 'exists' };
+      return { resourceId: 'synthetic-webhook', expiration: String(Date.now() + 86400000) };
+    });
+    await startWorker();
+    handler = async path => path.includes('/events?') ? { items: [{ ...event('external-change'), summary: 'Externally updated' }], nextSyncToken: 'new-external-cursor' } : {};
+    await webhook.receive(headers); await worker!.tick();
+    const jobs = await service.jobs.find({ userId: a.user.id, kind: { $in: ['sync', 'view'] } });
+    expect(jobs.map(job => job.kind).sort()).toEqual(['sync', 'view']);
+    // Two kinds share a connection lease. Advance only the synthetic contention
+    // delay, leaving provider retry/backoff tests independent and unchanged.
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline) {
+      if (await service.jobs.countDocuments({ _id: { $in: jobs.map(job => job._id) }, state: 'done' }) === 2) break;
+      await service.jobs.updateMany({ _id: { $in: jobs.map(job => job._id) }, state: 'waiting' }, { $set: { dueAt: new Date() } });
+      await worker!.tick(); await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    expect(await service.jobs.countDocuments({ _id: { $in: jobs.map(job => job._id) }, state: 'done' })).toBe(2);
+    const agenda = (await request(app.getHttpServer()).get('/v1/calendar/events').auth(a.accessToken, { type: 'bearer' }).expect(200)).body;
+    expect(agenda.items).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Externally updated' })]));
+    expect(agenda.lastSyncedAt).toBeTruthy(); expect(calls.some(call => call.method !== 'GET')).toBe(false);
+  });
+  it('returns the connected primary account email independently of the selected calendar name and clears it on disconnect', async () => {
+    const a = await account(), b = await account();
+    handler = async path => {
+      if (path === 'users/me/calendarList/primary') return { id: 'calendar-owner@example.com', accessRole: 'owner', timeZone: 'UTC' };
+      if (path === 'users/me/calendarList/owned') return { id: 'owned', summary: 'Team schedule', accessRole: 'owner', timeZone: 'UTC' };
+      if (path.startsWith('users/me/calendarList?')) return { items: [{ id: 'calendar-owner@example.com', primary: true, accessRole: 'owner', summary: 'Primary', timeZone: 'UTC' }] };
+      return {};
+    };
+    await connect(a);
+    const status = await service.status(a.user.id);
+    expect(status.accountEmail).toBe('calendar-owner@example.com'); expect(status.calendarName).toBe('Team schedule');
+    expect((await service.status(b.user.id)).accountEmail).toBeNull();
+    // Existing connections can backfill from an explicit calendar-list request,
+    // not from every status poll and without requesting additional OAuth scopes.
+    await service.connections.updateOne({ userId: a.user.id }, { $unset: { accountEmail: 1 } });
+    await post('calendars/list', a.accessToken).expect(201); expect((await service.status(a.user.id)).accountEmail).toBe('calendar-owner@example.com');
+    const count = calls.length; await service.status(a.user.id); expect(calls).toHaveLength(count);
+    await service.disconnect(a.user.id); expect((await service.status(a.user.id)).accountEmail).toBeNull();
+    expect(calls.every(call => call.method === 'GET')).toBe(true);
+  });
+  it('validates date, wall timezone/DST and all-day exclusive end without changing date', () => {
+    expect(validDate('2028-02-29')).toBe(true); expect(validDate('2026-02-29')).toBe(false);
+    expect(wallTime('2026-10-13', '09:00', 'Asia/Ho_Chi_Minh')).toBe('2026-10-13T02:00:00.000Z');
+    expect(() => wallTime('2026-03-08', '02:30', 'America/New_York')).toThrow();
+    expect(() => wallTime('2026-11-01', '01:30', 'America/New_York')).toThrow();
+    expect(() => wallTime('2026-10-13', '09:00', 'not-a-zone')).toThrow();
+    const allDay = toCalendarView({ id: 'day', start: { date: '2026-10-13' }, end: { date: '2026-10-15' } }, 'Pacific/Auckland');
+    expect(allDay?.date).toBe('2026-10-13'); expect(allDay?.endDate).toBe('2026-10-15'); expect(allDay?.editable).toBe(false);
+  });
+  it('caps streamed provider responses and rejects invalid JSON without leaking contents', async () => {
+    await expect(readGoogleJson(new Response('x'.repeat(2 * 1024 * 1024 + 1)))).rejects.toMatchObject({ code: 'PROVIDER_RESPONSE_LIMIT' });
+    await expect(readGoogleJson(new Response('invalid'))).rejects.toMatchObject({ code: 'PROVIDER_INVALID' });
+    await expect(readGoogleJson(new Response('{"items":[]}'))).resolves.toEqual({ items: [] });
+    await expect(readGoogleJson(new Response(null, { status: 204 }))).resolves.toEqual({});
+  });
+  it('oversized event snapshot fails before publishing a successful cursor', async () => {
+    const a = await account(); await connect(a); const job = await jobFor(a, 'sync');
+    handler = async () => ({ items: Array.from({ length: 5001 }, (_, index) => event('event' + index)), nextSyncToken: 'must-not-publish' });
+    await startWorker(); const failed = await state(job._id, 'failed'); expect(failed.error).toBe('CALENDAR_CACHE_LIMIT');
+    expect((await service.current(a.user.id)).syncToken).toBeUndefined(); expect(await service.cache.countDocuments({ userId: a.user.id })).toBe(0);
+  });
+  it('classifies Google errors and backoff floors correctly', () => {
+    expect(classifyGoogle(403, 'forbidden', null).code).toBe('PERMISSION_REQUIRED');
+    expect(classifyGoogle(403, 'userRateLimitExceeded', '120').code).toBe('RATE_LIMITED');
+    expect(classifyGoogle(410, 'deleted', null).code).toBe('EVENT_GONE');
+    expect(classifyGoogle(412, 'conditionNotMet', null).code).toBe('EVENT_CONFLICT');
+    expect(recoveryDelay(0, 0, () => 0)).toBe(60000); expect(recoveryDelay(1, 200000, () => 0)).toBe(200000);
+    expect(recoveryDelay(2, 0, () => .99)).toBeGreaterThan(240000);
+    expect(reconcileDelay(() => 0)).toBe(675000); expect(reconcileDelay(() => 1)).toBe(1125000);
+    const encrypted = config.encrypt({ refreshToken: 'synthetic' }); expect(config.decrypt(encrypted)).toEqual({ refreshToken: 'synthetic' });
+    expect(() => config.decrypt(encrypted.slice(0, -2) + 'xx')).toThrow();
+  });
+});

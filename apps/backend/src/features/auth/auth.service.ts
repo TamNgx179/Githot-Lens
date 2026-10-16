@@ -172,13 +172,21 @@ export class AuthService {
     return { ok: true };
   }
   async deleteAccount(principal: Principal, dto: DeleteAccountDto) {
-    if ([dto.currentPassword, dto.reauthToken].filter(Boolean).length !== 1) throw new BadRequestException({ code: 'REAUTH_REQUIRED' });
+    const proofCount = [dto.currentPassword, dto.reauthToken].filter(Boolean).length;
+    if (proofCount > 1) throw new BadRequestException({ code: 'REAUTH_REQUIRED' });
     const user = await this.users.findById(principal.userId).select('+passwordHash');
     if (!user) throw new UnauthorizedException();
+    // Google-only accounts delete Lens data using their authenticated Lens session.
+    // Password accounts still need a password/proof; never trust a client provider flag.
+    const googleOnly = !user.passwordHash && Boolean(await this.identities.exists({ userId: principal.userId, provider: 'google' }));
+    if (proofCount === 0 && !googleOnly) throw new BadRequestException({ code: 'REAUTH_REQUIRED' });
     if (dto.currentPassword) {
       if (!user.passwordHash || !await verifyPassword(user.passwordHash, dto.currentPassword)) throw new UnauthorizedException({ code: 'PASSWORD_INVALID' });
     }
     await this.connection.transaction(async transaction => {
+      const session = await this.sessions.exists({ _id: principal.sessionId, userId: principal.userId,
+        authVersion: principal.authVersion, revokedAt: { $exists: false }, expiresAt: { $gt: new Date() } }).session(transaction);
+      if (!session) throw new UnauthorizedException({ code: 'SESSION_INVALID' });
       if (dto.reauthToken) await this.consumeProof(principal, dto.reauthToken, transaction);
       const result = await this.users.deleteOne({ _id: principal.userId, status: 'active', authVersion: principal.authVersion }, { session: transaction });
       if (!result.deletedCount) throw new UnauthorizedException({ code: 'SESSION_INVALID' });
@@ -188,9 +196,14 @@ export class AuthService {
       await this.identities.deleteMany({ userId: principal.userId }, { session: transaction });
       await this.grants.deleteMany({ userId: principal.userId }, { session: transaction });
       await this.attempts.deleteMany({ userId: principal.userId }, { session: transaction });
+      // Same transaction fences Calendar work and removes Lens-side data, never provider events.
+      await this.connection.collection('calendar_connections').deleteMany({ userId: principal.userId }, { session: transaction });
+      await this.connection.collection('calendar_jobs').deleteMany({ userId: principal.userId }, { session: transaction });
+      await this.connection.collection('calendar_cache').deleteMany({ userId: principal.userId }, { session: transaction });
+      await this.connection.collection('calendar_attempts').deleteMany({ userId: principal.userId }, { session: transaction });
+      await this.connection.collection('calendar_channels').deleteMany({ userId: principal.userId }, { session: transaction });
     });
-    // Hiện repo chỉ có dữ liệu auth. Jobs/storage tương lai bắt buộc thêm tombstone/outbox trước phát hành.
-    return { ok: true, deletedScope: 'current-auth-data' };
+    return { ok: true, deletedScope: 'current-auth-and-calendar-data' };
   }
   private async consumeProof(principal: Principal, token: string, transaction: any) {
     const proof = await this.grants.findOneAndUpdate({ codeHash: tokenHash(token), purpose: 'proof', userId: principal.userId,

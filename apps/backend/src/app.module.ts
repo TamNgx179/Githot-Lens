@@ -7,5 +7,7 @@ import { DatabaseModule } from './infrastructure/database/database.module.js';
 import { ConfigurationModule } from './infrastructure/config/configuration.module.js';
 import { AuthIndexesService } from './infrastructure/database/auth-indexes.service.js';
 import { NotificationsModule } from './features/notifications/notifications.module.js';
-@Module({ imports: [ConfigurationModule, DatabaseModule, AuthModule, UsersModule, RbacModule, HealthModule, NotificationsModule], providers: [AuthIndexesService] })
+import { CalendarModule } from './features/calendar/calendar.module.js';
+import { DocumentJobsModule } from './features/document-jobs/document-jobs.module.js';
+@Module({ imports: [ConfigurationModule, DatabaseModule, AuthModule, UsersModule, RbacModule, HealthModule, NotificationsModule, CalendarModule, DocumentJobsModule], providers: [AuthIndexesService] })
 export class AppModule {}

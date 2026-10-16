@@ -6,8 +6,9 @@ import { useTheme } from 'react-native-paper';
 import { useResponsiveLayout } from '../layout/useResponsiveLayout';
 
 /** Dialog có form: nội dung cuộn, actions nằm trong viewport đã tránh bàn phím. */
-export function KeyboardSafeDialog({ visible, busy, onClose, children, actions }: {
+export function KeyboardSafeDialog({ visible, busy, onClose, children, actions, actionsLayout = 'adaptive', feedback }: {
   visible: boolean; busy: boolean; onClose: () => void; children: ReactNode; actions: ReactNode;
+  actionsLayout?: 'adaptive' | 'row'; feedback?: ReactNode;
 }) {
   const insets = useSafeAreaInsets(), theme = useTheme(), layout = useResponsiveLayout();
   return <Modal visible={visible} transparent animationType="none" onRequestClose={() => !busy && onClose()}>
@@ -19,9 +20,10 @@ export function KeyboardSafeDialog({ visible, busy, onClose, children, actions }
           <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ padding: layout.gutter, gap: 16 }}>
             {children}
           </ScrollView>
-          <View style={{ padding: 12, gap: 8, flexDirection: layout.compact ? 'column' : 'row', flexWrap: 'wrap', justifyContent: 'flex-end' }}>{actions}</View>
+          <View style={{ padding: 12, gap: 8, flexDirection: actionsLayout === 'row' ? 'row' : layout.compact ? 'column' : 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>{actions}</View>
         </View>
       </KeyboardAvoidingView>
+      {feedback}
     </View>
   </Modal>;
 }

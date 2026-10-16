@@ -23,6 +23,7 @@ import {
 } from 'react-native-paper';
 import * as Notifications from 'expo-notifications';
 import { ProfileScreen } from '../../features/profile/screens/ProfileScreen';
+import { CalendarScreen } from '../../features/calendar/screens/CalendarScreen';
 import { usePreferences } from '../../shared/preferences/PreferencesProvider';
 import { refreshPushRegistration } from '../../features/notifications/services/push';
 import { useResponsiveLayout } from '../../shared/layout/useResponsiveLayout';
@@ -317,7 +318,7 @@ export function MainNavigator() {
         >
           <Tabs.Screen name="Chat" component={FeatureScreen} />
           <Tabs.Screen name="Documents" component={FeatureScreen} />
-          <Tabs.Screen name="Calendar" component={FeatureScreen} />
+          <Tabs.Screen name="Calendar" component={CalendarScreen} />
           <Tabs.Screen name="Profile" component={ProfileScreen} />
         </Tabs.Navigator>}</Stack.Screen>
         <Stack.Screen name="EditProfile" component={EditProfileScreen} options={({ navigation }) => ({

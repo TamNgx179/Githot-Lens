@@ -3,11 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "main": "index.ts",
+  "expo": { "autolinking": { "nativeModulesDir": "./modules" } },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
-    "test": "jest --runInBand"
+    "test": "jest --runInBand && jest --config jest.ui.config.cjs --runInBand"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
@@ -37,6 +38,9 @@
     "react-native-web": "~0.21.0"
   },
   "devDependencies": {
+    "@testing-library/react-native": "14.1.0",
+    "jest-expo": "57.0.6",
+    "test-renderer": "1.0.0",
     "@types/jest": "^30.0.0",
     "@types/react": "^19.2.0",
     "jest": "^30.5.2",

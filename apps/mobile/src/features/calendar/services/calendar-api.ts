@@ -1,0 +1,35 @@
+import { Platform } from 'react-native';
+import { AuthFailure } from '../../auth/services/session-manager';
+import { createHttpClient } from '../../../shared/api/http-client';
+export type CalendarStatus = { configured: boolean; status: string; generation: number; calendarId: string | null; calendarName: string | null; accountEmail?: string | null; timezone: string | null; retryAt: string | null; error: string | null; lastSyncedAt: string | null;
+  syncJob?: { id: string; state: string; error: string | null; retryAt: string | null; window: { startDate: string; endDate: string } } | null };
+export type CalendarItem = { id: string; nativeId?: string; date: string; endDate: string; title: string; start: string; end: string; location: string; note: string; allDay: boolean; etag?: string; editable: boolean };
+export type CalendarOption = { id: string; name: string; timezone: string; primary: boolean };
+export type CalendarWrite = { clientRequestId: string; confirmed: true; calendarId: string; generation: number; title: string; date: string; start: string; end: string; timezone: string; eventId?: string; etag?: string; deviceIdentity?: string };
+export type CalendarDelete = { kind: 'delete'; clientRequestId: string; confirmed: true; calendarId: string; generation: number; eventId: string; etag: string; deviceIdentity?: string };
+export type CalendarMutation = CalendarWrite | CalendarDelete;
+export type CalendarOperation = { clientRequestId: string; state: string; error: string | null; retryAt: string | null; event: CalendarItem | null; deletedId?: string | null };
+export function createCalendarApi(baseUrl: string) {
+  const call = createHttpClient(baseUrl, (status, code) => new AuthFailure(status, code), 'CALENDAR_UNAVAILABLE');
+  return {
+    status: (token: string) => call<CalendarStatus>('calendar/connections', 'GET', undefined, token),
+    start: (token: string) => call<{ attemptId: string; serverClientId: string }>('calendar/connections/start', 'POST', {}, token),
+    exchange: (token: string, attemptId: string, serverAuthCode: string) => call<CalendarStatus>('calendar/connections/exchange', 'POST', { attemptId, serverAuthCode, consent: true }, token),
+    disconnect: (token: string) => call('calendar/connections', 'DELETE', undefined, token),
+    calendars: (token: string, pageToken?: string) => call<{ items: CalendarOption[]; nextPageToken: string | null }>('calendar/calendars/list', 'POST', { ...(pageToken ? { pageToken } : {}) }, token),
+    select: (token: string, calendarId: string) => call<CalendarStatus>('calendar/calendars/select', 'POST', { calendarId }, token),
+    events: (token: string) => call<CalendarStatus & { items: CalendarItem[] }>('calendar/events', 'GET', undefined, token),
+    sync: (token: string, startDate: string, endDate: string) => call<CalendarStatus & { accepted: boolean }>('calendar/sync', 'POST', { startDate, endDate }, token),
+    write: (token: string, input: CalendarWrite) => call<CalendarOperation>('calendar/events', 'POST', input, token),
+    remove: (token: string, input: CalendarDelete) => { const { kind, deviceIdentity, ...dto } = input; return call<CalendarOperation>('calendar/events/delete', 'POST', dto, token); },
+    operation: (token: string, id: string) => call<CalendarOperation>('calendar/operations/' + id, 'GET', undefined, token),
+    retryDelete: (token: string, id: string) => call<CalendarOperation>('calendar/operations/' + id + '/retry', 'POST', {}, token),
+  };
+}
+export async function authorizeCalendar(serverClientId: string) {
+  if (Platform.OS !== 'android') throw new AuthFailure(503, 'CALENDAR_ANDROID_REQUIRED');
+  const { requireOptionalNativeModule } = await import('expo-modules-core');
+  const native = requireOptionalNativeModule<{ authorize(id: string): Promise<{ serverAuthCode: string }> }>('LensCalendar');
+  if (!native) throw new AuthFailure(503, 'CALENDAR_NATIVE_REBUILD_REQUIRED');
+  return native.authorize(serverClientId);
+}
