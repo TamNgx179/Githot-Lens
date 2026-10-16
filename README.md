@@ -13,7 +13,7 @@
 
 Calendar có source cấp quyền Android riêng, chọn lịch sở hữu, đọc cache, tạo/sửa sự kiện thường có xác nhận và worker Redis/BullMQ chạy riêng. Google sign-in vẫn chỉ xác thực Lens. Kết nối Google thật cần cấu hình và kiểm thử sau cấp quyền, test giả lập không thay nghiệm thu provider.
 
-Chat AI, OCR/PDF, RAG, lịch thiết bị, xử lý tài liệu dài, admin và CI/CD vẫn có các phần chưa hoàn thiện. Worker hiện chỉ xử lý Calendar, không giả xử lý tài liệu hoặc gửi push hoàn tất.
+Chat AI, OCR/PDF, RAG, xử lý tài liệu dài, admin và CI/CD vẫn có các phần chưa hoàn thiện. Định hướng AI là chạy local dùng Gemini Free và demo giảng viên dùng GPT qua Codex theo cách Hermes Agent, chọn bằng `AI_PROVIDER`. Worker hiện chỉ xử lý Calendar với concurrency tối đa 3 job, không giả xử lý tài liệu hoặc gửi push hoàn tất.
 
 Project chưa được nghiệm thu bản release hoặc sẵn sàng phát hành Google Play.
 

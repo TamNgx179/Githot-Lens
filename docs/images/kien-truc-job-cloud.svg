@@ -44,8 +44,8 @@
 <rect x="1301" y="337" width="259" height="148" rx="9" fill="#fff0e4" stroke="#e1b48f"/><text x="1317" y="368" font-size="23" font-weight="700" fill="#924b19">Google Calendar</text>
 <text x="1317" y="426" font-size="19">API tạo / đọc · webhook</text>
 <text x="1317" y="454" font-size="19">Sync token · nguồn chuẩn</text>
-<rect x="1301" y="508" width="259" height="100" rx="9" fill="#fff0e4" stroke="#e1b48f"/><text x="1317" y="539" font-size="23" font-weight="700" fill="#924b19">Gemini API</text>
-<text x="1317" y="597" font-size="19">Chat / phân tích tài liệu</text>
+<rect x="1301" y="508" width="259" height="100" rx="9" fill="#fff0e4" stroke="#e1b48f"/><text x="1317" y="539" font-size="23" font-weight="700" fill="#924b19">AI: Gemini / Codex</text>
+<text x="1317" y="597" font-size="19">Local Gemini · demo GPT</text>
 <rect x="1301" y="631" width="259" height="120" rx="9" fill="#fff0e4" stroke="#e1b48f"/><text x="1317" y="662" font-size="23" font-weight="700" fill="#924b19">FCM / SMTP</text>
 <text x="1317" y="720" font-size="19">Thông báo đẩy · email</text>
 <text x="1317" y="748" font-size="19">Token / thiết bị · delivery</text>
