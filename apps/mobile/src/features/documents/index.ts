@@ -8,5 +8,10 @@ export { ATTACHMENT_LIMITS, validateAttachments } from './services/attachment-va
 export { selectDevicePolicy, type DeviceState, type ProcessingPolicy } from './services/device-policy';
 export { DevicePolicyController } from './services/device-policy-controller';
 export { createRagChunks, resolveCitation } from './services/rag-chunking';
+export { DocumentImportController, type DocumentImportOptions, type ImportItem, type ImportItemStatus, type PickedFile } from './services/document-import-controller';
+export { RagIndexService, type RagIndexClient, type RagIndexConsent, type RagIndexState, type RagIndexPhase } from './services/rag-index-service';
+export { createNativeDocumentSource, type NativeSourceOptions } from './services/native-document-source';
+export { createDeviceSampler, readAvailableStorage, toDeviceState } from './services/device-state-reader';
+export { readCapabilities, type LensDocumentsBinding, type NativeCapabilities } from './services/native-binding';
 export { ingestText, selectPages } from './services/text-ingestion';
 export type { DocumentPage, DocumentSession, DocumentStore, LocalDocument, SelectedContent } from './types/document.types';
