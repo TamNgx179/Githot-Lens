@@ -107,6 +107,9 @@ export class CalendarWorkerRuntime {
         await this.calendar.jobs.updateOne(filter, { $set: { state: active ? 'waiting' : 'cancelled', dueAt: new Date(Date.now() + 1000 + Math.floor(Math.random() * 500)) }, $unset: { lease: 1, leaseUntil: 1 } }); return;
       }
       if (!await this.calendar.users.exists({ _id: job.userId, status: 'active' })) { await this.calendar.disconnect(job.userId); return; }
+      if (c.pauseUntil && c.pauseUntil.getTime() > Date.now()) {
+        await this.calendar.jobs.updateOne(filter, { $set: { state: 'waiting', dueAt: c.pauseUntil }, $unset: { lease: 1, leaseUntil: 1 } }); return;
+      }
       let token = await this.calendar.access(c), refreshed401 = false;
       const call = async (path: string, method = 'GET', body?: object, etag?: string, cost = 1) => {
         await this.assertOwner();
@@ -138,7 +141,7 @@ export class CalendarWorkerRuntime {
         try {
           const existing = await call(`${base}/${encodeURIComponent(job.eventId!)}`);
           absent = existing.status === 'cancelled';
-          if (!absent && (!toCalendarView(existing, c.timezone || 'UTC')?.editable || existing.etag !== job.etag)) throw new CalendarFailure('EVENT_CONFLICT', 412);
+          if (!absent && (!toCalendarView(existing, c.timezone || 'UTC')?.editable || existing.etag !== job.etag || !validMutationScope(existing, job.payload?._lens))) throw new CalendarFailure('EVENT_CONFLICT', 412);
         } catch (error) {
           if (error instanceof CalendarFailure && error.code === 'EVENT_GONE') {
             // A missing calendar can also be a 404. Confirm source permission before treating absence as success.
@@ -165,7 +168,7 @@ export class CalendarWorkerRuntime {
             } else {
               if (job.unknown && sameWrite(existing, job.payload!)) result = existing;
               else {
-                if (!toCalendarView(existing, c.timezone || 'UTC')?.editable || existing.etag !== job.etag) throw new CalendarFailure('EVENT_CONFLICT', 412);
+                if (!toCalendarView(existing, c.timezone || 'UTC')?.editable || existing.etag !== job.etag || !validMutationScope(existing, job.payload?._lens) || existing.eventLabelId && 'colorId' in job.payload!) throw new CalendarFailure('EVENT_CONFLICT', 412);
               }
             }
           } catch (error) { if (!(job.kind === 'create' && error instanceof CalendarFailure && error.code === 'EVENT_GONE')) throw error; }
@@ -173,12 +176,13 @@ export class CalendarWorkerRuntime {
         if (!result) {
           // Persist unknown BEFORE dispatch: a crash after provider accepted cannot cause blind resend.
           await this.calendar.jobs.updateOne(filter, { $set: { unknown: true } });
-          result = job.kind === 'create' ? await call(base, 'POST', { ...job.payload, id: job.eventId }) :
-            await call(`${base}/${encodeURIComponent(job.eventId!)}`, 'PATCH', job.payload, job.etag, 3);
+          const { _lens, ...providerPayload } = job.payload!;
+          result = job.kind === 'create' ? await call(base, 'POST', { ...providerPayload, id: job.eventId }) :
+            await call(`${base}/${encodeURIComponent(job.eventId!)}`, 'PATCH', providerPayload, job.etag, 3);
         }
         await this.finishWrite(job, lease, result);
       } else {
-        const fields = 'nextPageToken,nextSyncToken,items(id,etag,status,summary,description,location,start,end,recurrence,recurringEventId,originalStartTime,eventType)';
+        const fields = 'nextPageToken,nextSyncToken,items(id,etag,status,summary,description,location,start,end,recurrence,recurringEventId,originalStartTime,eventType,colorId,eventLabelId)';
         const query = job.kind === 'sync' ? new URLSearchParams({ maxResults: '250', singleEvents: 'false', showDeleted: 'true',
           fields,
           ...(job.baseSyncToken ? { syncToken: job.baseSyncToken } : {}), ...(job.pageToken ? { pageToken: job.pageToken } : {}) }) :
@@ -191,12 +195,15 @@ export class CalendarWorkerRuntime {
       }
     } catch (cause) {
       const error = cause instanceof CalendarFailure ? cause : new CalendarFailure('TRANSPORT_UNAVAILABLE');
+      const rateDue = error.code === 'RATE_LIMITED' ? new Date(Date.now() + recoveryDelay(job.retries, error.retryAfterMs)) : null;
+      // Connection admission survives a job deadline/terminal state and applies to other jobs too.
+      if (rateDue && c) await this.calendar.connections.updateOne({ userId: job.userId, generation: job.generation, lease }, { $max: { pauseUntil: rateDue } });
       if (error.code === 'CURSOR_EXPIRED' && job.kind === 'sync' && job.baseSyncToken) {
         await this.calendar.jobs.updateOne(filter, { $set: { state: 'pending', snapshot: randomUUID(), retries: 0, dueAt: new Date() }, $unset: { pageToken: 1, baseSyncToken: 1, lease: 1, leaseUntil: 1 } });
       } else if (error.code === 'EVENT_DUPLICATE' && job.kind === 'create' && job.retries < 3) {
         await this.calendar.jobs.updateOne(filter, { $set: { state: 'waiting', unknown: true, dueAt: new Date(Date.now() + recoveryDelay(job.retries)) }, $inc: { retries: 1 }, $unset: { lease: 1, leaseUntil: 1 } });
       } else if ((retryable(error.code) || error.unknown) && job.retries < 3) {
-        await this.calendar.jobs.updateOne(filter, { $set: { state: 'waiting', error: error.code, dueAt: new Date(Date.now() + recoveryDelay(job.retries, error.retryAfterMs)) }, $inc: { retries: 1 }, $unset: { lease: 1, leaseUntil: 1 } });
+        await this.calendar.jobs.updateOne(filter, { $set: { state: 'waiting', error: error.code, dueAt: rateDue || new Date(Date.now() + recoveryDelay(job.retries, error.retryAfterMs)) }, $inc: { retries: 1 }, $unset: { lease: 1, leaseUntil: 1 } });
       } else {
         const paused = ['QUOTA_PAUSED', 'RECONNECT_REQUIRED', 'PERMISSION_REQUIRED'].includes(error.code);
         // Close global admission before publishing paused status, not afterwards.
@@ -256,10 +263,12 @@ export class CalendarWorkerRuntime {
           const latest = await this.calendar.connections.findOne({ userId: job.userId, generation: job.generation }).session(session);
           if (latest?.viewWindow && (JSON.stringify(latest.viewWindow) !== JSON.stringify(job.payload) || Boolean(latest.viewHintAt && job.createdAt && latest.viewHintAt > job.createdAt))) {
             const next = this.calendar.makeJob(latest, 'view', latest.viewWindow);
-            next.dueAt = new Date(Math.max(Date.now(), latest.cooldownUntil?.getTime() || 0));
+            const manualRange = JSON.stringify(latest.viewManual) === JSON.stringify(latest.viewWindow) && JSON.stringify(latest.viewWindow) !== JSON.stringify(job.payload);
+            next.dueAt = new Date(Math.max(Date.now(), manualRange ? 0 : latest.cooldownUntil?.getTime() || 0));
             await this.calendar.connections.updateOne({ userId: job.userId, generation: job.generation }, { $set: { cooldownUntil: new Date(next.dueAt.getTime() + 60000) } }, { session });
             await this.calendar.jobs.create([next], { session });
           }
+          await this.calendar.connections.updateOne({ userId: job.userId, generation: job.generation }, { $unset: { viewManual: 1 } }, { session });
         }
       }
     });
@@ -274,6 +283,10 @@ export class CalendarWorkerRuntime {
       if (!changed.matchedCount) throw new CalendarFailure('JOB_LEASE_LOST');
       await this.calendar.jobs.updateMany({ userId: job.userId, generation: job.generation, kind: 'view', state: { $in: ['pending', 'waiting'] } }, { $set: { state: 'cancelled' } }, { session });
       await this.calendar.cache.deleteMany({ userId: job.userId, generation: job.generation, eventId: job.eventId }, { session });
+      if (job.payload?._lens?.scope === 'series') {
+        await this.calendar.cache.deleteMany({ userId: job.userId, generation: job.generation, 'data.recurringEventId': job.eventId }, { session });
+      }
+      if (c.viewWindow && job.payload?._lens) await this.calendar.jobs.create([this.calendar.makeJob(c, 'view', c.viewWindow)], { session });
     });
   }
   async finishWrite(job: CalendarJob, lease: string, event: any) {
@@ -289,8 +302,12 @@ export class CalendarWorkerRuntime {
       // A pre-write, partially paginated view must not later replace this confirmed event.
       await this.calendar.jobs.updateMany({ userId: job.userId, generation: job.generation, kind: 'view', state: { $in: ['pending', 'waiting'] } },
         { $set: { state: 'cancelled' } }, { session });
-      await this.calendar.cache.updateOne({ userId: job.userId, generation: job.generation, kind: 'view', snapshot: revision, eventId: event.id },
+      if (!event.recurrence?.length) await this.calendar.cache.updateOne({ userId: job.userId, generation: job.generation, kind: 'view', snapshot: revision, eventId: event.id },
         { $set: { calendarId: job.calendarId, data: safeEvent(event), expiresAt: new Date(Date.now() + 7 * 86400000) } }, { upsert: true, session });
+      if (event.recurrence?.length || job.payload?._lens) {
+        await this.calendar.cache.deleteMany({ userId: job.userId, generation: job.generation, kind: 'view', 'data.recurringEventId': event.id }, { session });
+        if (c.viewWindow) await this.calendar.jobs.create([this.calendar.makeJob(c, 'view', c.viewWindow)], { session });
+      }
     });
   }
   async stop() {
@@ -300,10 +317,22 @@ export class CalendarWorkerRuntime {
   }
 }
 function sameWrite(event: any, payload: any) {
-  return event.summary === payload.summary && Date.parse(event.start?.dateTime) === Date.parse(payload.start?.dateTime) && Date.parse(event.end?.dateTime) === Date.parse(payload.end?.dateTime);
+  const boundary = (actual: any, expected: any) => expected.date ? actual?.date === expected.date && !actual?.dateTime :
+    !actual?.date && Date.parse(actual?.dateTime) === Date.parse(expected.dateTime) && (!expected.timeZone || actual?.timeZone === expected.timeZone);
+  return event.summary === payload.summary && boundary(event.start, payload.start) && boundary(event.end, payload.end) &&
+    (payload.recurrence === undefined || canonicalRules(event.recurrence) === canonicalRules(payload.recurrence)) &&
+    (payload.colorId === undefined || (event.colorId || null) === (payload.colorId || null));
+}
+function canonicalRules(lines: unknown) {
+  return JSON.stringify((Array.isArray(lines) ? lines : []).map(line => typeof line === 'string' ? line.replace(/^RRULE:/, '').split(';').filter(part => part !== 'INTERVAL=1' && part !== 'WKST=MO').map(part => part.startsWith('BYDAY=') ? 'BYDAY=' + part.slice(6).split(',').sort().join(',') : part).sort().join(';') : 'INVALID').sort());
+}
+function validMutationScope(event: any, scope: any) {
+  if (event.recurringEventId) return scope?.scope === 'instance' && scope.originalStartTime === (event.originalStartTime?.dateTime || event.originalStartTime?.date);
+  if (event.recurrence?.length) return scope?.scope === 'series';
+  return !scope;
 }
 function safeEvent(event: any) {
-  const safe = Object.fromEntries(['id', 'etag', 'summary', 'description', 'location', 'start', 'end', 'status', 'recurrence', 'recurringEventId', 'originalStartTime', 'eventType'].filter(key => event[key] !== undefined).map(key => [key, event[key]]));
+  const safe = Object.fromEntries(['id', 'etag', 'summary', 'description', 'location', 'start', 'end', 'status', 'recurrence', 'recurringEventId', 'originalStartTime', 'eventType', 'colorId', 'eventLabelId'].filter(key => event[key] !== undefined).map(key => [key, event[key]]));
   for (const key of ['summary', 'description', 'location']) if (typeof safe[key] === 'string' && safe[key].length > 4000) safe[key] = safe[key].slice(0, 4000) + '…';
   return safe;
 }

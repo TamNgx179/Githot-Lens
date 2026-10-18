@@ -6,11 +6,14 @@ import { useAuth } from '../../auth/context/AuthProvider';
 import { calendarApi as api } from '../services/calendar-runtime';
 import { authorizeCalendar, type CalendarItem, type CalendarMutation, type CalendarOperation, type CalendarOption, type CalendarStatus } from '../services/calendar-api';
 import { calendarRange, weekDates } from '../model/calendar-model';
+import type { CalendarColor } from '../model/calendar-options';
+import { refreshGate } from '../model/refresh-policy';
 
 export function useCalendar(selected: string, enabled = true) {
   const { manager, user } = useAuth(), focused = useIsFocused();
   const [status, setStatus] = useState<CalendarStatus | null>(null), [events, setEvents] = useState<CalendarItem[]>([]);
   const [options, setOptions] = useState<CalendarOption[]>([]), [page, setPage] = useState<string | null>(null);
+  const [colors, setColors] = useState<CalendarColor[]>([]), [colorError, setColorError] = useState(false), [colorsLoading, setColorsLoading] = useState(false);
   type Notice = { scope: string; code: string; kind: 'read' | 'sync'; freshness: string | null };
   const [busy, setBusy] = useState(false), [actionNotice, setActionNotice] = useState<{ scope: string; code: string } | null>(null);
   const [readNotice, setReadNotice] = useState<Notice | null>(null), [operation, setOperation] = useState<CalendarOperation | null>(null);
@@ -20,6 +23,9 @@ export function useCalendar(selected: string, enabled = true) {
   const [syncExpired, setSyncExpired] = useState('');
   const [syncCooldown, setSyncCooldown] = useState(false);
   const [manualFeedback, setManualFeedback] = useState<{ scope: string; id?: string } | null>(null);
+  const [refreshReceipt, setRefreshReceipt] = useState<string | null>(null);
+  const [connectionProgress, setConnectionProgress] = useState<{ scope: string; phase: 'starting' | 'choosing' | 'exchanging' | 'selecting' } | null>(null);
+  const manualSync = useRef<{ scope: string; id: string; baseline: string | null } | null>(null);
   const currentDate = useRef(selected); currentDate.current = selected;
   const scope = `${user?.id}:${selected}:${enabled}:${focused}`;
   const epoch = useRef({ scope, value: 0 });
@@ -30,6 +36,18 @@ export function useCalendar(selected: string, enabled = true) {
   if (actionEpoch.current.key !== actionKey) actionEpoch.current = { key: actionKey, value: actionEpoch.current.value + 1 };
   const actionScope = `${actionKey}:${actionEpoch.current.value}`, activeActionScope = useRef(actionScope); activeActionScope.current = actionScope;
   const latestStatus = useRef(status); latestStatus.current = status;
+  const clock = useRef({ status, at: performance.now() });
+  const [, tick] = useState(0);
+  const rememberStatus = (value: CalendarStatus) => {
+    latestStatus.current = value; clock.current = { status: value, at: performance.now() }; setStatus(value);
+  };
+  const currentGate = () => refreshGate(latestStatus.current, clock.current.status === latestStatus.current ? performance.now() - clock.current.at : 0);
+  const gate = currentGate();
+  useEffect(() => {
+    if (!enabled || !focused || !gate.remaining) return;
+    const timer = setInterval(() => { tick(value => value + 1); if (!currentGate().remaining) clearInterval(timer); }, 1000);
+    return () => clearInterval(timer);
+  }, [enabled, focused, status]);
   const readSequence = useRef(0);
   const actionError = actionNotice?.scope === actionScope ? actionNotice.code : null;
   const readError = readNotice?.scope === ticketScope ? readNotice.code : null;
@@ -42,7 +60,8 @@ export function useCalendar(selected: string, enabled = true) {
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
     pending.current = null; receipts.current.clear(); deleted.current.clear(); cachedVersion.current = '';
-    setStatus(null); setEvents([]); setOperation(null); setOptions([]); setPage(null);
+    manualSync.current = null; setRefreshReceipt(null);
+    setStatus(null); setEvents([]); setOperation(null); setOptions([]); setPage(null); setColors([]);
   }, [user?.id]);
   const codeOf = (cause: unknown) => (cause as { code?: string })?.code || 'CALENDAR_UNAVAILABLE';
   const fail = (cause: unknown, ticket = activeActionScope.current) => {
@@ -66,8 +85,14 @@ export function useCalendar(selected: string, enabled = true) {
         if (items.some(item => item.id === id && item.etag === receipt.event.etag) || Date.parse(result.lastSyncedAt || '') > receipt.at) receipts.current.delete(id);
         else { const index = items.findIndex(item => item.id === id); if (index >= 0) items[index] = receipt.event; else items.push(receipt.event); }
       }
-      recovered(ticket, result); latestStatus.current = result; cachedVersion.current = version(result); setStatus(result);
-      setEvents(items.filter(item => { const tombstone = deleted.current.get(item.id); return !tombstone || tombstone.calendarId !== result.calendarId || tombstone.generation !== result.generation; }));
+      recovered(ticket, result); cachedVersion.current = version(result); rememberStatus(result);
+      const manual = manualSync.current;
+      if (manual?.scope === ticket && result.syncJob?.id === manual.id) {
+        if (result.syncJob.state === 'done' && result.lastSyncedAt && result.lastSyncedAt !== manual.baseline && !result.error) {
+          setRefreshReceipt(`${ticket}:${manual.id}`); manualSync.current = null;
+        } else if (['failed', 'paused', 'cancelled', 'unknown'].includes(result.syncJob.state)) manualSync.current = null;
+      }
+      setEvents(items.filter(item => { const tombstone = deleted.current.get(item.id) || (item.recurringEventId ? deleted.current.get(item.recurringEventId) : undefined); return !tombstone || tombstone.calendarId !== result.calendarId || tombstone.generation !== result.generation; }));
     }
     return result;
   };
@@ -85,6 +110,7 @@ export function useCalendar(selected: string, enabled = true) {
     }
   };
   const refresh = async (manual = true) => {
+    if (!alive.current || !visible.current.enabled || !visible.current.focused || manual && currentGate().blocked) return;
     if (lock.current) { refreshQueued.current = Boolean(refreshQueued.current || manual); return; }
     const refreshScope = activeScope.current;
     if (manual) setManualFeedback({ scope: refreshScope });
@@ -93,12 +119,14 @@ export function useCalendar(selected: string, enabled = true) {
     let state;
     try { state = await load(); } catch (cause) { if (manual) setManualFeedback(null); failRead(cause, ticket); return; }
     if (!alive.current || ticket !== activeScope.current) return;
+    if (currentGate().blocked) { if (manual) setManualFeedback(null); return; }
     if (state.status === 'connected' && state.calendarId) {
       const range = calendarRange(currentDate.current);
-      const result = await manager.authorized(token => api.sync(token, range.startDate, range.endDate));
-      if (alive.current && ticket === activeScope.current) { setStatus(result); setReadNotice(null); setSyncExpired(''); setSyncCooldown(!result.accepted); }
+      const result = await manager.authorized(token => api.sync(token, range.startDate, range.endDate, manual ? 'manual' : 'automatic'));
+      if (alive.current && ticket === activeScope.current) { rememberStatus(result); setReadNotice(null); setSyncExpired(''); setSyncCooldown(!result.accepted); }
       if (manual && alive.current && ticket === activeScope.current) {
         const job = result.syncJob;
+        manualSync.current = job && !currentGate().blocked ? { scope: ticket, id: job.id, baseline: state.lastSyncedAt } : null;
         setManualFeedback(job && ['pending', 'running', 'waiting'].includes(job.state) && Date.parse(job.retryAt || '') <= Date.now() ? { scope: ticket, id: job.id } : null);
       }
       if (result.accepted || pending.current) void poll();
@@ -107,19 +135,50 @@ export function useCalendar(selected: string, enabled = true) {
   };
   refreshLatest.current = refresh;
   const list = async (more = false) => {
+    const ticket = activeScope.current;
     const result = await manager.authorized(token => api.calendars(token, more ? page || undefined : undefined));
-    if (alive.current) { setOptions(previous => more ? [...previous, ...result.items] : result.items); setPage(result.nextPageToken); }
+    if (!alive.current || ticket !== activeScope.current) throw new Error('CALENDAR_SOURCE_CHANGED');
+    setOptions(previous => more ? [...previous, ...result.items] : result.items); setPage(result.nextPageToken);
+    return result;
   };
-  const connect = async () => run(async () => {
+  const activate = async (state: CalendarStatus, ticket: string) => {
+    const valid = () => alive.current && ticket === activeScope.current && visible.current.focused;
+    if (!valid()) return;
+    if (!state.calendarId) {
+      setConnectionProgress({ scope: ticket, phase: 'selecting' });
+      const choices = await list(); if (!valid()) return;
+      const primary = choices.items.find(item => item.primary);
+      if (!primary) throw new Error('CALENDAR_PRIMARY_UNAVAILABLE');
+      state = await manager.authorized(token => api.select(token, primary.id));
+      if (!valid()) return;
+      rememberStatus(state); setEvents([]);
+      const range = calendarRange(currentDate.current);
+      // Connection is confirmed after selection; initial event sync is a separate outcome.
+      void manager.authorized(token => api.sync(token, range.startDate, range.endDate, 'automatic')).then(() => { if (valid()) void poll(); }).catch(cause => failRead(cause, ticket, 'sync'));
+    }
+    return state;
+  };
+  const connect = async (accountEmail?: string) => run(async () => {
+    const ticket = activeScope.current;
+    const valid = () => alive.current && ticket === activeScope.current && visible.current.focused;
+    setConnectionProgress({ scope: ticket, phase: 'starting' });
+    try {
     const start = await manager.authorized(token => api.start(token));
-    const grant = await authorizeCalendar(start.serverClientId);
+    if (!valid()) return;
+    setConnectionProgress({ scope: ticket, phase: 'choosing' });
+    const grant = await authorizeCalendar(start.serverClientId, accountEmail);
+    if (!valid()) return;
+    setConnectionProgress({ scope: ticket, phase: 'exchanging' });
     const state = await manager.authorized(token => api.exchange(token, start.attemptId, grant.serverAuthCode));
-    if (alive.current) setStatus(state); await list();
+    if (!valid()) return;
+    rememberStatus(state); setEvents([]); setOptions([]); setColors([]);
+    return await activate(state, ticket);
+    } finally { if (alive.current && ticket === activeScope.current) setConnectionProgress(null); }
   });
   const acceptOperation = async (result: CalendarOperation, input: CalendarMutation, owner: string) => {
     if (!alive.current || owner !== activeActionScope.current || latestStatus.current?.generation !== input.generation || latestStatus.current?.calendarId !== input.calendarId) return;
     setOperation(result);
-    if (result.state === 'done' && result.event) {
+    if (result.state === 'done' && result.event && !result.event.series) {
       receipts.current.set(result.event.id, { event: result.event, owner: user!.id, calendarId: input.calendarId, generation: input.generation, at: Date.now() });
       if (receipts.current.size > 64) receipts.current.delete(receipts.current.keys().next().value!);
       setEvents(previous => [...previous.filter(item => item.id !== result.event!.id), result.event!]);
@@ -128,7 +187,7 @@ export function useCalendar(selected: string, enabled = true) {
       receipts.current.delete(result.deletedId);
       deleted.current.set(result.deletedId, { calendarId: input.calendarId, generation: input.generation });
       if (deleted.current.size > 64) deleted.current.delete(deleted.current.keys().next().value!);
-      setEvents(previous => previous.filter(item => item.id !== result.deletedId));
+      setEvents(previous => previous.filter(item => item.id !== result.deletedId && (!('scope' in input) || input.scope !== 'series' || item.recurringEventId !== result.deletedId)));
     }
     if (['done', 'cancelled'].includes(result.state) || 'kind' in input && result.state === 'failed') {
       pending.current = null; await SecureStore.deleteItemAsync(key);
@@ -200,7 +259,7 @@ export function useCalendar(selected: string, enabled = true) {
       reading = true; try {
         const latest = await manager.authorized(token => api.status(token));
         if (!alive.current || ticket !== activeScope.current || sequence !== readSequence.current) return;
-        if (version(latest) !== cachedVersion.current) await load(); else setStatus(latest);
+        if (version(latest) !== cachedVersion.current) await load(); else rememberStatus(latest);
         recovered(ticket, latest);
       } catch (cause) { if (sequence === readSequence.current) failRead(cause, ticket); } finally { reading = false; }
     };
@@ -236,14 +295,33 @@ export function useCalendar(selected: string, enabled = true) {
     return () => clearTimeout(timer);
   }, [manualFeedback?.scope, manualFeedback?.id, ticketScope]);
   useEffect(() => { if (manualFeedback?.id && !refreshing) setManualFeedback(null); }, [refreshing, manualFeedback?.id]);
-  return { status, events, options, page, busy, syncing, refreshing, syncCooldown, error: error || syncFailure, actionError, readError: readError || syncFailure, operation, connect, refresh, inspect: () => run(async () => { await load(); }),
+  return { ownerKey: user?.id || 'none', connectionPhase: connectionProgress?.scope === ticketScope ? connectionProgress.phase : null, refreshReceipt: refreshReceipt?.startsWith(`${ticketScope}:`) ? refreshReceipt : null, status, events, options, page, busy, syncing, refreshing, syncCooldown, refreshBlocked: gate.blocked, refreshUnknown: gate.unknown,
+    refreshRemaining: gate.remaining, colors, colorError, colorsLoading,
+    loadColors: async () => {
+      const ticket = activeActionScope.current, state = latestStatus.current;
+      setColorsLoading(true); setColorError(false);
+      try { const value = await manager.authorized(token => api.colors(token));
+          if (alive.current && visible.current.enabled && visible.current.focused && ticket === activeActionScope.current && state?.generation === value.generation && state.calendarId === value.calendarId && latestStatus.current?.generation === state.generation && latestStatus.current?.calendarId === state.calendarId) { setColors(value.items); return value.items; }
+      } catch { if (ticket === activeActionScope.current) setColorError(true); }
+      finally { if (alive.current && ticket === activeActionScope.current) setColorsLoading(false); }
+    },
+    inspectEvent: (id: string) => run(async () => {
+      const ticket = activeActionScope.current, state = latestStatus.current;
+      const result = await manager.authorized(token => api.inspectEvent(token, id));
+      if (alive.current && ticket === activeActionScope.current && latestStatus.current?.calendarId === state?.calendarId && latestStatus.current?.generation === state?.generation) return result;
+    }),
+    error: error || syncFailure, actionError, readError: readError || syncFailure, operation, connect, refresh,
+    inspect: () => run(async () => { const ticket = activeScope.current; const state = await manager.authorized(token => api.status(token)); if (alive.current && ticket === activeScope.current) { rememberStatus(state); return state; } }),
+    continueConnection: (expectedEmail?: string) => run(async () => { const ticket = activeScope.current; const state = await manager.authorized(token => api.status(token)); if (!alive.current || ticket !== activeScope.current) return; rememberStatus(state); if (expectedEmail && state.accountEmail !== expectedEmail) throw new Error('CALENDAR_CONNECTION_CHANGED'); if (!['connected', 'quota_paused'].includes(state.status)) throw new Error('CALENDAR_PERMISSION_REQUIRED'); return activate(state, ticket); }),
     showCalendars: () => run(() => list()), moreCalendars: () => run(() => list(true)), submit, retryOperation,
     select: (id: string) => run(async () => {
-      const state = await manager.authorized(token => api.select(token, id)); if (alive.current) { setStatus(state); setEvents([]); }
+      const ticket = activeScope.current;
+      const state = await manager.authorized(token => api.select(token, id)); if (!alive.current || ticket !== activeScope.current) return;
+      rememberStatus(state); setEvents([]);
       const range = calendarRange(currentDate.current);
-      await manager.authorized(token => api.sync(token, range.startDate, range.endDate)); void poll();
+      await manager.authorized(token => api.sync(token, range.startDate, range.endDate, 'automatic')); if (!alive.current || ticket !== activeScope.current) return; void poll();
       return state;
     }),
-    disconnect: () => run(async () => { await manager.authorized(token => api.disconnect(token)); pending.current = null; receipts.current.clear(); deleted.current.clear(); await SecureStore.deleteItemAsync(key); if (alive.current) { setOperation(null); setOptions([]); } await load(); return true; }),
+    disconnect: () => run(async () => { const ticket = activeScope.current; await manager.authorized(token => api.disconnect(token)); if (!alive.current || ticket !== activeScope.current) return; pending.current = null; receipts.current.clear(); deleted.current.clear(); await SecureStore.deleteItemAsync(key); if (!alive.current || ticket !== activeScope.current) return; setOperation(null); setOptions([]); await load(); if (alive.current && ticket === activeScope.current) return true; }),
   };
 }

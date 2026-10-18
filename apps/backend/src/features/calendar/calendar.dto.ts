@@ -1,4 +1,4 @@
-import { Equals, IsBoolean, IsInt, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, Min } from 'class-validator';
+import { Equals, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, Min } from 'class-validator';
 export class CalendarExchangeDto {
   @IsUUID() attemptId!: string;
   @IsString() @Length(1, 4096) serverAuthCode!: string;
@@ -6,6 +6,7 @@ export class CalendarExchangeDto {
 }
 export class CalendarSelectDto { @IsString() @Length(1, 1024) calendarId!: string; }
 export class CalendarSyncDto {
+  @IsOptional() @IsIn(['manual', 'automatic']) trigger?: 'manual' | 'automatic';
   @Matches(/^\d{4}-\d{2}-\d{2}$/) startDate!: string;
   @Matches(/^\d{4}-\d{2}-\d{2}$/) endDate!: string;
 }
@@ -22,6 +23,11 @@ export class CalendarWriteDto {
   @IsOptional() @IsString() @MaxLength(1024) eventId?: string;
   @IsOptional() @IsString() @Length(1, 256) etag?: string;
   @IsOptional() @IsBoolean() allDay?: boolean;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) endDate?: string;
+  @IsOptional() @IsObject() recurrence?: Record<string, unknown> | null;
+  @IsOptional() @IsString() @Length(1, 128) colorKey?: string | null;
+  @IsOptional() @IsIn(['instance', 'series']) scope?: 'instance' | 'series';
+  @IsOptional() @IsString() @Length(1, 64) originalStartTime?: string;
 }
 export class CalendarDeleteDto {
   @IsString() @Length(1, 1024) calendarId!: string;
@@ -30,4 +36,6 @@ export class CalendarDeleteDto {
   @Equals(true) confirmed!: boolean;
   @IsString() @Length(1, 1024) eventId!: string;
   @IsString() @Length(1, 256) etag!: string;
+  @IsOptional() @IsIn(['instance', 'series']) scope?: 'instance' | 'series';
+  @IsOptional() @IsString() @Length(1, 64) originalStartTime?: string;
 }

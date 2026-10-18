@@ -16,6 +16,8 @@ export class CalendarController {
   @Post('calendars/list') list(@Req() r: { user: Principal }, @Body() dto: CalendarPageDto) { return this.calendar.calendars(r.user.userId, dto.pageToken); }
   @Post('calendars/select') select(@Req() r: { user: Principal }, @Body() dto: CalendarSelectDto) { return this.calendar.select(r.user.userId, dto.calendarId); }
   @Get('events') events(@Req() r: { user: Principal }) { return this.calendar.events(r.user.userId); }
+  @Get('colors') colors(@Req() r: { user: Principal }) { return this.calendar.colors(r.user.userId); }
+  @Get('events/:id') inspectEvent(@Req() r: { user: Principal }, @Param('id') id: string) { return this.calendar.inspectEvent(r.user.userId, id); }
   @Post('events') write(@Req() r: { user: Principal }, @Body() dto: CalendarWriteDto) { return this.calendar.write(r.user.userId, dto); }
   @Post('events/delete') remove(@Req() r: { user: Principal }, @Body() dto: CalendarDeleteDto) { return this.calendar.remove(r.user.userId, dto); }
   @Post('sync') sync(@Req() r: { user: Principal }, @Body() dto: CalendarSyncDto) { return this.calendar.requestSync(r.user.userId, dto); }

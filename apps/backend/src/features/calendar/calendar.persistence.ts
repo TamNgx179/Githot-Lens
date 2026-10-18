@@ -6,7 +6,7 @@ export interface CalendarConnection {
   userId: string; generation: number; status: string; credentials?: string; quotaIdentity?: string;
   calendarId?: string; calendarName?: string; accountEmail?: string; timezone?: string;
   syncToken?: string; syncRevision?: string; viewRevision?: string;
-  viewWindow?: { startDate: string; endDate: string }; watchDueAt?: Date;
+  viewWindow?: { startDate: string; endDate: string }; viewManual?: { startDate: string; endDate: string }; watchDueAt?: Date;
   lastSeenAt?: Date; syncLastSyncedAt?: Date; viewLastSyncedAt?: Date;
   nextSyncAt?: Date; cooldownUntil?: Date; lease?: string; leaseUntil?: Date;
   lastSyncedAt?: Date; pauseUntil?: Date; error?: string; updatedAt?: Date; viewHintAt?: Date;
@@ -32,7 +32,7 @@ const connection = new Schema<CalendarConnection>({
   quotaIdentity: String,
   calendarId: String, calendarName: String, accountEmail: String, timezone: String, syncToken: { type: String, select: false },
   syncRevision: String, viewRevision: String, nextSyncAt: Date, cooldownUntil: Date,
-  viewWindow: Schema.Types.Mixed, watchDueAt: Date, viewHintAt: Date,
+  viewWindow: Schema.Types.Mixed, viewManual: Schema.Types.Mixed, watchDueAt: Date, viewHintAt: Date,
   lastSeenAt: Date, syncLastSyncedAt: Date, viewLastSyncedAt: Date,
   lease: String, leaseUntil: Date, lastSyncedAt: Date, pauseUntil: Date, error: String,
 }, { timestamps: true, collection: 'calendar_connections' });

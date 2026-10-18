@@ -35,10 +35,12 @@ class DeviceCalendars(private val context: Context) {
   fun calendars(): List<Map<String, Any>> {
     requireRead()
     val result = mutableListOf<Map<String, Any>>()
-    resolver.query(CalendarContract.Calendars.CONTENT_URI, arrayOf("_id", "calendar_displayName", "calendar_timezone", "calendar_access_level", "account_type", "account_name"), null, null, "_id ASC")?.use { cursor ->
+    resolver.query(CalendarContract.Calendars.CONTENT_URI, arrayOf("_id", "calendar_displayName", "calendar_timezone", "calendar_access_level", "account_type", "account_name", "visible", "sync_events"), null, null, "_id ASC")?.use { cursor ->
       while (cursor.moveToNext()) {
         check(result.size < 100) { "DEVICE_CALENDAR_TOO_MANY_CALENDARS" }
         result.add(mapOf("id" to cursor.getLong(0).toString(), "identity" to hash("${cursor.getLong(0)}:${cursor.getString(4)}:${cursor.getString(5)}"), "name" to (cursor.getString(1) ?: "Calendar"), "timezone" to (cursor.getString(2)?.takeIf { TimeZone.getAvailableIDs().contains(it) } ?: TimeZone.getDefault().id), "writable" to (cursor.getInt(3) >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR), "localOnly" to (cursor.getString(4) == CalendarContract.ACCOUNT_TYPE_LOCAL)))
+        // Account identity is separate from the user-renamable calendar display name.
+        result[result.lastIndex] = result.last() + mapOf("accountName" to (cursor.getString(5) ?: ""), "accountType" to (cursor.getString(4) ?: ""), "visible" to (cursor.getInt(6) != 0), "syncEvents" to (cursor.getInt(7) != 0))
       }
     } ?: throw IllegalStateException("DEVICE_CALENDAR_UNAVAILABLE")
     return result

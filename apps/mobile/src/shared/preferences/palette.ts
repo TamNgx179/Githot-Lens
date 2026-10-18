@@ -1,6 +1,6 @@
 // Orange & Cream: inspired by Figma Peach Cream, with deeper action colors for contrast.
 export const destructiveColors = { background: '#B3261E', foreground: '#FFFFFF' };
-export const navigationColors = { light: '#FFFCF9', dark: '#251C16' };
+export const navigationColors = { light: '#FFFFFF', dark: '#251C16' };
 // Decorative toggle colors: Figma sky/sun/moon reference; flags retain their real colors.
 export const toggleColors = {
   sky: '#177AF5', skyLayer: '#4899FA', cloud: '#FFFFFF', sun: '#ECCD2D',
@@ -27,3 +27,5 @@ export const darkPalette = {
   inverseSurface: '#F6EEE8', inverseOnSurface: '#352C27', inversePrimary: '#C14B12',
   elevation: { level0: 'transparent', level1: '#2C2018', level2: '#33241B', level3: '#3A281D', level4: '#3D2A1F', level5: '#432D21' },
 };
+/** Unselected calendar color-picker affordance, not a provider event color. */
+export const calendarColorAffordance = '#90CAF9';

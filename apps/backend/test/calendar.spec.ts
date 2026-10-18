@@ -38,6 +38,7 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
       await quota.reserve(userId, cost); calls.push({ path, method, body, etag, cost });
       if (handler) return handler(path, method, body);
       if (failure) throw failure;
+      if (path === 'colors') return { event: { '1': { background: '#039be5' }, '2': { background: '#d50000' } } };
       if (path === 'users/me/calendarList/primary' || path === 'users/me/calendarList/owned') return { id: 'owned', summary: 'Synthetic owned calendar', accessRole: 'owner', timeZone: 'UTC' };
       if (path === 'users/me/calendarList/foreign') return { id: 'foreign', accessRole: 'reader', timeZone: 'UTC' };
       if (path.startsWith('users/me/calendarList?')) return { items: [{ id: 'owned', summary: 'Owned', accessRole: 'owner', timeZone: 'UTC' }, { id: 'foreign', accessRole: 'reader' }] };
@@ -77,6 +78,88 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     await post('calendars/select', a.accessToken, { calendarId: 'owned' }).expect(201); return start;
   }
   const input = (): CalendarWriteDto => ({ clientRequestId: randomUUID(), confirmed: true, calendarId: 'owned', generation: 2, title: 'Synthetic meeting', date: '2026-10-13', start: '09:00', end: '10:00', timezone: 'UTC' });
+  it('does not publish an automatic scheduling cooldown as manual quota exhaustion', async () => {
+    const a = await account(); await connect(a);
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { cooldownUntil: new Date(Date.now() + 60000) } });
+    const result = await service.status(a.user.id);
+    expect(result.retryAt).toBeNull();
+  });
+  it('publishes the latest refresh deadline with server time and never guesses an unknown quota reset', async () => {
+    const a = await account(); await connect(a);
+    const pauseUntil = new Date(Date.now() + 180000), cooldownUntil = new Date(Date.now() + 60000);
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { status: 'quota_paused', error: 'RATE_LIMITED', pauseUntil, cooldownUntil } });
+    expect((await service.status(a.user.id)).retryAt).toEqual(pauseUntil);
+    const later = new Date(Date.now() + 300000);
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { cooldownUntil: later } });
+    const known = await service.status(a.user.id);
+    expect(known.retryAt).toEqual(pauseUntil); expect(Number.isFinite(Date.parse(known.serverNow))).toBe(true);
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { error: 'QUOTA_PAUSED' } });
+    const count = calls.length;
+    expect((await service.status(a.user.id)).retryAt).toBeNull(); expect(calls).toHaveLength(count);
+  });
+  it.each<[string, Record<string, number>, string]>([
+    ['2026-10-31', { monthDay: -1 }, 'BYMONTHDAY=-1'],
+    ['2026-10-13', { ordinal: 2, weekday: 2 }, 'BYDAY=2TU'],
+    ['2026-10-13', { monthDay: 13 }, 'BYMONTHDAY=13'],
+  ])('writes and reads one source-native monthly series at %s', async (date, selector, encoded) => {
+    const a = await account(); await connect(a);
+    const dto = { ...input(), date, endDate: date, recurrence: { frequency: 'monthly', interval: 1, ...selector, count: 3 } };
+    const result = (await post('events', a.accessToken, dto).expect(201)).body;
+    const id = createHash('sha256').update(a.user.id + ':' + result.clientRequestId).digest('hex');
+    const job = await service.jobs.findById(id).select('+payload');
+    expect(job?.payload?.recurrence[0]).toContain(encoded);
+    await post('events', a.accessToken, { ...dto, recurrence: { frequency: 'monthly', interval: 2, ...selector, count: 3 } }).expect(409);
+    await startWorker(); await state(id, 'done');
+    expect(calls.filter(call => call.method === 'POST' && call.path.endsWith('/events'))).toHaveLength(1);
+    expect((await service.operation(a.user.id, result.clientRequestId)).event?.recurrence).toEqual(dto.recurrence);
+  });
+  it('rejects off-pattern and conflicting monthly selectors without accepting source writes', async () => {
+    const a = await account(); await connect(a);
+    for (const selector of [{ monthDay: -1 }, { ordinal: 3, weekday: 2 }, { ordinal: 2, weekday: 8 }, { monthDay: 13, ordinal: 2, weekday: 2 }, { monthDay: 0 }]) {
+      await post('events', a.accessToken, { ...input(), recurrence: { frequency: 'monthly', interval: 1, ...selector } }).expect(400);
+    }
+    expect(await service.jobs.countDocuments({ kind: 'create' })).toBe(0); expect(calls.some(call => call.method !== 'GET')).toBe(false);
+  });
+  it('guards palette and event-inspection routes, using the active source only', async () => {
+    await request(app.getHttpServer()).get('/v1/calendar/colors').expect(401);
+    await request(app.getHttpServer()).get('/v1/calendar/events/master').expect(401);
+    const a = await account(), b = await account(); await connect(a);
+    const palette = (await request(app.getHttpServer()).get('/v1/calendar/colors').auth(a.accessToken, { type: 'bearer' }).expect(200)).body;
+    expect(palette).toMatchObject({ calendarId: 'owned', generation: 2, items: [{ key: '1', color: '#039be5' }, { key: '2', color: '#d50000' }] });
+    await request(app.getHttpServer()).get('/v1/calendar/colors').auth(b.accessToken, { type: 'bearer' }).expect(409);
+    await request(app.getHttpServer()).get('/v1/calendar/events/not-a-known-event').auth(a.accessToken, { type: 'bearer' }).expect(404);
+    // Transport errors are not resource enumeration; no tokens/event bodies in response.
+    expect(calls.some(call => call.path.includes('not-a-known-event'))).toBe(true);
+  });
+  it('stores one all-day recurring master with exclusive dates and provider color, rejecting changed replay', async () => {
+    const a = await account(); await connect(a);
+    const dto = { ...input(), allDay: true, endDate: '2026-10-14', recurrence: { frequency: 'daily', interval: 2, count: 3 }, colorKey: '1' };
+    const result = (await post('events', a.accessToken, dto).expect(201)).body;
+    const job = await service.jobs.findById(createHash('sha256').update(a.user.id + ':' + dto.clientRequestId).digest('hex')).select('+payload');
+    expect(job?.payload).toMatchObject({ start: { date: dto.date }, end: { date: '2026-10-15' }, recurrence: ['RRULE:FREQ=DAILY;INTERVAL=2;WKST=MO;COUNT=3'], colorId: '1' });
+    expect(job?.payload?.start.dateTime).toBeUndefined();
+    await post('events', a.accessToken, { ...dto, colorKey: '2' }).expect(409);
+    await startWorker(); await state(job!._id, 'done');
+    expect(calls.filter(call => call.method === 'POST' && call.path.endsWith('/events'))).toHaveLength(1);
+    expect((await service.operation(a.user.id, result.clientRequestId)).event).toMatchObject({ allDay: true, series: true, colorKey: '1' });
+  });
+  it('rejects invalid recurrence, color and source generation before accepting a write', async () => {
+    const a = await account(); await connect(a);
+    await post('events', a.accessToken, { ...input(), recurrence: { frequency: 'daily', interval: 0 } }).expect(400);
+    await post('events', a.accessToken, { ...input(), recurrence: { frequency: 'weekly', interval: 1, weekdays: [3] } }).expect(400);
+    await post('events', a.accessToken, { ...input(), colorKey: 'not-in-source' }).expect(400);
+    await post('events', a.accessToken, { ...input(), generation: 1 }).expect(409);
+    await post('events', a.accessToken, { ...input(), recurrence: { frequency: 'daily', interval: 1, raw: 'RRULE:FREQ=SECONDLY' } }).expect(400);
+    expect(await service.jobs.countDocuments({ kind: 'create' })).toBe(0);
+  });
+  it('requires explicit scope and original anchor before modifying a recurring occurrence', async () => {
+    const a = await account(); await connect(a);
+    provider.set('instance', { id: 'instance', etag: '"instance"', recurringEventId: 'master', originalStartTime: { date: '2026-10-13' }, start: { date: '2026-10-13' }, end: { date: '2026-10-14' }, summary: 'Original' });
+    const dto = { ...input(), allDay: true, eventId: 'instance', etag: '"instance"', scope: 'instance', originalStartTime: '2026-10-12' };
+    const result = (await post('events', a.accessToken, dto).expect(201)).body; await startWorker();
+    const id = createHash('sha256').update(a.user.id + ':' + result.clientRequestId).digest('hex'); await state(id, 'failed');
+    expect(calls.some(call => call.method === 'PATCH')).toBe(false);
+  });
   it('keeps the real application document registry empty until an explicit production handler exists', async () => {
     expect(app.get(DocumentJobHandlerRegistry).kinds()).toEqual([]);
     await request(app.getHttpServer()).post('/v1/document-jobs').send({}).expect(404);
@@ -265,6 +348,22 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     expect(calls.find(x => x.method === 'POST' && x.path.endsWith('/events'))?.body.id).toBe(job!.eventId);
     expect(classifyGoogle(409, 'duplicate', null, true).code).toBe('EVENT_DUPLICATE');
   });
+  it('reconciles unknown full-day colored series by dates, recurrence and color rather than recreating it', async () => {
+    const a = await account(); await connect(a);
+    await post('events', a.accessToken, { ...input(), allDay: true, endDate: '2026-10-13', colorKey: '1', recurrence: { frequency: 'daily', interval: 1, count: 3 } }).expect(201);
+    const job = await service.jobs.findOne({ userId: a.user.id, kind: 'create' }).select('+payload');
+    provider.set(job!.eventId!, { ...job!.payload, recurrence: ['RRULE:COUNT=3;FREQ=DAILY'], id: job!.eventId, etag: '"existing"' });
+    await service.jobs.updateOne({ _id: job!._id }, { $set: { unknown: true } }); await startWorker(); await state(job!._id, 'done');
+    expect(calls.filter(x => x.method === 'POST' && x.path.endsWith('/events'))).toHaveLength(0);
+  });
+  it('never accepts a wrong-color unknown series as the previously confirmed write', async () => {
+    const a = await account(); await connect(a);
+    await post('events', a.accessToken, { ...input(), allDay: true, colorKey: '1', recurrence: { frequency: 'daily', interval: 1, count: 3 } }).expect(201);
+    const job = await service.jobs.findOne({ userId: a.user.id, kind: 'create' }).select('+payload');
+    provider.set(job!.eventId!, { ...job!.payload, colorId: '2', id: job!.eventId, etag: '"different"' });
+    await service.jobs.updateOne({ _id: job!._id }, { $set: { unknown: true } }); await startWorker(); await state(job!._id, 'failed');
+    expect(calls.filter(x => x.method === 'POST' && x.path.endsWith('/events'))).toHaveLength(0);
+  });
   it('uses If-Match allowlisted patch with weighted quota and preserves provider metadata', async () => {
     const a = await account(); await connect(a); provider.set('event1', { ...event(), location: 'Keep this location', description: 'Keep this note' });
     await post('events', a.accessToken, { ...input(), eventId: 'event1', etag: '"version1"', title: 'Changed title' }).expect(201);
@@ -307,7 +406,7 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
   it('preserves latest range during cooldown and reschedules after older view completes', async () => {
     const a = await account(); await connect(a);
     const oldWindow = { startDate: '2026-10-12', endDate: '2026-10-19' }, newWindow = { startDate: '2026-10-19', endDate: '2026-10-26' };
-    await post('sync', a.accessToken, oldWindow).expect(201); await post('sync', a.accessToken, newWindow).expect(201);
+    await post('sync', a.accessToken, { ...oldWindow, trigger: 'automatic' }).expect(201); await post('sync', a.accessToken, { ...newWindow, trigger: 'automatic' }).expect(201);
     const old = await service.jobs.findOne({ userId: a.user.id, kind: 'view' }); await startWorker(); await state(old!._id, 'done');
     const next = await service.jobs.findOne({ userId: a.user.id, kind: 'view', state: 'pending' }).select('+payload');
     expect(next?.payload).toEqual(newWindow); expect(next?.dueAt.getTime()).toBeGreaterThan(Date.now());
@@ -331,7 +430,20 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     const a = await account(); await connect(a); const job = await jobFor(a, 'view', { startDate: '2026-10-12', endDate: '2026-10-19' });
     failure = new CalendarFailure('RATE_LIMITED', 429, 180000); await startWorker();
     const waiting = await state(job._id, 'waiting'); expect(waiting.retries).toBe(1); expect(waiting.dueAt.getTime()).toBeGreaterThan(Date.now() + 170000);
-    await service.jobs.updateOne({ _id: job._id }, { $set: { retries: 3, dueAt: new Date() } }); await worker!.tick(); const failed = await state(job._id, 'failed');
+    expect((await service.status(a.user.id)).retryAt).toEqual(waiting.dueAt);
+    const count = await service.jobs.countDocuments({ userId: a.user.id });
+    expect((await service.requestSync(a.user.id, { startDate: '2026-11-01', endDate: '2026-11-08' })).accepted).toBe(false);
+    expect(await service.jobs.countDocuments({ userId: a.user.id })).toBe(count);
+    await service.requestSync(a.user.id, { startDate: '2026-11-01', endDate: '2026-11-08' }, true);
+    expect((await service.current(a.user.id)).viewWindow).toMatchObject({ startDate: '2026-11-01', endDate: '2026-11-08' });
+    expect((await service.current(a.user.id)).viewHintAt).toBeInstanceOf(Date);
+    expect(await service.jobs.countDocuments({ userId: a.user.id })).toBe(count);
+    await service.jobs.updateOne({ _id: job._id }, { $set: { state: 'pending', dueAt: new Date() } }); await worker!.tick();
+    const blocked = await state(job._id, 'waiting'); expect(blocked.dueAt.getTime()).toBeGreaterThan(Date.now() + 160000);
+    expect(calls.filter(x => x.path.includes('/events?'))).toHaveLength(1);
+    // Simulate provider wait expiry explicitly; moving only a job must not bypass connection backoff.
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { pauseUntil: new Date(0) } });
+    await service.jobs.updateOne({ _id: job._id }, { $set: { state: 'pending', retries: 3, dueAt: new Date() } }); await worker!.tick(); const failed = await state(job._id, 'failed');
     expect(failed.retries).toBe(3); expect(calls.filter(x => x.path.includes('/events?'))).toHaveLength(2);
   });
   it('refreshes one 401 under lease and repeats only the same provider request once', async () => {
@@ -355,7 +467,56 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     Object.assign(config, { connectionPerMinute: 3, projectPerMinute: 4 });
     await quota.reserve('account-a', 3); await expect(quota.reserve('account-a', 1)).rejects.toMatchObject({ code: 'RATE_LIMITED' });
     await quota.reserve('account-b', 1); await expect(quota.reserve('account-c', 1)).rejects.toMatchObject({ code: 'RATE_LIMITED' });
-    expect(await (await quota.connect()).get('lens-calendar:project-minute')).toBe('4');
+    expect(await (await quota.connect()).zcard('lens-calendar:rolling:project')).toBe(4);
+  });
+  it('admits weighted concurrent calls atomically across shared project and account rolling budgets', async () => {
+    Object.assign(config, { connectionPerMinute: 3, projectPerMinute: 5 });
+    const results = await Promise.allSettled(['a', 'a', 'b', 'b'].map(owner => quota.reserve(owner, 2)));
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(2);
+    const redis = await quota.connect(); expect(await redis.zcard('lens-calendar:rolling:project')).toBe(4);
+    expect(await redis.zcard('lens-calendar:rolling:user:a')).toBeLessThanOrEqual(3); expect(await redis.zcard('lens-calendar:rolling:user:b')).toBeLessThanOrEqual(3);
+  });
+  it('expires only old rolling units and availability never spends a provider request', async () => {
+    Object.assign(config, { connectionPerMinute: 3, projectPerMinute: 4 });
+    await quota.reserve('rolling', 3); const redis = await quota.connect();
+    expect((await quota.availability('rolling')).blocked).toBe(true);
+    expect(await redis.zcard('lens-calendar:rolling:user:rolling')).toBe(3);
+    const first = (await redis.zrange('lens-calendar:rolling:user:rolling', 0, 0))[0];
+    await redis.zadd('lens-calendar:rolling:user:rolling', Date.now() - 60001, first); await redis.zadd('lens-calendar:rolling:project', Date.now() - 60001, first);
+    expect((await quota.availability('rolling')).blocked).toBe(false);
+    await quota.reserve('rolling'); expect(await redis.zcard('lens-calendar:rolling:user:rolling')).toBe(3);
+  });
+  it('honors unexpired legacy counters without clearing or restarting their migration window', async () => {
+    Object.assign(config, { connectionPerMinute: 3, projectPerMinute: 3 }); const redis = await quota.connect();
+    await redis.set('lens-calendar:project-minute', '2', 'PX', 5000); await redis.set('lens-calendar:user-minute:legacy', '2', 'PX', 5000);
+    await quota.reserve('legacy'); const gate = await quota.availability('legacy');
+    expect(gate.blocked).toBe(true); expect(gate.reason).toBe('budget'); expect(gate.retryAt).not.toBeNull();
+    expect(await redis.get('lens-calendar:project-minute')).toBe('2'); expect(await redis.pttl('lens-calendar:project-minute')).toBeLessThanOrEqual(5000);
+    await redis.pexpire('lens-calendar:project-minute', 1); await redis.pexpire('lens-calendar:user-minute:legacy', 1);
+    await new Promise(resolve => setTimeout(resolve, 20)); expect((await quota.availability('legacy')).blocked).toBe(false);
+  });
+  it('does not guess reset for persistent legacy exhaustion and fails honestly on a closed real Redis connection', async () => {
+    Object.assign(config, { connectionPerMinute: 3, projectPerMinute: 3 }); const redis = await quota.connect();
+    await redis.set('lens-calendar:user-minute:legacy-unknown', '3');
+    expect(await quota.availability('legacy-unknown')).toEqual({ blocked: true, reason: 'quota', retryAt: null });
+    const down = new CalendarQuota(config); await down.connect(); await down.onModuleDestroy();
+    await expect(down.availability('owner')).rejects.toMatchObject({ code: 'TRANSPORT_UNAVAILABLE' });
+    await expect(down.reserve('owner')).rejects.toMatchObject({ code: 'TRANSPORT_UNAVAILABLE' });
+  });
+  it('blocks manual refresh only when its actual request budget is exhausted, not by the auto cooldown', async () => {
+    const a = await account(); await connect(a); Object.assign(config, { connectionPerMinute: 3 });
+    const c = await service.current(a.user.id); await quota.reserve(c.quotaIdentity || a.user.id, 2);
+    const gate = await service.status(a.user.id); expect(gate.manualRefresh.blocked).toBe(true); expect(gate.manualRefresh.reason).toBe('budget');
+    expect((await service.requestSync(a.user.id, { startDate: '2026-10-12', endDate: '2026-10-19' })).accepted).toBe(false);
+    expect(await service.jobs.countDocuments({ userId: a.user.id, kind: 'view' })).toBe(0);
+  });
+  it('lets manual refresh expedite an automatically delayed view without creating a duplicate job', async () => {
+    const a = await account(); await connect(a); const range = { startDate: '2026-10-12', endDate: '2026-10-19' };
+    const first = await service.requestSync(a.user.id, { ...range, trigger: 'automatic' });
+    const future = new Date(Date.now() + 60000); await service.jobs.updateOne({ _id: first.syncJob!.id }, { $set: { dueAt: future } });
+    await service.requestSync(a.user.id, range);
+    const job = await service.jobs.findById(first.syncJob!.id); expect(job!.dueAt.getTime()).toBeLessThan(future.getTime() - 50000);
+    expect(await service.jobs.countDocuments({ userId: a.user.id, kind: 'view' })).toBe(1);
   });
   it('second consumer cannot own singleton and stale running job is reclaimed from durable outbox', async () => {
     const a = await account(); await connect(a); const job = await jobFor(a, 'sync');
@@ -489,7 +650,7 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     expect(() => wallTime('2026-11-01', '01:30', 'America/New_York')).toThrow();
     expect(() => wallTime('2026-10-13', '09:00', 'not-a-zone')).toThrow();
     const allDay = toCalendarView({ id: 'day', start: { date: '2026-10-13' }, end: { date: '2026-10-15' } }, 'Pacific/Auckland');
-    expect(allDay?.date).toBe('2026-10-13'); expect(allDay?.endDate).toBe('2026-10-15'); expect(allDay?.editable).toBe(false);
+    expect(allDay?.date).toBe('2026-10-13'); expect(allDay?.endDate).toBe('2026-10-15'); expect(allDay?.editable).toBe(true);
   });
   it('caps streamed provider responses and rejects invalid JSON without leaking contents', async () => {
     await expect(readGoogleJson(new Response('x'.repeat(2 * 1024 * 1024 + 1)))).rejects.toMatchObject({ code: 'PROVIDER_RESPONSE_LIMIT' });

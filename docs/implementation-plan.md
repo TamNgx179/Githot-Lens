@@ -53,6 +53,8 @@ Contract v1 chốt tuần 1, có fake adapter để phát triển độc lập. 
 
 ## Bàn giao contract tuần 1 cho Thanh và Phát
 
+Trạng thái source ngày17/10/2026: đã có contract CalendarDraftRequest v1/v2 được validate/đóng băng và CalendarAction mở review có xác nhận; chưa có production host nối callback này vào chatbot/navigation. Chat và Documents cùng dùng FeatureScreen placeholder trong MainNavigator. CloudJobAction có manifest/upload/state/result v1 và fixture, nhưng adapter thật vẫn unavailable; output hiện mới là extracted-text, không phải AI tạo lịch tự động. Backend DocumentJobsModule chỉ cung cấp registry, chưa đăng ký handler document.process/rag.index hay runtime upload/queue nghiệp vụ. Vì vậy “contract để phát triển độc lập” đã có; “chatbot/tài liệu gửi sang lịch và xử lý thật end-to-end” chưa có. Không import fixture vào production hoặc coi CalendarAction là quyền tự ghi lịch. Đây là trạng thái nhánh hiện tại, không triển khai thay Chat/OCR/RAG của Thanh/Phát.
+
 | Bên nhận | Import từ source hiện có | Dùng để |
 | --- | --- | --- |
 | Thanh | `apps/mobile/src/features/calendar/index.ts` | `CalendarDraft`, `CalendarAction`, `createCalendarAction`, `parseCalendarDraftRequest` để chuyển bản nháp sang bước xem lại. Không gọi API/native ghi lịch từ chat/OCR. |

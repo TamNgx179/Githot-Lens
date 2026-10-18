@@ -22,7 +22,7 @@ it('uses compact source details, existing tokens, clear errors and no fake succe
   expect(screen).not.toMatch(/SAMPLE EVENT|Source: temporary|#[a-f0-9]{6}/i);
 });
 it('keeps native consent outside HTTP retry and uses durable operation ID recovery', () => {
-  expect(hook).toContain('const grant = await authorizeCalendar(start.serverClientId)'); expect(hook).not.toContain('signInWithGoogle');
+  expect(hook).toContain('const grant = await authorizeCalendar(start.serverClientId, accountEmail)'); expect(hook).not.toContain('signInWithGoogle');
   expect(hook.indexOf('SecureStore.setItemAsync(key')).toBeLessThan(hook.indexOf('token => sendMutation(token, input)'));
   expect(hook).toContain('api.operation(token, input.clientRequestId)'); expect(hook).toContain('i < 40');
 });

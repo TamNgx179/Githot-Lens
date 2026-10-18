@@ -43,6 +43,23 @@ it('normalizes static native failures', () => {
   expect(deviceError({ code: 'ERR_UNEXPECTED', message: 'Call failed: DEVICE_CALENDAR_CONFLICT' })).toBe('DEVICE_CALENDAR_CONFLICT');
   expect(deviceError({})).toBe('DEVICE_CALENDAR_UNAVAILABLE');
 });
+it('requires rebuilt preflight/status bridges and never falls back to a write', async () => {
+  const input = { confirmed: true, calendarId: '42' } as any;
+  await expect(deviceCalendar.preflightCreate('owner-a', input)).rejects.toThrow('REBUILD_REQUIRED');
+  await expect(deviceCalendar.createStatus('owner-a', input)).rejects.toThrow('REBUILD_REQUIRED'); expect(native.deviceWrite).not.toHaveBeenCalled();
+});
+it('binds read-only preflight and recovery to owner/source and checks permission first', async () => {
+  const input = { confirmed: true, calendarId: '42', deviceIdentity: 'identity' } as any;
+  const preflight = jest.fn().mockResolvedValue({ state: 'valid' }), status = jest.fn().mockResolvedValue({ state: 'unknown' });
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue({ ...native, deviceCreatePreflight: preflight, deviceCreateStatus: status });
+  await deviceCalendar.preflightCreate('owner-a', input); await deviceCalendar.createStatus('owner-a', input);
+  expect(preflight).toHaveBeenCalledWith({ ...input, owner: 'owner-a' }); expect(status).toHaveBeenCalledWith({ ...input, owner: 'owner-a' });
+  check.mockResolvedValue(false); await expect(deviceCalendar.createStatus('owner-a', input)).rejects.toThrow('PERMISSION_REQUIRED'); expect(status).toHaveBeenCalledTimes(1);
+});
+it('rechecks the owner/source fence after asynchronous permission checks and before native insertion', async () => {
+  await expect(deviceCalendar.write('owner-a', {} as any, () => { throw new Error('DEVICE_CALENDAR_SOURCE_CHANGED'); })).rejects.toThrow('SOURCE_CHANGED');
+  expect(native.deviceWrite).not.toHaveBeenCalled();
+});
 it('binds reads to calendar identity and the requested range', async () => {
   await deviceCalendar.events('42', '2026-10-12', '2026-10-19', 'identity-a');
   expect(native.deviceEvents).toHaveBeenCalledWith('42', '2026-10-12', '2026-10-19', 'identity-a');

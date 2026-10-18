@@ -139,7 +139,7 @@ function BottomTabs({ state, navigation }: BottomTabBarProps) {
           alignItems: 'flex-start',
         }}
       >
-        <NotchedTabSurface color={theme.dark ? navigationColors.dark : navigationColors.light} centerOffset={(insets.left - insets.right) / 2} />
+        <NotchedTabSurface color={theme.dark ? navigationColors.dark : navigationColors.light} outlineColor={theme.colors.outlineVariant} centerOffset={(insets.left - insets.right) / 2} />
         {state.routes.map((route, index) => {
           const selected = state.index === index,
             name = route.name as keyof typeof names;
