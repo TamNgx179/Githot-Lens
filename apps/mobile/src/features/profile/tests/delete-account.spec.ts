@@ -9,20 +9,19 @@ function setup() {
   return { api, manager };
 }
 beforeEach(() => jest.clearAllMocks());
-it('Google deletion obtains a fresh proof before DELETE and clears session after success', async () => {
+it('Google-only deletion uses the Lens session and never opens Google authentication', async () => {
   const { api, manager } = setup();
-  (signInWithGoogle as jest.Mock).mockResolvedValue({ reauthToken: 'proof' });
   await deleteOwnAccount(manager, api, false, '');
-  expect(signInWithGoogle).toHaveBeenCalledWith(manager, api, 'reauth');
-  expect(api.deleteAccount).toHaveBeenCalledWith({ reauthToken: 'proof' }, 'access');
+  expect(signInWithGoogle).not.toHaveBeenCalled();
+  expect(api.deleteAccount).toHaveBeenCalledWith({}, 'access');
   expect(manager.logout).toHaveBeenCalledTimes(1);
 });
-it.each(['cancelled', 'missing-proof'])('does not delete or logout for %s', async reason => {
+it.each(['NETWORK', 'SESSION_INVALID'])('Google-only deletion failure %s preserves the session', async reason => {
   const { api, manager } = setup();
-  if (reason === 'cancelled') (signInWithGoogle as jest.Mock).mockRejectedValue(new Error('OAUTH_CANCELLED'));
-  else (signInWithGoogle as jest.Mock).mockResolvedValue({});
-  await expect(deleteOwnAccount(manager, api, false, '')).rejects.toThrow();
-  expect(api.deleteAccount).not.toHaveBeenCalled(); expect(manager.logout).not.toHaveBeenCalled();
+  (api.deleteAccount as jest.Mock).mockRejectedValue(new Error(reason));
+  await expect(deleteOwnAccount(manager, api, false, '')).rejects.toThrow(reason);
+  expect(api.deleteAccount).toHaveBeenCalledTimes(1); expect(manager.logout).not.toHaveBeenCalled();
+  expect(signInWithGoogle).not.toHaveBeenCalled();
 });
 it('password account never opens Google; server failure preserves the session', async () => {
   const { api, manager } = setup();

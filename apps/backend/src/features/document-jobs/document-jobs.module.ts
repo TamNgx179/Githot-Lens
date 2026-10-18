@@ -1,3 +1,4 @@
 import { Module } from '@nestjs/common';
-@Module({})
+import { DocumentJobHandlerRegistry } from './job-handler.registry.js';
+@Module({ providers: [DocumentJobHandlerRegistry], exports: [DocumentJobHandlerRegistry] })
 export class DocumentJobsModule {}

@@ -67,6 +67,22 @@ services:
       timeout: 5s
       retries: 20
     networks: [private, outbound]
+  worker:
+    logging: *lens-logging
+    profiles: [calendar]
+    image: githot-lens-backend:latest
+    env_file: apps/backend/.env
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/githot_lens?replicaSet=rs0
+      REDIS_URL: redis://redis:6379
+    command: [node, apps/worker/src/main.mjs]
+    depends_on:
+      backend: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    mem_limit: 512m
+    restart: unless-stopped
+    stop_grace_period: 60s
+    networks: [private, outbound]
   seed:
     logging: *lens-logging
     profiles: [tools]
