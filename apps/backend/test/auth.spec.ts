@@ -161,7 +161,45 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
     await request(app.getHttpServer()).delete('/v1/users/me').set('X-Lens-Client', 'mobile').auth(owner.accessToken, { type: 'bearer' }).send({ reauthToken: proof.body.reauthToken }).expect(200);
     await request(app.getHttpServer()).delete('/v1/users/me').set('X-Lens-Client', 'mobile').auth(owner.accessToken, { type: 'bearer' }).send({ reauthToken: proof.body.reauthToken }).expect(401);
   });
-  it('Google-only native deletion rejects wrong identity/expired proof and removes all owned Auth data', async () => {
+  it('Google-only native deletion uses the active Lens session without calling Google again', async () => {
+    google.verifyIdentity.mockResolvedValue({ subject: 'session-delete-sub', email: 'session-delete@lens.example' });
+    const start = await nativeStart();
+    const login = (await mobile('google/native').send({ challengeId: start.challengeId, idToken: 'synthetic' }).expect(201)).body;
+    const other = await account('delete-session-other@lens.example');
+    const calls = google.verifyIdentity.mock.calls.length;
+    const remove = () => request(app.getHttpServer()).delete('/v1/users/me').auth(login.accessToken, { type: 'bearer' });
+    await request(app.getHttpServer()).delete('/v1/users/me').send({}).expect(401);
+    await remove().send({ userId: other.user.id }).expect(400);
+    await me(login.accessToken).expect(200); await me(other.accessToken).expect(200);
+    await remove().send({}).expect(200);
+    expect(google.verifyIdentity.mock.calls.length).toBe(calls);
+    await me(login.accessToken).expect(401); await mobile('refresh').send({ refreshToken: login.refreshToken }).expect(401);
+    await me(other.accessToken).expect(200);
+    for (const name of [AuthSession.name, PasswordReset.name, EmailVerification.name, OAuthIdentity.name, OAuthAttempt.name, OAuthGrant.name]) {
+      expect(await app.get(getModelToken(name)).countDocuments({ userId: login.user.id })).toBe(0);
+    }
+    expect(await app.get(getModelToken(User.name)).findById(login.user.id)).toBeNull();
+  });
+  it.each(['expired', 'revoked'])('Google-only session-only deletion rejects %s Lens sessions', async reason => {
+    google.verifyIdentity.mockResolvedValue({ subject: `inactive-delete-${reason}`, email: `inactive-${reason}@lens.example` });
+    const start = await nativeStart();
+    const login = (await mobile('google/native').send({ challengeId: start.challengeId, idToken: 'synthetic' }).expect(201)).body;
+    const update = reason === 'expired' ? { expiresAt: new Date(0) } : { revokedAt: new Date() };
+    await app.get(getModelToken(AuthSession.name)).updateMany({ userId: login.user.id }, { $set: update });
+    await request(app.getHttpServer()).delete('/v1/users/me').auth(login.accessToken, { type: 'bearer' }).send({}).expect(401);
+    expect(await app.get(getModelToken(User.name)).findById(login.user.id)).not.toBeNull();
+  });
+  it('email and mixed Google/password accounts cannot bypass password confirmation', async () => {
+    const login = await account('delete-mixed-policy@lens.example');
+    const remove = () => request(app.getHttpServer()).delete('/v1/users/me').auth(login.accessToken, { type: 'bearer' });
+    await remove().send({}).expect(400);
+    await app.get(getModelToken(OAuthIdentity.name)).create({ userId: login.user.id, provider: 'google', subject: 'delete-mixed-policy-sub' });
+    await remove().send({}).expect(400);
+    await remove().send({ currentPassword: 'wrong' }).expect(401);
+    await me(login.accessToken).expect(200);
+    await remove().send({ currentPassword: password }).expect(200);
+  });
+  it('legacy Google-only native proof remains validated when supplied explicitly', async () => {
     google.verifyIdentity.mockResolvedValue({ subject: 'native-delete-sub', email: 'native-delete@lens.example' });
     const loginStart = await nativeStart();
     const login = (await mobile('google/native').send({ challengeId: loginStart.challengeId, idToken: 'synthetic' }).expect(201)).body;

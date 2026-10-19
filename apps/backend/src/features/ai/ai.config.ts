@@ -1,5 +1,6 @@
 import { isAbsolute } from 'node:path';
 import type { AiProviderId } from './ai.types.js';
+import { type AiBudgetPolicy, readBudgetPolicy } from './ai-budget.js';
 
 /** Timeouts from spec §2 Chat: first data 30 s, whole response 90 s, stream idle 20 s. */
 export interface AiTimeouts {
@@ -11,6 +12,9 @@ export interface AiTimeouts {
 export interface AiConfig {
   provider: AiProviderId;
   timeouts: AiTimeouts;
+  budget: AiBudgetPolicy;
+  /** Shared budget counters; empty only for local/test (in-memory, single process). */
+  redisUrl: string;
   gemini: { apiKey: string; model: string; embeddingModel: string; baseUrl: string };
   codex: { authFile: string; model: string; baseUrl: string; tokenUrl: string; clientId: string };
 }
@@ -30,6 +34,8 @@ export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
   const config: AiConfig = {
     provider,
     timeouts: DEFAULT_TIMEOUTS,
+    budget: readBudgetPolicy(env),
+    redisUrl: env.REDIS_URL || '',
     gemini: {
       apiKey: env.GEMINI_API_KEY || '',
       model: env.GEMINI_MODEL || '',
@@ -45,6 +51,7 @@ export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
       clientId: 'app_EMoamEEZ73f0CkXaXp7hrann',
     },
   };
+  if (env.NODE_ENV === 'production' && !config.redisUrl) throw new Error('Production cần REDIS_URL cho AI budget dùng chung.');
   if (provider === 'gemini' && (!config.gemini.apiKey || !config.gemini.model)) {
     throw new Error('AI_PROVIDER=gemini cần GEMINI_API_KEY và GEMINI_MODEL.');
   }

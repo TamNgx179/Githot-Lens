@@ -13,6 +13,7 @@ describe('keyboard/responsive source invariants (not native layout proof)', () =
     expect(bar).toContain('paddingTop: 22');
     expect(bar).toContain('minHeight: 48');
     expect(bar).toContain('theme.dark ? navigationColors.dark : navigationColors.light');
+    expect(bar).toContain('outlineColor={theme.colors.outlineVariant}');
     expect(bar).toContain("accessibilityLabel={t('Create new', 'Tạo mới')}");
   });
   it('uses persistent labels, example placeholders and semantic inline field errors', () => {

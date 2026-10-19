@@ -12,6 +12,7 @@ import EyeOff from 'lucide-react-native/icons/eye-off';
 import FileText from 'lucide-react-native/icons/file-text';
 import Globe from 'lucide-react-native/icons/globe';
 import HelpCircle from 'lucide-react-native/icons/circle-question-mark';
+import Info from 'lucide-react-native/icons/info';
 import LockKeyhole from 'lucide-react-native/icons/lock-keyhole';
 import LogOut from 'lucide-react-native/icons/log-out';
 import Mail from 'lucide-react-native/icons/mail';
@@ -22,6 +23,8 @@ import Moon from 'lucide-react-native/icons/moon';
 import Pencil from 'lucide-react-native/icons/pencil';
 import Phone from 'lucide-react-native/icons/phone';
 import Plus from 'lucide-react-native/icons/plus';
+import RefreshCw from 'lucide-react-native/icons/refresh-cw';
+import Repeat2 from 'lucide-react-native/icons/repeat-2';
 import Settings from 'lucide-react-native/icons/settings';
 import ShieldCheck from 'lucide-react-native/icons/shield-check';
 import Sun from 'lucide-react-native/icons/sun';
@@ -40,7 +43,7 @@ const icons = {
   'shield-check-outline': ShieldCheck, 'bell-outline': Bell,
   'white-balance-sunny': Sun, 'moon-waning-crescent': Moon,
   translate: Globe, logout: LogOut, 'delete-outline': Trash2,
-  plus: Plus, check: Check, close: X, menu: Menu,
+  plus: Plus, refresh: RefreshCw, repeat: Repeat2, check: Check, close: X, menu: Menu, 'information-outline': Info,
 } as const;
 export type AppIconName = keyof typeof icons;
 export function AppIcon({ name, size = 24, color = '#75665A' }: {

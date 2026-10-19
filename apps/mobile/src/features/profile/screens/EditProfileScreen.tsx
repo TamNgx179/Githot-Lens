@@ -3,7 +3,7 @@ import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } f
 import { usePreventRemove } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ActivityIndicator, Avatar, Button, HelperText, Snackbar, Text, TextInput, useTheme } from 'react-native-paper';
+import { ActivityIndicator, Avatar, Button, HelperText, Text, TextInput, useTheme } from 'react-native-paper';
 import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { authApi } from '../../../app/auth-runtime';
@@ -14,6 +14,7 @@ import type { MainStackParams } from '../../../app/navigation/navigation.types';
 import { useProfile } from '../hooks/useProfile';
 import { hasProfileChanges, profileDraft, validateProfileDraft, type ProfileDraft } from '../services/profile-form';
 import { ProfileField } from '../components/ProfileField';
+import { useFeedback } from '../../../shared/feedback/FeedbackProvider';
 
 import { useResponsiveLayout } from '../../../shared/layout/useResponsiveLayout';
 
@@ -21,9 +22,10 @@ const empty: ProfileDraft = { displayName: '', phone: '', address: '', avatar: '
 export function EditProfileScreen({ navigation }: NativeStackScreenProps<MainStackParams, 'EditProfile'>) {
   const { manager } = useAuth(), { t } = usePreferences(), theme = useTheme(), insets = useSafeAreaInsets();
   const layout = useResponsiveLayout();
+  const feedback = useFeedback();
   const { profile, setProfile, loading, error, load } = useProfile();
   const [draft, setDraft] = useState(empty), [original, setOriginal] = useState(empty), [initialized, setInitialized] = useState(false);
-  const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [fieldError, setFieldError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false), [fieldError, setFieldError] = useState<string | null>(null);
   const alive = useRef(true), lock = useRef(false);
   const dirty = initialized && hasProfileChanges(draft, original);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -41,7 +43,7 @@ export function EditProfileScreen({ navigation }: NativeStackScreenProps<MainSta
     if (lock.current) return;
     lock.current = true; setBusy(true);
     try { await operation(); }
-    catch (e) { if (alive.current) setMessage(t(authMessage(e), 'Không hoàn tất được. Kiểm tra kết nối hoặc quyền truy cập rồi thử lại.')); }
+    catch (e) { if (alive.current) feedback.show(t(authMessage(e), 'Không hoàn tất được. Kiểm tra kết nối hoặc quyền truy cập rồi thử lại.'), 'error'); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   };
   const change = (field: keyof ProfileDraft, value: string) => { setDraft(p => ({ ...p, [field]: value })); setFieldError(null); };
@@ -50,7 +52,7 @@ export function EditProfileScreen({ navigation }: NativeStackScreenProps<MainSta
     if (image.canceled) return;
     const thumbnail = await manipulateAsync(image.assets[0].uri, [{ resize: { width: 256, height: 256 } }], { compress: .7, format: SaveFormat.JPEG, base64: true });
     if (!thumbnail.base64 || thumbnail.base64.length > 174740) {
-      if (alive.current) setMessage(t('Choose a smaller image.', 'Hãy chọn ảnh nhỏ hơn.')); return;
+      if (alive.current) feedback.show(t('Choose a smaller image.', 'Hãy chọn ảnh nhỏ hơn.'), 'error'); return;
     }
     if (alive.current) change('avatar', 'data:image/jpeg;base64,' + thumbnail.base64);
   };
@@ -62,7 +64,7 @@ export function EditProfileScreen({ navigation }: NativeStackScreenProps<MainSta
     if (alive.current) {
       const updated = profileDraft(next);
       setProfile(next); setDraft(updated); setOriginal(updated);
-      setMessage(t('Profile saved.', 'Đã lưu hồ sơ.'));
+      feedback.show(t('Profile saved.', 'Đã lưu hồ sơ.'));
     }
   };
   const card = { backgroundColor: theme.colors.surface, borderRadius: 20, padding: layout.compact ? 12 : 16, gap: layout.settingsGap };
@@ -96,7 +98,6 @@ export function EditProfileScreen({ navigation }: NativeStackScreenProps<MainSta
         </Button>
       </>}
     </ScrollView>
-    <Snackbar visible={Boolean(message)} onDismiss={() => setMessage('')} duration={6000}>{message}</Snackbar>
   </KeyboardAvoidingView>;
 }
 const styles = StyleSheet.create({
