@@ -13,7 +13,9 @@
 
 Calendar có source cấp quyền Android riêng, chọn lịch sở hữu, đọc cache, tạo/sửa sự kiện thường có xác nhận và worker Redis/BullMQ chạy riêng. Google sign-in vẫn chỉ xác thực Lens. Kết nối Google thật cần cấu hình và kiểm thử sau cấp quyền, test giả lập không thay nghiệm thu provider.
 
-Chat AI, OCR/PDF, RAG, xử lý tài liệu dài, admin và CI/CD vẫn có các phần chưa hoàn thiện. Định hướng AI là chạy local dùng Gemini Free và demo giảng viên dùng GPT qua Codex theo cách Hermes Agent, chọn bằng `AI_PROVIDER`. Worker hiện chỉ xử lý Calendar với concurrency tối đa 3 job, không giả xử lý tài liệu hoặc gửi push hoàn tất.
+Chat và Tài liệu đã được nối vào navigation và SQLite theo owner/phiên đăng nhập; hỗ trợ lưu câu hỏi local, nhập text và xem/sửa nội dung. Theo yêu cầu người dùng, Tài liệu đang hiển thị UI gốc của Thanh; panel picker/OCR/cloud bổ sung không được mount, mã integration vẫn được giữ. Chat API được nối ở backend nhưng gửi AI còn phụ thuộc cấu hình/eligibility. Không cấu hình AI vẫn dùng được Auth/Lịch/local; Codex tạm bị chặn gửi qua Chat vì chưa có bằng chứng thực thi hard output-token cap.
+
+Worker chung có admission/quota/outbox cho job cloud và tổng concurrency tối đa 3 cho Calendar/tài liệu/RAG. Chưa đăng ký processor cloud production: app báo chưa khả dụng, không tạo kết quả giả hay gọi AI tự động. RAG thật, processor tuần 3, provider/device benchmark và release vẫn chưa hoàn tất. Xem [bàn giao tích hợp tuần 2](docs/week2-integration.md).
 
 Project chưa được nghiệm thu bản release hoặc sẵn sàng phát hành Google Play.
 
@@ -21,7 +23,7 @@ Kiểm thử backend bằng `npm run api:test` cần Docker Engine đang chạy.
 
 ## Công nghệ và source
 
-React Native + Expo + TypeScript cho mobile; NestJS + MongoDB cho backend. SQLite dành cho dữ liệu local theo thiết kế; Redis/BullMQ dành cho job server theo kế hoạch.
+React Native + Expo + TypeScript cho mobile; NestJS + MongoDB cho backend. SQLite lưu Chat/Tài liệu local; Redis/BullMQ dùng cho consumer chung và Mongo giữ job/outbox bền vững.
 
 ```text
 apps/
@@ -78,7 +80,7 @@ npm run stack:status
 npm run stack:check
 ```
 
-Compose chạy backend, MongoDB replica set và Redis; chỉ API mở trên `127.0.0.1:3000`. Dữ liệu nằm trong named volumes, giữ khi restart/down. `stack:seed` thêm tối đa 2 profile demo, không ghi đè account cũ: `demo@lens.example` / `LensDemo2026!`. Không dùng dataset này trên production. Worker chưa có processor nên chưa bật.
+Compose chạy backend, MongoDB replica set và Redis; chỉ API mở trên `127.0.0.1:3000`. Dữ liệu nằm trong named volumes, giữ khi restart/down. `stack:seed` thêm tối đa 2 profile demo, không ghi đè account cũ: `demo@lens.example` / `LensDemo2026!`. Không dùng dataset này trên production. Worker dùng profile Compose `calendar`; bật bằng `docker compose --profile calendar up -d worker`. Tên profile giữ tương thích nhưng consumer đã dùng chung; không thêm worker riêng cho tài liệu/RAG.
 
 `npm run stack:down` dừng stack nhưng giữ dữ liệu; không dùng `down -v` nếu cần giữ DB. Cấu hình này dành cho development trên máy, không phải bản deploy VPS có DB authentication/TLS/backup.
 
