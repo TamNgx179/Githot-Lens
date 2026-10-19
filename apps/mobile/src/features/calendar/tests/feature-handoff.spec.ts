@@ -8,9 +8,10 @@ it('keeps the handoff review-only and the unimplemented document transport expli
   expect(openReview).toHaveBeenCalledWith(expect.objectContaining({ requiresConfirmation: true }));
   expect(unavailableCloudJobAction.mode).toBe('unavailable'); await expect(unavailableCloudJobAction.create({})).rejects.toMatchObject({ code: 'JOB_UNAVAILABLE' });
 });
-it('does not represent placeholder Chat/Documents tabs as an integrated production runtime', () => {
+it('mounts the session runtime for real local Chat/Documents without claiming cloud processors are ready', () => {
   const navigation = readFileSync(resolve(__dirname, '../../../app/navigation/MainNavigator.tsx'), 'utf8');
-  expect(navigation).toContain('<Tabs.Screen name="Chat" component={FeatureScreen} />');
-  expect(navigation).toContain('<Tabs.Screen name="Documents" component={FeatureScreen} />');
-  expect(navigation).toContain('This feature is being built.');
+  expect(navigation).toContain('<Tabs.Screen name="Chat" component={IntegratedChatScreen} />');
+  expect(navigation).toContain('<Tabs.Screen name="Documents" component={IntegratedDocumentsScreen} />');
+  expect(navigation).toContain('<FeatureRuntimeProvider>');
+  expect(navigation).not.toContain('component={FeatureScreen}');
 });

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 // Supplemental source security boundaries only. Native QA is separate evidence.
 const read = (path: string) => readFileSync(resolve(__dirname,'../../../',path),'utf8');
 const screen = read('features/calendar/screens/CalendarScreen.tsx'), hook = read('features/calendar/hooks/useCalendar.ts');
-it('retains Calendar route and unrelated placeholders', () => { const route=read('app/navigation/MainNavigator.tsx'); expect(route).toContain('component={CalendarScreen}'); expect(route).toContain('name="Documents" component={FeatureScreen}'); });
+it('retains Calendar route alongside the integrated Documents route', () => { const route=read('app/navigation/MainNavigator.tsx'); expect(route).toContain('component={CalendarScreen}'); expect(route).toContain('name="Documents" component={IntegratedDocumentsScreen}'); });
 it('registers the refresh icon in the existing icon set', () => { const icons = read('shared/components/AppIcon.tsx'); expect(icons).toContain('refresh: RefreshCw'); expect(icons).toContain("lucide-react-native/icons/refresh-cw"); });
 it('removes sample data, counts and week range and places connect below subtitle', () => {
   expect(screen).not.toMatch(/sample|preview|days\[0\]|count \|\|/i); expect(read('features/calendar/model/calendar-model.ts')).not.toContain('sampleEvents');

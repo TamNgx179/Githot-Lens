@@ -16,6 +16,8 @@ export class SessionManager {
   private writes: Promise<unknown> = Promise.resolve();
   constructor(private readonly storage: RefreshStorage, private readonly transport: AuthTransport) {}
   getSnapshot = () => this.snapshot;
+  /** Identity lifecycle only; token refresh is not a new session. Never expose token material. */
+  get sessionEpoch(): number { return this.generation; }
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private update(user: UserProfile | null, status: AuthSnapshot['status']) {
     this.snapshot = { user, status }; this.listeners.forEach(listener => listener());

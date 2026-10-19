@@ -5,6 +5,8 @@ import { CalendarQuota } from './calendar.quota.js';
 import { CalendarFailure, recoveryDelay, reconcileDelay, retryable } from './calendar.policy.js';
 import type { CalendarConnection, CalendarJob } from './calendar.persistence.js';
 import { CalendarWebhook } from './calendar.webhook.js';
+import { Redis } from 'ioredis';
+import type { CloudJobsService } from '../document-jobs/cloud-jobs.service.js';
 
 const singletonKey = 'lens-worker:singleton';
 const release = "if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end";
@@ -15,35 +17,59 @@ export class CalendarWorkerRuntime {
   private readonly owner = randomUUID();
   private queue?: Queue; private consumer?: Worker; private heartbeat?: ReturnType<typeof setInterval>;
   private scheduler?: ReturnType<typeof setInterval>; private stopped = false; private ticking = false;
-  constructor(private readonly calendar: CalendarService, private readonly quota: CalendarQuota, private readonly webhook?: CalendarWebhook) {}
+  private cloudScheduler?: ReturnType<typeof setInterval>;
+  private cloudRedis?: Redis;
+  constructor(private readonly calendar: CalendarService, private readonly quota: CalendarQuota, private readonly webhook?: CalendarWebhook,
+    private readonly cloud?: CloudJobsService) {}
+  private async redis() {
+    if (this.calendar.config.ready()) return this.quota.connect();
+    if (!this.cloudRedis) {
+      this.cloudRedis = new Redis(this.calendar.config.redisUrl, { maxRetriesPerRequest: 1, enableOfflineQueue: false });
+      this.cloudRedis.on('error', () => undefined);
+      if (this.cloudRedis.status !== 'ready') await new Promise<void>((resolve, reject) => {
+        this.cloudRedis!.once('ready', resolve); this.cloudRedis!.once('error', reject);
+      });
+    }
+    return this.cloudRedis;
+  }
   async start() {
-    if (!this.calendar.config.ready()) return false;
-    const redis = await this.quota.connect();
+    if (!this.calendar.config.ready() && (!this.cloud || !this.calendar.config.redisUrl)) return false;
+    let uri: URL;
+    try { uri = new URL(this.calendar.config.redisUrl); if (!['redis:', 'rediss:'].includes(uri.protocol)) return false; }
+    catch { return false; }
+    const redis = await this.redis().catch(() => { this.cloudRedis?.disconnect(); return null; });
+    if (!redis) return false;
     if (!await redis.set(singletonKey, this.owner, 'PX', 45000, 'NX')) return false;
-    const uri = new URL(this.calendar.config.redisUrl);
     const connection = { host: uri.hostname, port: Number(uri.port || 6379), username: uri.username || undefined,
       password: uri.password || undefined, db: Number(uri.pathname.slice(1) || 0), ...(uri.protocol === 'rediss:' ? { tls: {} } : {}) };
     this.queue = new Queue('lens-jobs', { connection });
     await this.queue.setGlobalConcurrency(3);
     this.consumer = new Worker('lens-jobs', async queued => {
       // Unsupported team handlers fail visibly; do not pretend document/push jobs have run.
-      if (queued.name !== 'calendar') throw new Error('UNSUPPORTED_JOB_KIND');
-      await this.process(String(queued.data.id));
+      if (queued.name === 'calendar') {
+        if (!this.calendar.config.ready()) throw new Error('CALENDAR_NOT_CONFIGURED');
+        await this.process(String(queued.data.id));
+      } else if (this.cloud && ['document.process', 'rag.index'].includes(queued.name)) await this.cloud.process(String(queued.data.id), () => this.assertOwner());
+      else throw new Error('UNSUPPORTED_JOB_KIND');
     }, { connection, concurrency: 3, lockDuration: 60000, maxStalledCount: 1 });
     this.consumer.on('error', () => { /* Error details may contain connection URLs. */ });
     this.heartbeat = setInterval(() => { void redis.eval(renew, 1, singletonKey, this.owner).then(async result => {
       if (!result) await this.stop();
     }).catch(() => this.stop()); }, 15000);
     this.scheduler = setInterval(() => { void this.tick().catch(() => undefined); }, 60000);
+    if (this.cloud) this.cloudScheduler = setInterval(() => { void this.assertOwner().then(() => this.cloud!.dispatch(this.queue!)).catch(() => undefined); }, 1000);
     await this.tick(); return true;
   }
   async assertOwner() {
-    if (this.stopped || await (await this.quota.connect()).get(singletonKey) !== this.owner) throw new CalendarFailure('WORKER_LEASE_LOST');
+    if (this.stopped || await (await this.redis()).get(singletonKey) !== this.owner) throw new CalendarFailure('WORKER_LEASE_LOST');
   }
   async tick() {
     if (this.ticking || this.stopped) return; this.ticking = true;
     try {
-      await this.assertOwner(); const now = new Date();
+      await this.assertOwner();
+      if (this.cloud) await this.cloud.dispatch(this.queue!);
+      if (!this.calendar.config.ready()) return;
+      const now = new Date();
       await this.calendar.jobs.updateMany({ state: 'running', leaseUntil: { $lt: now } }, { $set: { state: 'pending', dueAt: now, unknown: true }, $unset: { lease: 1, leaseUntil: 1 } });
       await this.calendar.jobs.updateMany({ state: { $in: ['pending', 'waiting'] }, deadline: { $lt: now } }, { $set: { state: 'failed', error: 'DEADLINE_EXCEEDED' } });
       // Reconcile only due metadata. Bounded batch, oldest first; no full collection scan API polling.
@@ -73,7 +99,7 @@ export class CalendarWorkerRuntime {
       }
       const jobs = await this.calendar.jobs.find({ state: { $in: ['pending', 'waiting'] }, dueAt: { $lte: now }, deadline: { $gte: now } }).sort({ dueAt: 1 }).limit(50).lean();
       for (const job of jobs) {
-        const queued = await this.queue!.add('calendar', { id: job._id }, { jobId: `${job._id}-${job.runCount}`, attempts: 1,
+        const queued = await this.queue!.add('calendar', { id: job._id }, { priority: 2, jobId: `${job._id}-${job.runCount}`, attempts: 1,
           removeOnComplete: { count: 500 }, removeOnFail: { count: 500 } });
         // Mongo dueAt is authoritative, including an operator/recovery bringing a retry forward.
         if (await queued.isDelayed()) await queued.promote().catch(() => undefined);
@@ -221,7 +247,7 @@ export class CalendarWorkerRuntime {
       clearInterval(heartbeat);
       await this.calendar.connections.updateOne({ userId: job.userId, generation: job.generation, lease }, { $unset: { lease: 1, leaseUntil: 1 } });
       const next = await this.calendar.jobs.findOne({ _id: id, state: { $in: ['pending', 'waiting'] }, deadline: { $gte: new Date() } }).lean();
-      if (next && this.queue && !this.stopped) await this.queue.add('calendar', { id }, { jobId: `${id}-${next.runCount}`, delay: Math.max(0, next.dueAt.getTime() - Date.now()), attempts: 1, removeOnComplete: { count: 500 }, removeOnFail: { count: 500 } });
+      if (next && this.queue && !this.stopped) await this.queue.add('calendar', { id }, { priority: 2, jobId: `${id}-${next.runCount}`, delay: Math.max(0, next.dueAt.getTime() - Date.now()), attempts: 1, removeOnComplete: { count: 500 }, removeOnFail: { count: 500 } });
       await this.calendar.dispatchViews(job.userId, job.generation);
     }
   }
@@ -312,8 +338,10 @@ export class CalendarWorkerRuntime {
   }
   async stop() {
     this.stopped = true; if (this.heartbeat) clearInterval(this.heartbeat); if (this.scheduler) clearInterval(this.scheduler);
+    if (this.cloudScheduler) clearInterval(this.cloudScheduler);
     await this.consumer?.close(); await this.queue?.close();
-    try { await (await this.quota.connect()).eval(release, 1, singletonKey, this.owner); } catch { /* TTL expires. */ }
+    try { await (await this.redis()).eval(release, 1, singletonKey, this.owner); } catch { /* TTL expires. */ }
+    this.cloudRedis?.disconnect();
   }
 }
 function sameWrite(event: any, payload: any) {

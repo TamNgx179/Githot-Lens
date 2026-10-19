@@ -40,6 +40,13 @@ function httpError(status: HttpStatus, code: string, extra: Record<string, unkno
  */
 @Injectable()
 export class ChatService {
+  capabilities() {
+    const info = this.ai.providerInfo;
+    return { provider: info.id, model: info.model, privateEligible: this.config.privateDataProviders.includes(info.id),
+      blocked: info.blocked, hardOutputTokenCap: info.id !== 'codex',
+      // Codex's endpoint does not enforce the requested cap; do not advertise a hard budget.
+      available: info.configured && info.id !== 'codex' && !info.blocked };
+  }
   constructor(
     private readonly ai: AiGateway,
     private readonly admission: ChatAdmission,
@@ -54,6 +61,8 @@ export class ChatService {
     if (!prompt.trim() || prompt.includes('\0')) throw httpError(HttpStatus.BAD_REQUEST, 'INVALID_PROMPT');
     if (prompt.length > CHAT_LIMITS.promptChars) throw httpError(HttpStatus.PAYLOAD_TOO_LARGE, 'PROMPT_TOO_LONG');
     const provider = this.ai.providerInfo;
+    if (provider.configured === false) throw httpError(HttpStatus.SERVICE_UNAVAILABLE, 'PROVIDER_NOT_CONFIGURED');
+    if (provider.id === 'codex') throw httpError(HttpStatus.SERVICE_UNAVAILABLE, 'PROVIDER_CAPABILITY_UNAVAILABLE');
     if (dto.consent.dataClass === 'private' && !this.config.privateDataProviders.includes(provider.id)) {
       throw httpError(HttpStatus.FORBIDDEN, 'PROVIDER_NOT_ELIGIBLE');
     }
@@ -75,7 +84,7 @@ export class ChatService {
       events: () => {
         if (started) throw new Error('CHAT_STREAM_ALREADY_CONSUMED');
         started = true;
-        return this.run(dto, retrieval, release, signal);
+        return this.run(principal.userId, dto, retrieval, release, signal);
       },
       dispose: () => { if (!started) release('failed_before_data'); },
     };
@@ -96,6 +105,7 @@ export class ChatService {
   }
 
   private async *run(
+    ownerId: string,
     dto: ChatStreamDto,
     retrieval: RagRetrieval | undefined,
     release: (outcome: AttemptOutcome) => void,
@@ -121,6 +131,7 @@ export class ChatService {
       // Documents must never be able to trigger tools (BR-26), so RAG answers get no tools.
       const tools = dto.rag ? [] : [...this.tools];
       const request: AiRequest = {
+        ownerId,
         requestId: dto.requestId,
         instructions: dto.rag ? RAG_INSTRUCTIONS : CHAT_INSTRUCTIONS,
         messages: dto.rag && retrieval?.status === 'ok' ? buildRagMessages(dto.prompt, retrieval.contexts) : buildChatMessages(dto.prompt),

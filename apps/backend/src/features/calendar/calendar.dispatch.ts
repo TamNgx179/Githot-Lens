@@ -20,7 +20,7 @@ export class CalendarDispatch implements OnModuleDestroy {
         this.queue.on('error', () => { /* Never log connection URLs or provider data. */ });
       }
       await this.queue.waitUntilReady();
-      const queued = await this.queue.add('calendar', { id }, { jobId: `${id}-${runCount}`, delay: Math.max(0, dueAt.getTime() - Date.now()), attempts: 1,
+      const queued = await this.queue.add('calendar', { id }, { priority: 2, jobId: `${id}-${runCount}`, delay: Math.max(0, dueAt.getTime() - Date.now()), attempts: 1,
         removeOnComplete: { count: 500 }, removeOnFail: { count: 500 } });
       if (dueAt.getTime() <= Date.now() && await queued.isDelayed()) await queued.promote();
     } catch {

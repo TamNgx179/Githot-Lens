@@ -1,4 +1,4 @@
-import { Body, Controller, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { AccessTokenGuard } from '../rbac/guards/access-token.guard.js';
 import type { Principal } from '../auth/security/session.service.js';
 import { ChatService } from './chat.service.js';
@@ -9,6 +9,8 @@ import { ChatStreamDto } from './dto/chat-stream.dto.js';
 @UseGuards(AccessTokenGuard)
 export class ChatController {
   constructor(private readonly chat: ChatService) {}
+  @Get('capabilities')
+  capabilities() { return this.chat.capabilities(); }
 
   /**
    * POST /v1/chat/stream. Validation, eligibility, quota and retrieval failures are plain HTTP

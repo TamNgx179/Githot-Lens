@@ -22,7 +22,7 @@ export class AiGateway {
   ) {}
 
   get providerInfo() {
-    return { id: this.provider.id, model: this.provider.model, ...this.gate.status(this.provider.id, this.provider.model) };
+    return { id: this.provider.id, model: this.provider.model, configured: this.config.enabled !== false, ...this.gate.status(this.provider.id, this.provider.model) };
   }
 
   async *stream(request: AiRequest, signal: AbortSignal): AsyncGenerator<AiEvent> {
