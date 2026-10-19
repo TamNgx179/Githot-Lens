@@ -1,0 +1,50 @@
+# VPS overlay (owner: Phát). Dùng cùng compose.yaml:
+#   docker compose -f compose.yaml -f deploy/compose.prod.yaml --env-file deploy/.env.prod up -d --wait
+# deploy/.env.prod nằm ngoài git (xem deploy/env.prod.example); chạy scripts/deploy/preflight.mjs trước.
+# MongoDB/Redis chỉ ở mạng private (internal), không publish port. Chỉ Caddy mở 80/443 và tự lấy cert TLS.
+services:
+  redis:
+    command: [sh, -c, 'exec redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"']
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD bắt buộc}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD bắt buộc}
+  backend:
+    image: ${LENS_BACKEND_IMAGE:-githot-lens-backend:latest}
+    env_file: !override
+      - ${LENS_BACKEND_ENV_FILE:?LENS_BACKEND_ENV_FILE bắt buộc (đường dẫn tuyệt đối ngoài repo)}
+    environment:
+      NODE_ENV: production
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    # Không publish cổng API ra host; Caddy gọi qua mạng edge.
+    ports: !reset []
+    volumes:
+      # Codex auth.json (chỉ server demo): mount read-write vì refresh token được xoay vòng.
+      - ${CODEX_AUTH_DIR:-/opt/githot-lens/secrets/codex}:/run/secrets/codex
+    networks: [private, outbound, edge]
+  worker:
+    image: ${LENS_BACKEND_IMAGE:-githot-lens-backend:latest}
+    env_file: !override
+      - ${LENS_BACKEND_ENV_FILE:?LENS_BACKEND_ENV_FILE bắt buộc}
+    environment:
+      NODE_ENV: production
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+  caddy:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    environment:
+      LENS_DOMAIN: ${LENS_DOMAIN:?LENS_DOMAIN bắt buộc}
+      LENS_ACME_EMAIL: ${LENS_ACME_EMAIL:?LENS_ACME_EMAIL bắt buộc}
+    ports: ['80:80', '443:443', '443:443/udp']
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      backend: {condition: service_healthy}
+    mem_limit: 128m
+    networks: [edge]
+networks:
+  edge: {}
+volumes:
+  caddy-data:
+  caddy-config:

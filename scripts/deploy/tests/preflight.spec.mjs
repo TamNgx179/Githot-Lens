@@ -1,0 +1,68 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { backendEnvIssues, codexFileIssues, composeEnvIssues, composeIssues, parseEnv } from '../preflight.mjs';
+
+const prodCompose = () => ({
+  networks: { private: { internal: true }, outbound: {}, edge: {} },
+  services: {
+    mongo: { networks: { private: null } },
+    'mongo-init': { networks: { private: null } },
+    redis: { command: ['sh', '-c', 'redis-server --requirepass "$REDIS_PASSWORD"'], networks: { private: null } },
+    backend: { environment: { NODE_ENV: 'production', REDIS_URL: 'redis://:pw@redis:6379', LENS_PREFLIGHT_MARKER: '1' }, networks: { private: null, edge: null } },
+    caddy: { ports: [{ published: '80' }, { published: '443' }], networks: { edge: null } },
+  },
+});
+
+test('prod compose topology passes; dev topology is rejected', () => {
+  assert.deepEqual(composeIssues(prodCompose()), []);
+  const dev = prodCompose();
+  dev.services.backend = { environment: { REDIS_URL: 'redis://redis:6379' }, ports: [{ published: '3000' }] };
+  dev.services.redis.command = ['redis-server'];
+  dev.services.mongo.ports = [{ published: '27017' }];
+  delete dev.services.caddy;
+  const issues = composeIssues(dev).join('\n');
+  for (const expected of ['mongo không được publish', 'backend không publish', 'NODE_ENV', 'REDIS_URL', 'requirepass', 'caddy']) assert.match(issues, new RegExp(expected));
+});
+
+test('dev env file leaking into backend/worker is rejected', () => {
+  const config = prodCompose();
+  config.services.backend.environment.JWT_ACCESS_SECRET = 'dev-secret';
+  config.services.worker = { environment: { NODE_ENV: 'production' } };
+  const issues = composeIssues(config).join('\n');
+  assert.match(issues, /backend còn nạp env dev/);
+  assert.match(issues, /worker không nạp LENS_BACKEND_ENV_FILE/);
+  assert.doesNotMatch(issues, /dev-secret/);
+});
+
+test('redis on a non-internal network is rejected', () => {
+  const config = prodCompose();
+  config.services.redis.networks = { outbound: null };
+  assert.match(composeIssues(config).join(), /redis chỉ được nằm trong mạng internal/);
+});
+
+const goodEnv = {
+  MONGODB_URI: 'mongodb://mongo:27017/githot_lens?replicaSet=rs0', JWT_ACCESS_SECRET: 's'.repeat(32),
+  PUBLIC_AUTH_URL: 'https://api.lens.vn/v1/auth/action', WEB_ORIGINS: 'https://lens.vn', AI_PROVIDER: 'codex',
+  CODEX_MODEL: 'm', CODEX_AUTH_FILE: '/run/secrets/codex/auth.json', AI_PROVIDER_CALLS_PER_DAY: '500', AI_USER_CALLS_PER_DAY: '40',
+};
+
+test('backend env: valid codex config passes, unsafe values fail without printing secrets', () => {
+  assert.deepEqual(backendEnvIssues(goodEnv), []);
+  const issues = backendEnvIssues({ ...goodEnv, JWT_ACCESS_SECRET: 'short-secret-value', AI_PROVIDER: 'fake',
+    PUBLIC_AUTH_URL: 'https://api.githotlens.example/v1', WEB_ORIGINS: 'http://lens.vn', AI_USER_CALLS_PER_DAY: '0' }).join('\n');
+  for (const expected of ['JWT_ACCESS_SECRET', 'fake', 'PUBLIC_AUTH_URL', 'WEB_ORIGINS', 'AI_USER_CALLS_PER_DAY']) assert.match(issues, new RegExp(expected));
+  assert.doesNotMatch(issues, /short-secret-value/);
+  assert.match(backendEnvIssues({ ...goodEnv, AI_PROVIDER: 'gemini' }).join(), /GEMINI_API_KEY/);
+});
+
+test('compose env and secret files: permissions and placeholders', () => {
+  const fs = { exists: () => true, mode: () => 0o644 };
+  const issues = composeEnvIssues({ LENS_DOMAIN: 'api.your-domain.example', REDIS_PASSWORD: 'short', LENS_BACKEND_ENV_FILE: '/opt/x/backend.env' }, fs).join('\n');
+  for (const expected of ['LENS_DOMAIN', 'LENS_ACME_EMAIL', 'REDIS_PASSWORD', 'chmod 600']) assert.match(issues, new RegExp(expected));
+  assert.deepEqual(codexFileIssues('/x/auth.json', { exists: () => true, mode: () => 0o600 }), []);
+  assert.match(codexFileIssues('/x/auth.json', { exists: () => false, mode: () => 0 }).join(), /codex login/);
+});
+
+test('parseEnv ignores comments and strips quotes', () => {
+  assert.deepEqual(parseEnv('# A=1\nB="two"\nC = three\n'), { B: 'two', C: 'three' });
+});
