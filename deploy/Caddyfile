@@ -1,0 +1,25 @@
+{
+	email {$LENS_ACME_EMAIL}
+}
+
+{$LENS_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+	# SSE chat cần flush ngay, không buffer.
+	reverse_proxy backend:3000 {
+		flush_interval -1
+	}
+	log {
+		output stdout
+		# Không log query string (có thể chứa token callback).
+		format filter {
+			request>uri query {
+				delete *
+			}
+		}
+	}
+}

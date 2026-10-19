@@ -11,6 +11,7 @@ export type AiErrorCode =
   | 'RATE_LIMITED' // short-window limit; retry after cooldown
   | 'QUOTA_EXHAUSTED' // daily/plan budget used up; retry only after a known reset
   | 'COOLDOWN' // Lens gate refused before calling the provider
+  | 'BUDGET_EXCEEDED' // Lens daily budget (user or provider/model) used up; retryAfterMs = window reset
   | 'SAFETY_BLOCKED' // never retried, never sent to another provider
   | 'INVALID_INPUT'
   | 'INVALID_OUTPUT' // malformed stream / tool call outside allowlist or schema

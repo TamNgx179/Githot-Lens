@@ -27,6 +27,8 @@ export interface AiToolDefinition {
 export interface AiRequest {
   /** Stable id from the caller (chat turn / job execution); used for tracing, never for dedup by the provider. */
   requestId: string;
+  /** Lens owner for the per-user budget; server-derived from the session, never from client payload. */
+  ownerId?: string;
   /** Server-owned system prompt; user/document text must never be placed here. */
   instructions: string;
   messages: AiMessage[];

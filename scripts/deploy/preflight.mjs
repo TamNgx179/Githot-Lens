@@ -1,0 +1,154 @@
+// Deploy preflight (owner: Phát). Fail closed: any issue blocks the deploy.
+//   node scripts/deploy/preflight.mjs --compose                 # CI: kiểm topology compose prod (không cần Docker daemon)
+//   node scripts/deploy/preflight.mjs --env /opt/githot-lens/secrets/backend.env --compose-env deploy/.env.prod
+// Không in giá trị secret, chỉ in tên biến/lỗi.
+import { spawnSync } from 'node:child_process';
+import { readFileSync, statSync } from 'node:fs';
+import { isAbsolute, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const PRIVATE_SERVICES = ['mongo', 'mongo-init', 'redis'];
+
+/** Checks the merged `docker compose config --format json` of compose.yaml + deploy/compose.prod.yaml. */
+export function composeIssues(config) {
+  const issues = [];
+  const services = config?.services ?? {};
+  const networks = config?.networks ?? {};
+  for (const name of PRIVATE_SERVICES) {
+    const service = services[name];
+    if (!service) { issues.push(`Thiếu service ${name}`); continue; }
+    if (service.ports?.length) issues.push(`${name} không được publish port`);
+    for (const network of Object.keys(service.networks ?? {})) {
+      if (!networks[network]?.internal) issues.push(`${name} chỉ được nằm trong mạng internal (đang có ${network})`);
+    }
+  }
+  const backend = services.backend;
+  if (!backend) issues.push('Thiếu service backend');
+  else {
+    if (backend.ports?.length) issues.push('backend không publish port ra host; đi qua Caddy');
+    if (backend.environment?.NODE_ENV !== 'production') issues.push('backend cần NODE_ENV=production');
+    if (!/^redis:\/\/:[^@]+@/.test(backend.environment?.REDIS_URL ?? '')) issues.push('backend REDIS_URL phải có mật khẩu');
+  }
+  if (!JSON.stringify(services.redis?.command ?? '').includes('--requirepass')) issues.push('redis cần --requirepass');
+  const caddy = services.caddy;
+  if (!caddy) issues.push('Thiếu service caddy (TLS)');
+  else {
+    const published = (caddy.ports ?? []).map(p => Number(p.published));
+    if (published.some(p => p !== 80 && p !== 443) || !published.includes(443)) issues.push('caddy chỉ được publish 80/443');
+  }
+  for (const [name, service] of Object.entries(services)) {
+    if (name !== 'caddy' && service.ports?.length && !PRIVATE_SERVICES.includes(name) && name !== 'backend') issues.push(`${name} không được publish port`);
+  }
+  return issues;
+}
+
+export function parseEnv(text) {
+  const env = {};
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (match && !line.trimStart().startsWith('#')) env[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return env;
+}
+
+/**
+ * Production backend env. `fs` is injectable for tests: { exists(path), mode(path) } where mode
+ * returns permission bits or undefined when the platform has no POSIX modes.
+ */
+export function backendEnvIssues(env, fs) {
+  const issues = [];
+  const required = ['MONGODB_URI', 'JWT_ACCESS_SECRET', 'PUBLIC_AUTH_URL', 'WEB_ORIGINS', 'AI_PROVIDER'];
+  for (const name of required) if (!env[name]) issues.push(`Thiếu ${name}`);
+  if (env.JWT_ACCESS_SECRET && env.JWT_ACCESS_SECRET.length < 32) issues.push('JWT_ACCESS_SECRET cần ≥32 ký tự');
+  for (const name of ['PUBLIC_AUTH_URL', 'GOOGLE_OAUTH_REDIRECT_URI', 'CALENDAR_WEBHOOK_URL']) {
+    const value = env[name];
+    if (value && (!value.startsWith('https://') || /\.example(\/|$|:)/.test(value))) issues.push(`${name} phải là HTTPS domain thật`);
+  }
+  for (const origin of (env.WEB_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean)) {
+    if (!origin.startsWith('https://') || origin.includes('.example')) issues.push('WEB_ORIGINS chỉ chứa origin HTTPS thật');
+  }
+  if (/127\.0\.0\.1|localhost/.test(env.MONGODB_URI ?? '')) issues.push('MONGODB_URI không trỏ localhost trong container');
+  const provider = env.AI_PROVIDER;
+  if (provider === 'fake') issues.push('AI_PROVIDER=fake bị cấm ở production');
+  else if (provider === 'gemini') {
+    for (const name of ['GEMINI_API_KEY', 'GEMINI_MODEL']) if (!env[name]) issues.push(`AI_PROVIDER=gemini cần ${name}`);
+  } else if (provider === 'codex') {
+    const file = env.CODEX_AUTH_FILE;
+    if (!env.CODEX_MODEL) issues.push('AI_PROVIDER=codex cần CODEX_MODEL');
+    if (!file || !file.startsWith('/')) issues.push('CODEX_AUTH_FILE phải là đường dẫn tuyệt đối trong container');
+  } else if (provider) issues.push('AI_PROVIDER phải là gemini/codex');
+  for (const name of ['AI_PROVIDER_CALLS_PER_DAY', 'AI_USER_CALLS_PER_DAY']) {
+    if (!env[name] || !(Number(env[name]) > 0)) issues.push(`${name} cần > 0 ở production (chặn vượt budget)`);
+  }
+  if (env.FCM_ENABLED === 'true') {
+    const credentials = env.GOOGLE_APPLICATION_CREDENTIALS;
+    if (!credentials || !isAbsolute(credentials)) issues.push('FCM_ENABLED=true cần GOOGLE_APPLICATION_CREDENTIALS tuyệt đối');
+    else if (fs && !fs.exists(credentials)) issues.push('GOOGLE_APPLICATION_CREDENTIALS không tồn tại');
+  }
+  return issues;
+}
+
+/** Compose-level env (deploy/.env.prod) and host secret files. */
+export function composeEnvIssues(env, fs) {
+  const issues = [];
+  if (!env.LENS_DOMAIN || env.LENS_DOMAIN.includes('.example')) issues.push('LENS_DOMAIN phải là domain thật');
+  if (!env.LENS_ACME_EMAIL || env.LENS_ACME_EMAIL.includes('.example')) issues.push('LENS_ACME_EMAIL phải là email thật');
+  if (!env.REDIS_PASSWORD || env.REDIS_PASSWORD.length < 32) issues.push('REDIS_PASSWORD cần ≥32 ký tự');
+  const backendEnv = env.LENS_BACKEND_ENV_FILE;
+  if (!backendEnv || !isAbsolute(backendEnv)) issues.push('LENS_BACKEND_ENV_FILE phải là đường dẫn tuyệt đối');
+  else if (fs) {
+    if (!fs.exists(backendEnv)) issues.push('LENS_BACKEND_ENV_FILE không tồn tại');
+    else if ((fs.mode(backendEnv) ?? 0) & 0o077) issues.push('LENS_BACKEND_ENV_FILE phải chmod 600');
+  }
+  return issues;
+}
+
+export function codexFileIssues(path, fs) {
+  if (!fs.exists(path)) return ['Chưa có auth.json của Codex (chạy `codex login` rồi copy vào CODEX_AUTH_DIR)'];
+  return (fs.mode(path) ?? 0) & 0o077 ? ['auth.json của Codex phải chmod 600'] : [];
+}
+
+const realFs = {
+  exists: path => { try { statSync(path); return true; } catch { return false; } },
+  mode: path => (process.platform === 'win32' ? undefined : statSync(path).mode & 0o777),
+};
+
+function argument(name) {
+  const index = process.argv.indexOf(name);
+  return index > 0 ? process.argv[index + 1] : undefined;
+}
+
+function run(root) {
+  const issues = [];
+  if (process.argv.includes('--compose')) {
+    const result = spawnSync('docker', ['compose', '-f', 'compose.yaml', '-f', 'deploy/compose.prod.yaml', 'config', '--format', 'json'], {
+      cwd: root, encoding: 'utf8', windowsHide: true,
+      env: { ...process.env, REDIS_PASSWORD: 'x'.repeat(32), LENS_DOMAIN: 'ci.invalid', LENS_ACME_EMAIL: 'ci@ci.invalid',
+        LENS_BACKEND_ENV_FILE: resolve(root, 'apps/backend/.env.example') },
+    });
+    if (result.status !== 0) issues.push('docker compose config lỗi: ' + (result.stderr || '').split('\n')[0]);
+    else issues.push(...composeIssues(JSON.parse(result.stdout)));
+  }
+  const backendEnv = argument('--env');
+  if (backendEnv) {
+    const env = parseEnv(readFileSync(backendEnv, 'utf8'));
+    issues.push(...backendEnvIssues(env, realFs));
+    const composeEnvPath = argument('--compose-env');
+    if (composeEnvPath) {
+      const composeEnv = parseEnv(readFileSync(composeEnvPath, 'utf8'));
+      issues.push(...composeEnvIssues(composeEnv, realFs));
+      if (env.AI_PROVIDER === 'codex') issues.push(...codexFileIssues(resolve(composeEnv.CODEX_AUTH_DIR || '/opt/githot-lens/secrets/codex', 'auth.json'), realFs));
+    }
+  }
+  if (!process.argv.includes('--compose') && !backendEnv) issues.push('Cần --compose hoặc --env <file>');
+  return issues;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+  try {
+    const issues = run(root);
+    if (issues.length) { console.error('Deploy preflight: FAIL\n- ' + issues.join('\n- ')); process.exitCode = 1; }
+    else console.log('Deploy preflight: PASS (cấu hình tĩnh; chưa chứng minh VPS/TLS hoạt động)');
+  } catch (error) { console.error('Deploy preflight: không đọc được input; fail closed: ' + (error?.code ?? 'error')); process.exitCode = 1; }
+}
