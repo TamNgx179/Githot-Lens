@@ -200,7 +200,7 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
         <Text>{t(`Next question is about “${ragSelection.name}” (version ${ragSelection.version}).`, `Câu hỏi tiếp theo hỏi theo “${ragSelection.name}” (phiên bản ${ragSelection.version}).`)}</Text>
         {onClearRagSelection && <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={onClearRagSelection}>{t('Ask without the document', 'Hỏi không theo tài liệu')}</Button>}
       </View>}
-      <TextInput mode="outlined" accessibilityLabel={t('Question', 'Câu hỏi')} label={t('Question', 'Câu hỏi')} placeholder={t('Write a question to save on this device', 'Nhập câu hỏi để lưu trên thiết bị')} multiline value={prompt} error={fieldError} disabled={busy} onChangeText={(text) => { setDraft({ service, text }); setFieldError(false); }} />
+      <TextInput mode="outlined" label={t('Question', 'Câu hỏi')} placeholder={t('Write a question to save on this device', 'Nhập câu hỏi để lưu trên thiết bị')} multiline value={prompt} error={fieldError} disabled={busy} onChangeText={(text) => { setDraft({ service, text }); setFieldError(false); }} />
       <HelperText type={fieldError ? 'error' : 'info'} visible>{fieldError ? t('Enter 1–12,000 characters.', 'Nhập từ 1–12.000 ký tự.') : `${prompt.length}/12.000`}</HelperText>
       <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={busy || (!!selectedId && !selected) || !!selected?.turns.some((turn) => turn.status === 'queued' || turn.status === 'streaming')} onPress={() => void run(queue)}>{t('Save question locally', 'Lưu câu hỏi local')}</Button>
     </ScrollView>

@@ -189,9 +189,7 @@ describe('chat eligibility and admission', () => {
     expect(await rejection(gemini.service.open(principal, privateDto, new AbortController().signal))).toEqual({ code: 'PROVIDER_NOT_ELIGIBLE', status: 403 });
     expect(gemini.provider.requests).toHaveLength(0);
     const codex = setup(undefined, { id: 'codex', privateProviders: ['codex'] });
-    await expect(collect(codex.service, privateDto)).rejects.toMatchObject({ response: { code: 'PROVIDER_CAPABILITY_UNAVAILABLE' } });
-    const eligible = setup(undefined, { id: 'gemini', privateProviders: ['gemini'] });
-    expect((await collect(eligible.service, privateDto)).at(-1)?.type).toBe('complete');
+    expect((await collect(codex.service, privateDto)).at(-1)?.type).toBe('complete');
   });
 
   it('provider cooldown is refused before admission with a retry hint', async () => {

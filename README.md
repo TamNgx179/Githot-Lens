@@ -13,7 +13,7 @@
 
 Calendar có source cấp quyền Android riêng, chọn lịch sở hữu, đọc cache, tạo/sửa sự kiện thường có xác nhận và worker Redis/BullMQ chạy riêng. Google sign-in vẫn chỉ xác thực Lens. Kết nối Google thật cần cấu hình và kiểm thử sau cấp quyền, test giả lập không thay nghiệm thu provider.
 
-Chat và Tài liệu đã được nối vào navigation và SQLite theo owner/phiên đăng nhập; hỗ trợ lưu câu hỏi local, nhập text và xem/sửa nội dung. Theo yêu cầu người dùng, Tài liệu đang hiển thị UI gốc của Thanh; panel picker/OCR/cloud bổ sung không được mount, mã integration vẫn được giữ. Chat API được nối ở backend nhưng gửi AI còn phụ thuộc cấu hình/eligibility. Không cấu hình AI vẫn dùng được Auth/Lịch/local; Codex tạm bị chặn gửi qua Chat vì chưa có bằng chứng thực thi hard output-token cap.
+Chat và Tài liệu được nối vào navigation và SQLite theo owner/phiên đăng nhập; hỗ trợ lưu câu hỏi local, nhập text và xem/sửa nội dung. Các file AI của Phát và Chat/Tài liệu của Thanh đã được trả về bản trước lượt tích hợp. Root hiện không mount ChatModule hoặc tự chạy queue gửi AI; Chat API/consent/provider safety chờ chủ feature bàn giao, không vá thay bên trong feature. Tài liệu hiển thị UI gốc Thanh; panel picker/OCR/cloud bổ sung không được mount, mã integration tại root vẫn được giữ.
 
 Worker chung có admission/quota/outbox cho job cloud và tổng concurrency tối đa 3 cho Calendar/tài liệu/RAG. Chưa đăng ký processor cloud production: app báo chưa khả dụng, không tạo kết quả giả hay gọi AI tự động. RAG thật, processor tuần 3, provider/device benchmark và release vẫn chưa hoàn tất. Xem [bàn giao tích hợp tuần 2](docs/week2-integration.md).
 

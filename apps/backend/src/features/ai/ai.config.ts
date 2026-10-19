@@ -10,8 +10,6 @@ export interface AiTimeouts {
 }
 
 export interface AiConfig {
-  /** Root can keep Auth/Calendar/local features running when AI was never configured. */
-  enabled?: boolean;
   provider: AiProviderId;
   timeouts: AiTimeouts;
   budget: AiBudgetPolicy;
@@ -24,15 +22,6 @@ export interface AiConfig {
 export const DEFAULT_TIMEOUTS: AiTimeouts = { firstEventMs: 30_000, totalMs: 90_000, idleMs: 20_000 };
 
 const PROVIDERS: readonly AiProviderId[] = ['gemini', 'codex', 'fake'];
-
-export function readAiRuntimeConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
-  if (!env.AI_PROVIDER && (!env.GEMINI_API_KEY || !env.GEMINI_MODEL)) {
-    // Validate all budgets/Redis settings normally. The sentinel is never passed to an adapter.
-    const config = readAiConfig({ ...env, GEMINI_API_KEY: 'unconfigured', GEMINI_MODEL: 'unconfigured' });
-    return { ...config, enabled: false, gemini: { ...config.gemini, apiKey: '', model: '' } };
-  }
-  return readAiConfig(env);
-}
 
 /**
  * Reads AI settings from env. Unknown provider or missing credential/model fails closed at

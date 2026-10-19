@@ -22,8 +22,6 @@ This feature exports an integration-ready screen, local SQLite storage and a for
 
 ## Wiring handoff
 
-Root integration is now provided by `src/app/FeatureRuntimeProvider.tsx`, `local-feature-runtime.ts` and `IntegratedFeatureScreens.tsx`: shared SQLite, owner/session epoch, one request gate, `expo/fetch`, foreground runner and exact-prompt consent. The checklist below remains the feature contract. See `docs/week2-integration.md` for observed verification and unavailable provider/cloud capabilities; root wiring is not live-provider acceptance.
-
 1. Register `CHAT_SCHEMA_V1` in the shared database migration registry. This is a new, unapplied schema; no existing user database has been migrated by this feature.
 2. Pass the shared SQLite connection into `ChatSqliteStore`.
 3. Capture the current authenticated owner and session generation in `ChatSession`. `isCurrent()` must become false immediately on logout, owner switch, account deletion or consent/session invalidation.
@@ -42,7 +40,7 @@ Only the current prompt is passed to the transport. Sending conversation history
 
 The local storage has explicit capacity errors rather than silent truncation: 100 conversations, 100 turns/conversation, 2,000,000 JSON characters/conversation and 100,000 answer characters/turn. Prompt limits follow the spec: 12,000 characters and 2 MiB. These local capacity ceilings do not replace server per-user quotas.
 
-Pending: binding Phát's retriever and tool definitions in the backend, `POST /v1/chat/continue` tool continuations, report integration owned by Phát, clipboard adapter, durable unsaved composer drafts and full native UI/device acceptance (stream behaviour of `expo/fetch` on real Android networks is untested). Current queued turns are durable; unsubmitted composer text is screen state only. Nothing retries a possibly sent request automatically.
+Pending: root/navigation integration, binding Phát's retriever and tool definitions in the backend, `POST /v1/chat/continue` tool continuations, report integration owned by Phát, clipboard adapter, durable unsaved composer drafts and native UI/device acceptance (stream behaviour of `expo/fetch` on real Android networks is untested). Current queued turns are durable; unsubmitted composer text is screen state only. Nothing retries a possibly sent request automatically.
 
 ## Verification
 

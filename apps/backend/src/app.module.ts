@@ -9,7 +9,6 @@ import { AuthIndexesService } from './infrastructure/database/auth-indexes.servi
 import { NotificationsModule } from './features/notifications/notifications.module.js';
 import { CalendarModule } from './features/calendar/calendar.module.js';
 import { DocumentJobsModule } from './features/document-jobs/document-jobs.module.js';
-import { ChatModule } from './features/chat/chat.module.js';
 import { CloudJobsModule } from './features/document-jobs/cloud-jobs.module.js';
-@Module({ imports: [ConfigurationModule, DatabaseModule, AuthModule, UsersModule, RbacModule, HealthModule, NotificationsModule, CalendarModule, DocumentJobsModule, CloudJobsModule, ChatModule], providers: [AuthIndexesService] })
+@Module({ imports: [ConfigurationModule, DatabaseModule, AuthModule, UsersModule, RbacModule, HealthModule, NotificationsModule, CalendarModule, DocumentJobsModule, CloudJobsModule], providers: [AuthIndexesService] })
 export class AppModule {}

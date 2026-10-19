@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActivityIndicator, Button, HelperText, Text, TextInput, useTheme } from 'react-native-paper';
@@ -9,12 +9,10 @@ import type { LocalDocument, SelectedContent } from '../types/document.types';
 export interface DocumentsScreenProps {
   service: DocumentService;
   onSelectedContent?: (content: SelectedContent) => void;
-  importPanel?: ReactNode;
-  refreshVersion?: number;
 }
 
 /** Text import works through the local service; native picker/OCR is a separate integration. */
-export function DocumentsScreen({ service, onSelectedContent, importPanel, refreshVersion = 0 }: DocumentsScreenProps) {
+export function DocumentsScreen({ service, onSelectedContent }: DocumentsScreenProps) {
   const { t } = usePreferences();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -77,13 +75,11 @@ export function DocumentsScreen({ service, onSelectedContent, importPanel, refre
     }
   };
 
-  useEffect(() => { void load().catch(() => undefined); }, [service, refreshVersion]);
-
   return <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingLeft: 16 + insets.left, paddingRight: 16 + insets.right, paddingBottom: 24 + insets.bottom, gap: 16, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
       <Text variant="headlineMedium">{t('Local documents', 'Tài liệu local')}</Text>
       <Text>{t('Paste TXT/Markdown text to preview and edit. Nothing is uploaded automatically.', 'Dán nội dung TXT/Markdown để xem và sửa. Nội dung không tự tải lên cloud.')}</Text>
-      {importPanel ?? <Text>{t('Attachments: up to 3 files · 25 MB/file · 50 pages/PDF. Native file import is waiting for integration.', 'Tệp đính kèm: tối đa 3 tệp · 25 MB/tệp · 50 trang/PDF. Nhập tệp native đang chờ tích hợp.')}</Text>}
+      <Text>{t('Attachments: up to 3 files · 25 MB/file · 50 pages/PDF. Native file import is waiting for integration.', 'Tệp đính kèm: tối đa 3 tệp · 25 MB/tệp · 50 trang/PDF. Nhập tệp native đang chờ tích hợp.')}</Text>
       {busy && <ActivityIndicator accessibilityLabel={t('Working', 'Đang xử lý')} />}
       {!!error && <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
         <Text style={{ color: theme.colors.error }}>{error}</Text>

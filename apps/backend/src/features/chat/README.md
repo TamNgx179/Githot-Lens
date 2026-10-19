@@ -39,10 +39,9 @@ Each frame: `event: <type>`, `id: <seq>`, `data: <JSON>`; `seq` starts at 0 with
 - `error` carries `code`, `retryable`, `partial` and optional `retryAfterMs`; no provider text or stack.
 - Client disconnect aborts the provider request.
 
-## Wiring status
+## Wiring (not done here)
 
-- Tâm: `ChatModule` is now imported by `AppModule`; trusted principal ownership reaches the AI budget. `GET /v1/chat/capabilities` exposes availability without credentials. Missing optional AI config keeps the app running with sending disabled; the strict standalone AI config reader still rejects invalid explicit provider configuration.
-- Codex Chat sending is currently refused with `PROVIDER_CAPABILITY_UNAVAILABLE` because a hard output-token cap is not proven. This is an explicit capability gate, not an automatic provider fallback.
+- Tâm: add `ChatModule` to `AppModule` (it imports `AiModule`).
 - Phát: bind `CHAT_RAG_RETRIEVER` to rag-core retrieval (owner/document/version scoped). Tool owners bind `CHAT_TOOLS`.
 - Env: `CHAT_PRIVATE_DATA_PROVIDERS` (comma list, default empty). Leave empty for Gemini Free; set `codex` only for the demo server after the team confirms the plan terms.
 - `ChatAdmission` is in-memory per process; move to Redis before running more than one API instance.

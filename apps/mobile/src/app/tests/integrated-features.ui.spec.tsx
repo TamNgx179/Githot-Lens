@@ -46,7 +46,7 @@ afterEach(() => { cleanup(); documents.close(); chat.close(); jest.clearAllMocks
 const show = (component: React.ReactNode) => render(<PaperProvider settings={{ icon: () => null }}>{component}</PaperProvider>);
 it('mounts the real Chat UI and saves a question locally without asking consent or sending', async () => {
   await show(<IntegratedChatScreen />);
-  await fireEvent.changeText(screen.getByLabelText('Question'), 'Synthetic question');
+  await fireEvent.changeText(screen.getByPlaceholderText('Write a question to save on this device'), 'Synthetic question');
   await fireEvent.press(screen.getByRole('button', { name: 'Save question locally' }));
   await waitFor(() => expect(screen.getByText('Saved locally · not sent')).toBeTruthy());
   expect(mockContext.requestConsent).not.toHaveBeenCalled();

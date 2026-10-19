@@ -4,6 +4,8 @@
 
 Cập nhật ngày 19/10/2026. Tài liệu này bàn giao phần của **Tâm**, không xác nhận hoàn thành UI/OCR của Thanh hay AI/CI/CD của Phát.
 
+Đính chính phạm vi sau yêu cầu của chủ dự án: đã gỡ các thay đổi trong file AI/Chat/Tài liệu do Phát/Thanh sở hữu, trả đúng baseline `f72f6fb`. Root không mount `ChatModule`, không gọi endpoint capabilities bổ sung và không chạy queue gửi AI. Chat vẫn dùng được local; việc ghép gửi thật, owner budget và provider safety chờ hai chủ feature bàn giao, không được tính là đã hoàn tất chỉ nhờ integration của Tâm.
+
 Theo phạm vi tuần 2 trong [kế hoạch triển khai](implementation-plan.md), phần lõi và kiểm thử của Tâm đã hoàn thành trên branch `feat/tam-week2-integration`; chưa commit/push/merge ở thời điểm ghi nhận. Đây không phải nghiệm thu release, provider thật hoặc toàn bộ tuần 2 của nhóm.
 
 | Đầu việc tuần 2 của Tâm | Trạng thái và bằng chứng |
@@ -18,9 +20,9 @@ Theo phạm vi tuần 2 trong [kế hoạch triển khai](implementation-plan.md
 - Theo yêu cầu sau kiểm thử, tab Tài liệu hiện hiển thị UI nguyên bản của Thanh: không mount panel picker/OCR và trạng thái cloud bổ sung. Mã integration native/cloud vẫn được giữ và kiểm thử độc lập, không có nghĩa các nút đó đang hiện trong app. Dữ liệu local và backend không bị xóa.
 - Navigation dùng `IntegratedChatScreen`/`IntegratedDocumentsScreen`, không còn tab placeholder. Giữ bottom nav, theme và EN/VN.
 - Một SQLite `lens-local.db`, migration additive V1, một lane ghi và một ChatRequestGate. Mỗi phiên có epoch riêng; refresh token không đổi epoch. Logout/switch/delete chặn callback cũ; xóa account đã được server xác nhận sẽ drain ghi rồi xóa đúng owner, có marker cleanup local.
-- Chat lưu câu hỏi/hội thoại local; foreground queue chỉ gửi câu đã được duyệt, không tự replay partial/unknown. Root dùng `expo/fetch`, hỏi capabilities trước consent và hiển thị đúng provider/model. Nội dung không rõ loại mặc định private; người dùng phải chủ động xác nhận dữ liệu demo nếu provider chỉ nhận demo.
+- Chat lưu câu hỏi/hội thoại local. Root hiện dùng transport unavailable và trả consent null kèm thông báo chờ chủ feature; không tự probe/call AI hoặc replay queue. Không sửa logic budget/eligibility của Phát hay service Chat của Thanh.
 - Mã native-import được giữ riêng: picker SDK 57, inspect bytes/pages/checksum qua `LensDocuments`, processor tuần tự và device policy. **Panel này không được mount trong tab Tài liệu hiện tại**; test glue chạy độc lập, không phải bằng chứng nút chọn tệp đang hiện trong app. Form gốc vẫn nhập text, xem/sửa và chọn nội dung. Chuyển nội dung trang sang Chat cần review phiên bản, lưu local trước và có giới hạn prompt riêng 12.000 ký tự.
-- Backend import ChatModule; owner trong AiRequest lấy từ principal, không lấy từ client. AI chưa cấu hình trả unavailable mà không làm mất Auth/Lịch/local. Không tự bật Gemini/private eligibility, không sửa secret/env thực.
+- Backend chỉ ghép `CloudJobsModule` vào các module đã có; `ChatModule` không mount ở AppModule nên không kéo cấu hình AI vào Auth/Lịch/worker. Không tự bật Gemini/private eligibility, không sửa secret/env thực.
 
 ## Cloud core và contract
 
@@ -28,7 +30,6 @@ Theo phạm vi tuần 2 trong [kế hoạch triển khai](implementation-plan.md
 
 | API | Ý nghĩa |
 | --- | --- |
-| `GET /v1/chat/capabilities` | Provider/model, private eligibility và khả năng gửi; có xác thực |
 | `GET /v1/document-jobs/capabilities` | Handler/media thực sự có, giới hạn; không là quota reservation |
 | `POST /v1/document-jobs` | Manifest immutable, reserve nguyên batch, trạng thái uploading/accepted=false |
 | `PUT /v1/document-jobs/:id/input?fileId=...` | Body octet-stream; không nhận URL hoặc đường dẫn server |
@@ -67,9 +68,9 @@ Client cloud phải lưu `clientRequestId` và fingerprint trước khi gửi; m
 ## Cách dùng và giới hạn còn lại
 
 1. Build/cài development APK sau khi thêm dependency native; Metro refresh đơn thuần không thay APK.
-2. Mở Chat để lưu câu hỏi local; bấm gửi mới xem disclosure. Gemini Free không mặc định nhận dữ liệu riêng tư.
+2. Mở Chat để lưu câu hỏi local; gửi AI hiện báo đang chờ chủ Chat/provider hoàn tất tích hợp và không gửi nội dung ra ngoài.
 3. Tài liệu hiện dùng form gốc để dán TXT/Markdown, xem/sửa nội dung. Picker/PDF/ảnh có mã glue được kiểm thử riêng nhưng không mount trong UI gốc theo yêu cầu người dùng. Không tự cloud fallback. Camera, persist picker selection qua restart và text-layer PDF không được tuyên bố hoàn tất ở lượt này.
-4. Codex Chat tạm trả `PROVIDER_CAPABILITY_UNAVAILABLE`: adapter chưa chứng minh giới hạn token; không đánh đồng timeout/call count với hard token cap. Cần Phát hoàn thiện capability/budget trước khi bật lại.
+4. Không còn capability gate Codex do lượt tích hợp tự thêm. Code AI gốc thuộc Phát được giữ nguyên; phải chốt capability/budget/eligibility với Phát và contract Chat với Thanh trước khi mount lại API. Không tự mount API thiếu điều kiện để giữ giao diện trông như hoạt động.
 5. Tuần 3 ghép processor/handler thật của các chủ feature, retry/restart acceptance đầy đủ và RAG result schema. Chưa có số đo OCR chính xác/RAM/pin, live-provider proof, store approval hoặc VPS deployment từ bộ test này.
 
 ## Kiểm tra
@@ -88,6 +89,8 @@ Backend tests cần Docker đang chạy. Runner tự tạo Mongo replica set th�
 
 Kết quả đã quan sát ngày 19/10/2026 (không phải số dự kiến):
 
+Sau hoàn tác phần feature ngoài phạm vi, đã chạy lại đầy đủ: mobile 757 tests, backend 252 tests/14 suites và quality/dev 6 tests đều exit 0. Backend ít hơn 3 test vì file test mới cho behavior AI bị hoàn tác đã được gỡ; test Chat gốc được giữ nguyên. Các số 255 ở bảng dưới là receipt trước hoàn tác, không phải số hiện tại.
+
 | Gate | Kết quả |
 | --- | --- |
 | Mobile sau khi trả UI gốc | TypeScript đạt; 566 logic tests + 191 UI tests = 757, exit 0. |
@@ -95,6 +98,6 @@ Kết quả đã quan sát ngày 19/10/2026 (không phải số dự kiến):
 | Quality/dev | 3 quality + 3 dev tests đạt, static store rules PASS; không phải store approval. |
 | Android Studio | APK development đã cài; Chat và Tài liệu được quan sát trong Running Devices. Sau revision UI, form Tài liệu gốc đã hiện và các panel bổ sung không còn trên màn hình. |
 
-Bộ test mới: `apps/backend/test/cloud-jobs.spec.ts`, `apps/backend/test/tam-week2-integration.spec.ts`, `apps/mobile/src/app/tests/`, `apps/mobile/src/features/document-jobs/tests/cloud-job-runtime.spec.ts`. Test native-import mount component riêng, không mount lại nó vào tab Tài liệu để đạt test.
+Bộ test giữ lại: `apps/backend/test/cloud-jobs.spec.ts`, `apps/mobile/src/app/tests/`, `apps/mobile/src/features/document-jobs/tests/cloud-job-runtime.spec.ts`. File test mới `tam-week2-integration.spec.ts` kiểm tra các thay đổi AI đã được gỡ cùng phần hoàn tác; test Chat gốc của Thanh được trả baseline, không sửa để hợp thức hóa behavior khác. Test native-import mount component riêng, không mount lại nó vào tab Tài liệu để đạt test.
 
 Tests bao gồm SQLite owner/epoch/write race/reopen, consent/local handoff và native glue với mock boundary; HTTP auth/cross-owner, streamed bytes/hash, reservation/idempotence/outbox, quota, tombstone/expiry/derived cleanup và ≥12 job hỗn hợp qua một consumer ≤3 active. Provider/native mocks không thay nghiệm thu OCR/AI thật. Hai màn hình đã được mở quan sát trong Running Devices của Android Studio; không tạo/sửa/xóa sự kiện Calendar hoặc gửi dữ liệu riêng tư/AI trong smoke.

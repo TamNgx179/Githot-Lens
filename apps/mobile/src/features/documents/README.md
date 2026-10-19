@@ -19,10 +19,6 @@ This feature owns local text/documents, processing policy, attachment selection 
 
 ## Wiring handoff
 
-Presentation revision: the user chose Thanh's original DocumentsScreen layout. Root no longer mounts the extra picker/native-import or cloud-status panels in this tab; their integration code and independent boundary tests remain, without deleting saved documents or backend work.
-
-Root integration now mounts the screen with shared owner-scoped SQLite and adds a bounded SDK57 picker/native import section, device sampling, progress/cancellation and reviewed local handoff to Chat. The development APK including this module compiled and both tabs were observed in Android Studio Running Devices. This does not establish OCR accuracy, all device failure paths or real provider performance. See `docs/week2-integration.md` for remaining work.
-
 1. Register `DOCUMENT_SCHEMA_V1` in the shared database registry and inject the connection into `DocumentSqliteStore`. This feature does not open another production database or apply its own migration automatically.
 2. Capture the current owner/session generation in `DocumentSession`; invalidate it immediately on logout/switch/delete.
 3. Mount `DocumentsScreen` with `DocumentService`. `onSelectedContent` hands local content to the owning chat/calendar/cloud integration; selection itself never uploads.
@@ -39,9 +35,9 @@ Input text: 50,000 characters/2 MiB. Local document count: 200 with explicit cap
 
 Device tiers follow the spec/architecture's 4/8 decimal-GB thresholds; the plan still contains older 4/6-GiB examples. Sequential page processing stays enabled on all tiers until real device measurements justify parallelism. The default recovery delay is a configurable initial 30 seconds, not a measured Android performance claim.
 
-Native limits: Android `PdfRenderer` exposes no text layer, so text PDFs are rendered and OCR'd like scans (slower, may lose exact characters); a text-layer extractor needs a separate dependency decision. ML Kit tasks cannot be interrupted mid-page: cancel takes effect at the next checkpoint. Root integration compiled the Kotlin module; real OCR accuracy and resource benchmarks are not established.
+Native limits: Android `PdfRenderer` exposes no text layer, so text PDFs are rendered and OCR'd like scans (slower, may lose exact characters); a text-layer extractor needs a separate dependency decision. ML Kit tasks cannot be interrupted mid-page: cancel takes effect at the next checkpoint. The Kotlin module has not been compiled or run on a device in this change.
 
-Pending: full real-device processing acceptance, Gradle/ML Kit size review with Phát's release checks, persistent selection/composer drafts, real cloud media inspection/processor integration, derived remote cleanup acceptance and real-device benchmarks. The cloud core now has atomic reservations but does not accept raw media without an inspector/handler. Processor mocks do not prove OCR accuracy or that native tasks stop promptly. Unsaved editor text remains screen state; committed document pages are durable.
+Pending: root wiring, development build + real-device run of the native module, Gradle/ML Kit size review with Phát's release checks, picker integration, persistent selection/composer drafts, server atomic quota reservations, remote cleanup acknowledgements and real-device benchmarks. Processor mocks do not prove OCR accuracy or that native tasks stop promptly. Unsaved editor text remains screen state; committed document pages are durable.
 
 ## Verification
 

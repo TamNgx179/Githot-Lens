@@ -1,8 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AI_PROVIDER, type AiProvider, type EmbeddingProvider } from './ai.types.js';
 import { AI_CONFIG, EMBEDDING_PROVIDER } from './ai.tokens.js';
-import { type AiConfig, readAiRuntimeConfig } from './ai.config.js';
-import { AiProviderError } from './ai-provider.error.js';
+import { type AiConfig, readAiConfig } from './ai.config.js';
 import { AiGateway } from './ai-gateway.service.js';
 import { AiBudget, BudgetedEmbeddingProvider, MemoryBudgetStore, RedisBudgetStore } from './ai-budget.js';
 import { ProviderGate } from './provider-gate.js';
@@ -13,9 +12,6 @@ import { CodexCredentialStore } from './adapters/codex/codex-credentials.js';
 
 /** Builds the chat provider selected by AI_PROVIDER; no runtime fallback to another provider. */
 export function createAiProvider(config: AiConfig): AiProvider {
-  if (config.enabled === false) return { id: 'gemini', model: 'unconfigured', async *stream() {
-    throw new AiProviderError('NOT_CONFIGURED', 'gemini', 'AI is not configured.');
-  } };
   switch (config.provider) {
     case 'gemini':
       return new GeminiAdapter(config.gemini);
@@ -43,7 +39,7 @@ export function createAiBudget(config: AiConfig): AiBudget {
 
 @Module({
   providers: [
-    { provide: AI_CONFIG, useFactory: () => readAiRuntimeConfig() },
+    { provide: AI_CONFIG, useFactory: () => readAiConfig() },
     { provide: AI_PROVIDER, useFactory: createAiProvider, inject: [AI_CONFIG] },
     { provide: AiBudget, useFactory: createAiBudget, inject: [AI_CONFIG] },
     { provide: EMBEDDING_PROVIDER, useFactory: createEmbeddingProvider, inject: [AI_CONFIG, AiBudget] },
