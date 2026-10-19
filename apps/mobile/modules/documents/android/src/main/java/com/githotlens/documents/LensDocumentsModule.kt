@@ -1,0 +1,332 @@
+package com.githotlens.documents
+
+import android.app.ActivityManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.PowerManager
+import android.os.StatFs
+import androidx.exifinterface.media.ExifInterface
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import kotlin.math.max
+import kotlin.math.sqrt
+
+/** Stable, content-free error codes surfaced to JS as `error.code`. */
+class LensDocumentsException(code: String) : CodedException(code, code, null)
+
+private data class SourceTask(val file: File, val kind: String, val pageCount: Int)
+
+/**
+ * Local document extraction and device readings (owner: Thanh).
+ *
+ * - inspect() copies the picked file into app-private cache while hashing it, so every later
+ *   page read uses the exact bytes that were checksummed (no TOCTOU on the picker URI).
+ * - extractPage() renders one PDF page or decodes one image within the pixel budget from
+ *   DevicePolicy, runs on-device ML Kit OCR and recycles every bitmap before returning.
+ * - Nothing here touches the network; readings are never sent to AI or used as identity.
+ */
+class LensDocumentsModule : Module() {
+  private val tasks = ConcurrentHashMap<String, SourceTask>()
+  private val cancelled: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+  private val context: Context
+    get() = appContext.reactContext ?: throw LensDocumentsException("NATIVE_UNAVAILABLE")
+
+  override fun definition() = ModuleDefinition {
+    Name("LensDocuments")
+
+    Function("getCapabilities") {
+      mapOf(
+        "sdkInt" to Build.VERSION.SDK_INT,
+        "pdfRender" to true,
+        "pdfTextLayer" to false,
+        "ocr" to true,
+        "thermalStatus" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q),
+      )
+    }
+
+    Function("getDeviceState") { deviceState() }
+
+    Function("getAvailableStorageBytes") { StatFs(context.cacheDir.path).availableBytes.toDouble() }
+
+    AsyncFunction("inspect") { uri: String, taskId: String -> inspect(uri, taskId) }
+
+    AsyncFunction("extractPage") { taskId: String, page: Int, maxLongEdge: Int, maxPixels: Int ->
+      extractPage(taskId, page, maxLongEdge, maxPixels)
+    }
+
+    Function("cancel") { taskId: String ->
+      if (isValidTaskId(taskId)) cancelled.add(taskId)
+      Unit
+    }
+
+    AsyncFunction("release") { taskId: String ->
+      tasks.remove(taskId)?.file?.delete()
+      cancelled.remove(taskId)
+      Unit
+    }
+
+    OnDestroy {
+      for (task in tasks.values) task.file.delete()
+      tasks.clear()
+      cancelled.clear()
+    }
+  }
+
+  // --- Device readings -----------------------------------------------------------------------
+
+  private fun deviceState(): Map<String, Any?> {
+    val activity = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager?
+    val memory = ActivityManager.MemoryInfo().also { info -> activity?.getMemoryInfo(info) }
+    val battery = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager?
+    val capacity = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+    val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager?
+    val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && power != null) thermalName(power.currentThermalStatus) else null
+    return mapOf(
+      // Total RAM only: it is a tier hint, never treated as free memory.
+      "totalRamBytes" to if (activity != null && memory.totalMem > 0) memory.totalMem.toDouble() else null,
+      "lowMemory" to if (activity != null) memory.lowMemory else null,
+      "batteryPercent" to if (capacity == null || capacity == Int.MIN_VALUE || capacity !in 0..100) null else capacity,
+      "batterySaver" to power?.isPowerSaveMode,
+      "thermal" to thermal,
+    )
+  }
+
+  private fun thermalName(status: Int): String? = when (status) {
+    PowerManager.THERMAL_STATUS_NONE -> "none"
+    PowerManager.THERMAL_STATUS_LIGHT -> "light"
+    PowerManager.THERMAL_STATUS_MODERATE -> "moderate"
+    PowerManager.THERMAL_STATUS_SEVERE -> "severe"
+    PowerManager.THERMAL_STATUS_CRITICAL -> "critical"
+    PowerManager.THERMAL_STATUS_EMERGENCY -> "emergency"
+    PowerManager.THERMAL_STATUS_SHUTDOWN -> "shutdown"
+    else -> null
+  }
+
+  // --- Inspect ---------------------------------------------------------------------------------
+
+  private fun inspect(uri: String, taskId: String): Map<String, Any> {
+    if (!isValidTaskId(taskId)) throw LensDocumentsException("INVALID_TASK")
+    if (tasks.containsKey(taskId)) throw LensDocumentsException("TASK_EXISTS")
+    val parsed = Uri.parse(uri)
+    if (parsed.scheme != "content" && parsed.scheme != "file") throw LensDocumentsException("INVALID_URI")
+    val dir = File(context.cacheDir, "lens-documents").apply { mkdirs() }
+    // Refuse before copying when the copy itself could fill the device (E-13/E-66).
+    if (StatFs(dir.path).availableBytes < MAX_SOURCE_BYTES + DISK_RESERVE_BYTES) throw LensDocumentsException("DISK_FULL")
+    val target = File(dir, "$taskId.bin")
+    val digest = MessageDigest.getInstance("SHA-256")
+    val header = ByteArray(HEADER_BYTES)
+    var headerLength = 0
+    var size = 0L
+    try {
+      val input = context.contentResolver.openInputStream(parsed) ?: throw LensDocumentsException("SOURCE_UNREADABLE")
+      input.use { stream ->
+        target.outputStream().use { output ->
+          val buffer = ByteArray(64 * 1024)
+          while (true) {
+            checkCancelled(taskId)
+            val read = stream.read(buffer)
+            if (read < 0) break
+            if (headerLength < HEADER_BYTES) {
+              val take = minOf(HEADER_BYTES - headerLength, read)
+              System.arraycopy(buffer, 0, header, headerLength, take)
+              headerLength += take
+            }
+            size += read
+            // Count real bytes; picker size metadata is never trusted (BR-42).
+            if (size > MAX_SOURCE_BYTES) throw LensDocumentsException("FILE_TOO_LARGE")
+            digest.update(buffer, 0, read)
+            output.write(buffer, 0, read)
+          }
+        }
+      }
+      if (size == 0L) throw LensDocumentsException("EMPTY_FILE")
+      val kind = detectKind(header, headerLength) ?: throw LensDocumentsException("UNSUPPORTED_TYPE")
+      val pageCount = if (kind == "pdf") pdfPageCount(target) else { checkImageBounds(target); 1 }
+      if (pageCount < 1 || pageCount > MAX_PAGES) throw LensDocumentsException("INVALID_PAGE_COUNT")
+      tasks[taskId] = SourceTask(target, kind, pageCount)
+      return mapOf("kind" to kind, "sizeBytes" to size.toDouble(), "pageCount" to pageCount, "checksum" to hex(digest.digest()))
+    } catch (error: LensDocumentsException) {
+      target.delete()
+      throw error
+    } catch (error: SecurityException) {
+      target.delete()
+      throw LensDocumentsException("PERMISSION_DENIED")
+    } catch (error: IOException) {
+      target.delete()
+      throw LensDocumentsException(if (dir.usableSpace < DISK_RESERVE_BYTES) "DISK_FULL" else "SOURCE_UNREADABLE")
+    }
+  }
+
+  private fun detectKind(header: ByteArray, length: Int): String? {
+    fun starts(vararg bytes: Int) = length >= bytes.size && bytes.indices.all { header[it].toInt() and 0xff == bytes[it] }
+    return when {
+      starts(0x25, 0x50, 0x44, 0x46, 0x2d) -> "pdf" // %PDF-
+      starts(0xff, 0xd8, 0xff) -> "image" // JPEG
+      starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) -> "image" // PNG
+      length >= 12 && starts(0x52, 0x49, 0x46, 0x46) &&
+        header[8].toInt() == 0x57 && header[9].toInt() == 0x45 && header[10].toInt() == 0x42 && header[11].toInt() == 0x50 -> "image" // WEBP
+      else -> null
+    }
+  }
+
+  private fun openRenderer(file: File): PdfRenderer {
+    val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    return try {
+      PdfRenderer(descriptor)
+    } catch (error: SecurityException) {
+      descriptor.close()
+      throw LensDocumentsException("PDF_LOCKED")
+    } catch (error: IOException) {
+      descriptor.close()
+      throw LensDocumentsException("PDF_INVALID")
+    }
+  }
+
+  private fun pdfPageCount(file: File): Int = openRenderer(file).use { it.pageCount }
+
+  private fun checkImageBounds(file: File) {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, options)
+    if (options.outWidth <= 0 || options.outHeight <= 0) throw LensDocumentsException("IMAGE_INVALID")
+    // Decompression-bomb guard: refuse absurd dimensions even though decoding is downsampled.
+    if (options.outWidth.toLong() * options.outHeight.toLong() > MAX_SOURCE_PIXELS) throw LensDocumentsException("IMAGE_TOO_LARGE")
+  }
+
+  // --- Extract ---------------------------------------------------------------------------------
+
+  private fun extractPage(taskId: String, page: Int, maxLongEdge: Int, maxPixels: Int): Map<String, Any> {
+    val task = tasks[taskId] ?: throw LensDocumentsException("TASK_NOT_FOUND")
+    if (page < 1 || page > task.pageCount) throw LensDocumentsException("INVALID_PAGE")
+    if (maxLongEdge !in 256..4096 || maxPixels !in 65_536..MAX_RENDER_PIXELS) throw LensDocumentsException("INVALID_POLICY")
+    checkCancelled(taskId)
+    val bitmap = try {
+      if (task.kind == "pdf") renderPdfPage(task.file, page, maxLongEdge, maxPixels) else decodeImage(task.file, maxLongEdge, maxPixels)
+    } catch (error: OutOfMemoryError) {
+      throw LensDocumentsException("OUT_OF_MEMORY")
+    }
+    try {
+      checkCancelled(taskId)
+      val text = recognize(bitmap)
+      checkCancelled(taskId)
+      return mapOf("page" to page, "text" to text, "method" to "ocr", "width" to bitmap.width, "height" to bitmap.height)
+    } finally {
+      bitmap.recycle()
+    }
+  }
+
+  private fun renderPdfPage(file: File, page: Int, maxLongEdge: Int, maxPixels: Int): Bitmap =
+    openRenderer(file).use { renderer ->
+      if (page > renderer.pageCount) throw LensDocumentsException("INVALID_PAGE")
+      renderer.openPage(page - 1).use { pdfPage ->
+        val (width, height) = fit(pdfPage.width, pdfPage.height, maxLongEdge, maxPixels, allowUpscale = true)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        // Transparent PDF backgrounds would OCR as black; paint white first.
+        bitmap.eraseColor(Color.WHITE)
+        pdfPage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        bitmap
+      }
+    }
+
+  private fun decodeImage(file: File, maxLongEdge: Int, maxPixels: Int): Bitmap {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw LensDocumentsException("IMAGE_INVALID")
+    var sample = 1
+    while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxLongEdge) sample *= 2
+    val decoded = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+      ?: throw LensDocumentsException("IMAGE_INVALID")
+    val (width, height) = fit(decoded.width, decoded.height, maxLongEdge, maxPixels, allowUpscale = false)
+    val matrix = Matrix().apply {
+      postScale(width.toFloat() / decoded.width, height.toFloat() / decoded.height)
+      postRotate(exifRotation(file))
+    }
+    val oriented = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+    if (oriented !== decoded) decoded.recycle()
+    return oriented
+  }
+
+  private fun exifRotation(file: File): Float = try {
+    when (ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+      ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+      ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+      ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+      else -> 0f
+    }
+  } catch (error: IOException) {
+    0f
+  }
+
+  private fun recognize(bitmap: Bitmap): String {
+    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    try {
+      return Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)), OCR_TIMEOUT_SECONDS, TimeUnit.SECONDS).text
+    } catch (error: TimeoutException) {
+      throw LensDocumentsException("OCR_TIMEOUT")
+    } catch (error: ExecutionException) {
+      throw LensDocumentsException("OCR_FAILED")
+    } catch (error: InterruptedException) {
+      Thread.currentThread().interrupt()
+      throw LensDocumentsException("CANCELLED")
+    } finally {
+      recognizer.close()
+    }
+  }
+
+  // --- Helpers ---------------------------------------------------------------------------------
+
+  private fun checkCancelled(taskId: String) {
+    if (cancelled.contains(taskId)) throw LensDocumentsException("CANCELLED")
+  }
+
+  private fun isValidTaskId(taskId: String) = TASK_ID.matches(taskId)
+
+  private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+  companion object {
+    private const val MAX_SOURCE_BYTES = 25_000_000L
+    private const val DISK_RESERVE_BYTES = 64L * 1024 * 1024
+    private const val MAX_PAGES = 50
+    private const val MAX_SOURCE_PIXELS = 100_000_000L
+    private const val MAX_RENDER_PIXELS = 4_000_000
+    private const val HEADER_BYTES = 16
+    private const val OCR_TIMEOUT_SECONDS = 30L
+    private val TASK_ID = Regex("^[A-Za-z0-9_-]{8,80}$")
+
+    /** Scales to the long-edge budget, then shrinks further if the pixel budget is exceeded. */
+    fun fit(sourceWidth: Int, sourceHeight: Int, maxLongEdge: Int, maxPixels: Int, allowUpscale: Boolean): Pair<Int, Int> {
+      val long = max(sourceWidth, sourceHeight).toDouble()
+      var scale = maxLongEdge / long
+      if (!allowUpscale && scale > 1.0) scale = 1.0
+      var width = sourceWidth * scale
+      var height = sourceHeight * scale
+      if (width * height > maxPixels) {
+        val shrink = sqrt(maxPixels / (width * height))
+        width *= shrink
+        height *= shrink
+      }
+      // Floor so rounding can never push the result past the pixel budget.
+      return Pair(max(1, width.toInt()), max(1, height.toInt()))
+    }
+  }
+}

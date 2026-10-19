@@ -1,0 +1,117 @@
+import {
+  DocumentError,
+  cloneDocument,
+  requireDocumentSession,
+  type DocumentSession,
+  type DocumentStore,
+  type LocalDocument,
+  type SelectedContent,
+} from '../types/document.types';
+import { ingestText, normalizeDocumentText, selectPages, validatePages, validateDocumentText } from './text-ingestion';
+
+export interface DocumentServiceOptions {
+  store: DocumentStore;
+  session: DocumentSession;
+  createId(): string;
+  now(): number;
+}
+
+/** Local-only operations. No upload, provider calls or remote deletion claims. */
+export class DocumentService {
+  constructor(private readonly options: DocumentServiceOptions) {}
+
+  async list(): Promise<LocalDocument[]> {
+    this.check();
+    const documents = await this.options.store.list(this.options.session.ownerId);
+    this.check();
+    return documents.filter((document) => document.ownerId === this.options.session.ownerId).map(cloneDocument);
+  }
+
+  async read(id: string): Promise<LocalDocument> {
+    this.check();
+    const document = await this.options.store.get(this.options.session.ownerId, id);
+    this.check();
+    if (!document || document.ownerId !== this.options.session.ownerId) throw new DocumentError('DOCUMENT_NOT_FOUND');
+    return cloneDocument(document);
+  }
+
+  async importText(name: string, text: string, kind: 'text' | 'markdown' = 'text'): Promise<LocalDocument> {
+    this.check();
+    this.validateName(name);
+    const pages = ingestText(text);
+    const now = this.options.now();
+    const document: LocalDocument = {
+      id: this.options.createId(), ownerId: this.options.session.ownerId,
+      name: name.trim(), kind, version: 1, revision: 1,
+      status: 'ready', pages, pageCount: 1, nextPage: 2,
+      createdAt: now, updatedAt: now,
+    };
+    if (!document.id) throw new DocumentError('INVALID_DOCUMENT_ID');
+    await this.options.store.insert(document);
+    this.check();
+    return cloneDocument(document);
+  }
+
+  async editPage(id: string, version: number, number: number, text: string): Promise<LocalDocument> {
+    const document = await this.read(id);
+    if (document.version !== version) throw new DocumentError('DOCUMENT_VERSION_CHANGED');
+    if (document.status === 'processing') throw new DocumentError('DOCUMENT_BUSY');
+    const index = document.pages.findIndex((page) => page.page === number);
+    if (index < 0) throw new DocumentError('PAGE_NOT_READY');
+    const normalized = normalizeDocumentText(text);
+    // Empty pages are allowed when correcting OCR; selected content must remain nonempty.
+    const pages = document.pages.map((page, offset) => offset === index ? { ...page, text: normalized, method: 'edited' as const } : page);
+    validatePages(pages);
+    const next = { ...document, pages, version: version + 1, revision: document.revision + 1, updatedAt: this.options.now() };
+    this.check();
+    if (!await this.options.store.replace(next, document.revision)) throw new DocumentError('DOCUMENT_CHANGED');
+    this.check();
+    return cloneDocument(next);
+  }
+
+  async select(id: string, version: number, numbers: readonly number[]): Promise<SelectedContent> {
+    const document = await this.read(id);
+    if (document.version !== version) throw new DocumentError('DOCUMENT_VERSION_CHANGED');
+    const pages = selectPages(document.pages, numbers);
+    const text = pages.map((page) => page.text).join('\n\n');
+    validateDocumentText(text);
+    return { documentId: id, version, pages, text };
+  }
+
+  async delete(id: string): Promise<void> {
+    this.check();
+    await this.options.store.delete(this.options.session.ownerId, id);
+    this.check();
+  }
+
+  async deleteAll(): Promise<void> {
+    this.check();
+    await this.options.store.deleteAll(this.options.session.ownerId);
+    this.check();
+  }
+
+  /** Cold-start recovery marks partial work honestly; it does not schedule or upload. */
+  async recover(): Promise<number> {
+    const documents = await this.list();
+    let recovered = 0;
+    for (const document of documents) {
+      if (document.status !== 'processing') continue;
+      this.check();
+      const next: LocalDocument = {
+        ...document, status: document.pages.length ? 'partial' : 'paused',
+        errorCode: 'PROCESS_INTERRUPTED', revision: document.revision + 1, updatedAt: this.options.now(),
+      };
+      if (await this.options.store.replace(next, document.revision)) recovered += 1;
+      this.check();
+    }
+    return recovered;
+  }
+
+  private check(): void {
+    requireDocumentSession(this.options.session);
+  }
+
+  private validateName(name: string): void {
+    if (!name.trim() || name.length > 200 || /[\u0000-\u001f]/.test(name)) throw new DocumentError('INVALID_DOCUMENT_NAME');
+  }
+}
