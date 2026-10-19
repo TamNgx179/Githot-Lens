@@ -8,7 +8,7 @@ const prodCompose = () => ({
     mongo: { networks: { private: null } },
     'mongo-init': { networks: { private: null } },
     redis: { command: ['sh', '-c', 'redis-server --requirepass "$REDIS_PASSWORD"'], networks: { private: null } },
-    backend: { environment: { NODE_ENV: 'production', REDIS_URL: 'redis://:pw@redis:6379' }, networks: { private: null, edge: null } },
+    backend: { environment: { NODE_ENV: 'production', REDIS_URL: 'redis://:pw@redis:6379', LENS_PREFLIGHT_MARKER: '1' }, networks: { private: null, edge: null } },
     caddy: { ports: [{ published: '80' }, { published: '443' }], networks: { edge: null } },
   },
 });
@@ -22,6 +22,16 @@ test('prod compose topology passes; dev topology is rejected', () => {
   delete dev.services.caddy;
   const issues = composeIssues(dev).join('\n');
   for (const expected of ['mongo không được publish', 'backend không publish', 'NODE_ENV', 'REDIS_URL', 'requirepass', 'caddy']) assert.match(issues, new RegExp(expected));
+});
+
+test('dev env file leaking into backend/worker is rejected', () => {
+  const config = prodCompose();
+  config.services.backend.environment.JWT_ACCESS_SECRET = 'dev-secret';
+  config.services.worker = { environment: { NODE_ENV: 'production' } };
+  const issues = composeIssues(config).join('\n');
+  assert.match(issues, /backend còn nạp env dev/);
+  assert.match(issues, /worker không nạp LENS_BACKEND_ENV_FILE/);
+  assert.doesNotMatch(issues, /dev-secret/);
 });
 
 test('redis on a non-internal network is rejected', () => {

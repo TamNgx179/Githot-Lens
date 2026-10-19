@@ -3,11 +3,15 @@
 //   node scripts/deploy/preflight.mjs --env /opt/githot-lens/secrets/backend.env --compose-env deploy/.env.prod
 // Không in giá trị secret, chỉ in tên biến/lỗi.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { copyFileSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { isAbsolute, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PRIVATE_SERVICES = ['mongo', 'mongo-init', 'redis'];
+/** Set by compose files themselves; anything else in backend/worker env must come from the prod env file. */
+const COMPOSE_SET_KEYS = new Set(['HOST', 'PORT', 'MONGODB_URI', 'REDIS_URL', 'NODE_ENV']);
+export const PREFLIGHT_MARKER = 'LENS_PREFLIGHT_MARKER';
 
 /** Checks the merged `docker compose config --format json` of compose.yaml + deploy/compose.prod.yaml. */
 export function composeIssues(config) {
@@ -28,6 +32,13 @@ export function composeIssues(config) {
     if (backend.ports?.length) issues.push('backend không publish port ra host; đi qua Caddy');
     if (backend.environment?.NODE_ENV !== 'production') issues.push('backend cần NODE_ENV=production');
     if (!/^redis:\/\/:[^@]+@/.test(backend.environment?.REDIS_URL ?? '')) issues.push('backend REDIS_URL phải có mật khẩu');
+  }
+  for (const name of ['backend', 'worker']) {
+    const environment = services[name]?.environment;
+    if (!environment) continue;
+    if (!(PREFLIGHT_MARKER in environment)) issues.push(`${name} không nạp LENS_BACKEND_ENV_FILE`);
+    const leaked = Object.keys(environment).filter(key => key !== PREFLIGHT_MARKER && !COMPOSE_SET_KEYS.has(key));
+    if (leaked.length) issues.push(`${name} còn nạp env dev (apps/backend/.env); dùng env_file: !override (${leaked.length} biến)`);
   }
   if (!JSON.stringify(services.redis?.command ?? '').includes('--requirepass')) issues.push('redis cần --requirepass');
   const caddy = services.caddy;
@@ -121,11 +132,24 @@ function argument(name) {
 function run(root) {
   const issues = [];
   if (process.argv.includes('--compose')) {
-    const result = spawnSync('docker', ['compose', '-f', 'compose.yaml', '-f', 'deploy/compose.prod.yaml', 'config', '--format', 'json'], {
+    // compose.yaml requires apps/backend/.env; CI has none, so lend the example only for parsing.
+    const devEnv = resolve(root, 'apps/backend/.env');
+    const prodEnv = resolve(tmpdir(), `lens-preflight-${process.pid}.env`);
+    writeFileSync(prodEnv, `${PREFLIGHT_MARKER}=1
+`);
+    const lent = !realFs.exists(devEnv);
+    if (lent) copyFileSync(resolve(root, 'apps/backend/.env.example'), devEnv);
+    let result;
+    try {
+      result = spawnSync('docker', ['compose', '-f', 'compose.yaml', '-f', 'deploy/compose.prod.yaml', '--profile', 'calendar', 'config', '--format', 'json'], {
       cwd: root, encoding: 'utf8', windowsHide: true,
       env: { ...process.env, REDIS_PASSWORD: 'x'.repeat(32), LENS_DOMAIN: 'ci.invalid', LENS_ACME_EMAIL: 'ci@ci.invalid',
-        LENS_BACKEND_ENV_FILE: resolve(root, 'apps/backend/.env.example') },
-    });
+        LENS_BACKEND_ENV_FILE: prodEnv },
+      });
+    } finally {
+      if (lent) rmSync(devEnv, { force: true });
+      rmSync(prodEnv, { force: true });
+    }
     if (result.status !== 0) issues.push('docker compose config lỗi: ' + (result.stderr || '').split('\n')[0]);
     else issues.push(...composeIssues(JSON.parse(result.stdout)));
   }

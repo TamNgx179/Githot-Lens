@@ -10,7 +10,8 @@ services:
       REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD bắt buộc}
   backend:
     image: ${LENS_BACKEND_IMAGE:-githot-lens-backend:latest}
-    env_file: ${LENS_BACKEND_ENV_FILE:?LENS_BACKEND_ENV_FILE bắt buộc (đường dẫn tuyệt đối ngoài repo)}
+    env_file: !override
+      - ${LENS_BACKEND_ENV_FILE:?LENS_BACKEND_ENV_FILE bắt buộc (đường dẫn tuyệt đối ngoài repo)}
     environment:
       NODE_ENV: production
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
@@ -22,7 +23,8 @@ services:
     networks: [private, outbound, edge]
   worker:
     image: ${LENS_BACKEND_IMAGE:-githot-lens-backend:latest}
-    env_file: ${LENS_BACKEND_ENV_FILE:?LENS_BACKEND_ENV_FILE bắt buộc}
+    env_file: !override
+      - ${LENS_BACKEND_ENV_FILE:?LENS_BACKEND_ENV_FILE bắt buộc}
     environment:
       NODE_ENV: production
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379

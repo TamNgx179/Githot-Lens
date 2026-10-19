@@ -1,3 +1,4 @@
+import type { OnModuleDestroy } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { AiProviderError } from './ai-provider.error.js';
 import type { AiProviderId, AiRequest, EmbeddingProvider } from './ai.types.js';
@@ -39,6 +40,9 @@ export interface BudgetDecision {
 /** Atomic fixed-window counter. Implementations must fail closed (throw) when unavailable. */
 export interface AiBudgetStore {
   consume(key: string, cost: number, limit: number, windowMs: number): Promise<BudgetDecision>;
+  /** Gives back a reservation when a later scope refused, so a refused call costs nothing. */
+  release(key: string, cost: number): Promise<void>;
+  disconnect?(): void;
 }
 
 /** Single-process store for tests and local dev without Redis. */
@@ -57,6 +61,11 @@ export class MemoryBudgetStore implements AiBudgetStore {
     window.used += cost;
     return { allowed: true, retryAfterMs: 0 };
   }
+
+  async release(key: string, cost: number): Promise<void> {
+    const window = this.windows.get(key);
+    if (window) window.used = Math.max(0, window.used - cost);
+  }
 }
 
 // Reserve only when the whole cost fits, so a refused call never consumes budget.
@@ -72,19 +81,38 @@ redis.call('INCRBY', KEYS[1], cost)
 if redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[3]) end
 return {1, 0}`;
 
+const RELEASE = `
+local used = tonumber(redis.call('GET', KEYS[1]) or '0')
+if used > 0 then redis.call('DECRBY', KEYS[1], math.min(used, tonumber(ARGV[1]))) end
+return 1`;
+
 /** Shared across API and worker. Redis errors surface as UNAVAILABLE (fail closed, E-56). */
 export class RedisBudgetStore implements AiBudgetStore {
   private connection?: Redis;
+  private connecting?: Promise<void>;
   constructor(private readonly url: string) {}
 
   async consume(key: string, cost: number, limit: number, windowMs: number): Promise<BudgetDecision> {
+    const redis = await this.redis();
+    const [allowed, ttl] = await redis.eval(CONSUME, 1, `lens-ai:budget:${key}`, cost, limit, windowMs) as [number, number];
+    return { allowed: allowed === 1, retryAfterMs: allowed === 1 ? 0 : Math.max(0, ttl) };
+  }
+
+  async release(key: string, cost: number): Promise<void> {
+    await (await this.redis()).eval(RELEASE, 1, `lens-ai:budget:${key}`, cost);
+  }
+
+  private async redis(): Promise<Redis> {
     if (!this.connection) {
       this.connection = new Redis(this.url, { lazyConnect: true, maxRetriesPerRequest: 1, enableOfflineQueue: false });
       this.connection.on('error', () => { /* No URLs or credential-bearing error messages logged. */ });
     }
-    if (this.connection.status === 'wait') await this.connection.connect();
-    const [allowed, ttl] = await this.connection.eval(CONSUME, 1, `lens-ai:budget:${key}`, cost, limit, windowMs) as [number, number];
-    return { allowed: allowed === 1, retryAfterMs: allowed === 1 ? 0 : Math.max(0, ttl) };
+    // Concurrent first calls share one connect; otherwise the second sees "connecting" and fails.
+    if (this.connection.status === 'wait' || this.connection.status === 'end') {
+      this.connecting ??= this.connection.connect().finally(() => { this.connecting = undefined; });
+    }
+    if (this.connecting) await this.connecting;
+    return this.connection;
   }
 
   disconnect() {
@@ -92,7 +120,7 @@ export class RedisBudgetStore implements AiBudgetStore {
   }
 }
 
-export class AiBudget {
+export class AiBudget implements OnModuleDestroy {
   constructor(readonly policy: AiBudgetPolicy = DEFAULT_BUDGET, private readonly store: AiBudgetStore = new MemoryBudgetStore()) {}
 
   /** Validates size caps and returns the output cap to send to the provider. */
@@ -114,15 +142,27 @@ export class AiBudget {
     const scopes: [string, number][] = [];
     if (ownerId && this.policy.userCallsPerDay > 0) scopes.push([`user:${ownerId}:${provider}`, this.policy.userCallsPerDay]);
     if (this.policy.providerCallsPerDay > 0) scopes.push([`provider:${provider}:${model}`, this.policy.providerCallsPerDay]);
-    for (const [key, limit] of scopes) {
-      let decision: BudgetDecision;
-      try {
-        decision = await this.store.consume(key, cost, limit, DAY_MS);
-      } catch {
-        throw new AiProviderError('UNAVAILABLE', provider, 'Budget store unavailable.');
+    const reserved: string[] = [];
+    try {
+      for (const [key, limit] of scopes) {
+        let decision: BudgetDecision;
+        try {
+          decision = await this.store.consume(key, cost, limit, DAY_MS);
+        } catch {
+          throw new AiProviderError('UNAVAILABLE', provider, 'Budget store unavailable.');
+        }
+        if (!decision.allowed) throw new AiProviderError('BUDGET_EXCEEDED', provider, 'Lens AI budget used up.', decision.retryAfterMs);
+        reserved.push(key);
       }
-      if (!decision.allowed) throw new AiProviderError('BUDGET_EXCEEDED', provider, 'Lens AI budget used up.', decision.retryAfterMs);
+    } catch (error) {
+      // Best effort: a failed release only over-counts, which is the safe direction.
+      for (const key of reserved) await this.store.release(key, cost).catch(() => undefined);
+      throw error;
     }
+  }
+
+  onModuleDestroy() {
+    this.store.disconnect?.();
   }
 }
 

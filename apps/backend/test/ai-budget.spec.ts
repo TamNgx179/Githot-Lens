@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect } from '@jest/globals';
-import { AiBudget, BudgetedEmbeddingProvider, DEFAULT_BUDGET, MemoryBudgetStore, readBudgetPolicy, type AiBudgetStore } from '../src/features/ai/ai-budget.js';
+import { AiBudget, BudgetedEmbeddingProvider, DEFAULT_BUDGET, MemoryBudgetStore, RedisBudgetStore, readBudgetPolicy, type AiBudgetStore } from '../src/features/ai/ai-budget.js';
 import { AiGateway } from '../src/features/ai/ai-gateway.service.js';
 import { ProviderGate } from '../src/features/ai/provider-gate.js';
 import { FakeAiAdapter } from '../src/features/ai/adapters/fake.adapter.js';
@@ -32,8 +33,16 @@ describe('AiBudget', () => {
     await expect(budget.consume('gemini', 'm', 'u1')).resolves.toBeUndefined();
   });
 
+  it('a call refused by the provider scope gives the user reservation back', async () => {
+    const store = new MemoryBudgetStore();
+    const budget = new AiBudget({ ...DEFAULT_BUDGET, userCallsPerDay: 1, providerCallsPerDay: 1 }, store);
+    await budget.consume('gemini', 'm', 'u1');
+    await expect(budget.consume('gemini', 'm', 'u2')).rejects.toMatchObject({ code: 'BUDGET_EXCEEDED' });
+    await expect(store.consume('user:u2:gemini', 1, 1, 1000)).resolves.toMatchObject({ allowed: true });
+  });
+
   it('fails closed when the shared store is unavailable', async () => {
-    const broken: AiBudgetStore = { consume: async () => { throw new Error('redis down'); } };
+    const broken: AiBudgetStore = { consume: async () => { throw new Error('redis down'); }, release: async () => undefined };
     const budget = new AiBudget({ ...DEFAULT_BUDGET, providerCallsPerDay: 10 }, broken);
     await expect(budget.consume('gemini', 'm', undefined)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
   });
@@ -66,5 +75,26 @@ describe('AiGateway budget', () => {
     expect(seen[0].maxOutputTokens).toBe(DEFAULT_BUDGET.defaultOutputTokens);
     await expect(collect(gateway.stream(request({ ownerId: 'u1' }), signal()))).rejects.toMatchObject({ code: 'BUDGET_EXCEEDED' });
     expect(seen).toHaveLength(1);
+  });
+});
+
+// Runs under `npm run api:test` (isolated Redis); skipped when only jest is run without Docker.
+const redisUrl = process.env.CALENDAR_TEST_REDIS_URL;
+(redisUrl ? describe : describe.skip)('RedisBudgetStore (real Redis)', () => {
+  it('reserves atomically, refuses without consuming, releases and reports the window reset', async () => {
+    const store = new RedisBudgetStore(redisUrl!);
+    const key = `test:${randomUUID()}`;
+    try {
+      const results = await Promise.all(Array.from({ length: 10 }, () => store.consume(key, 1, 3, 60_000)));
+      expect(results.filter((r) => r.allowed)).toHaveLength(3);
+      const refused = await store.consume(key, 1, 3, 60_000);
+      expect(refused.allowed).toBe(false);
+      expect(refused.retryAfterMs).toBeGreaterThan(50_000);
+      await store.release(key, 1);
+      await expect(store.consume(key, 1, 3, 60_000)).resolves.toMatchObject({ allowed: true });
+      await expect(store.consume(key, 2, 3, 60_000)).resolves.toMatchObject({ allowed: false });
+    } finally {
+      store.disconnect();
+    }
   });
 });
