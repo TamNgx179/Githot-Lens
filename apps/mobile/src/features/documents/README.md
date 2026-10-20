@@ -7,6 +7,7 @@ This feature owns local text/documents, processing policy, attachment selection 
 - Import TXT/Markdown text, normalize BOM/newlines and reject binary/oversized input.
 - Persist documents under their owner with revision-conditional SQLite updates.
 - Correct OCR text with version checks and select exact available pages.
+- Save local correction drafts for individual pages, reopen them after restart, explicitly apply or discard them, and review the latest canonical page when a draft is stale. Saving a draft does not change the document content version or index; applying it atomically updates the page and consumes that page's draft. Other page drafts are retained.
 - Extract through an injected native adapter sequentially, checkpoint every page, preserve partial progress and release source handles in `finally`.
 - Validate inspected source size, page count and checksum; resumed processing must use the original source.
 - Pause for background/severe thermal states and reduce OCR limits under low memory, low battery, battery saver or missing sensors.
@@ -16,6 +17,9 @@ This feature owns local text/documents, processing policy, attachment selection 
 - Produce deterministic chunks with original page IDs and SHA-256 checksums matching Phát's RagChunks v1 types.
 - Open citations only from a retrieved allowlist and the selected version.
 - Provide text preview/edit/selection screens and an attachment panel with EN/VN copy and theme colors.
+- Mount an optional local PDF/image import panel in DocumentsScreen: system picker handoff, sequential extraction progress, explicit stop/resume, waiting-file actions and document-list refresh after processing. Session changes invalidate pending picker results and cancel the old controller.
+- Check multiple available pages, preview their exact text, request separate index consent, check indexing status explicitly and hand a ready document version to chat. Readiness is bound to the indexed page set. Editing invalidates the old index and exposes pending cleanup if remote removal fails.
+- Open a cited page only when the local document still has the referenced version/page; changed or unavailable sources show an error.
 
 ## Wiring handoff
 
@@ -28,16 +32,24 @@ This feature owns local text/documents, processing policy, attachment selection 
 7. Before indexing, recheck current owner/version/consent and eligibility. Editing increments the document version; callers must invalidate old index/citation references through the existing contracts.
 8. Account deletion must invalidate/cancel first and await store `deleteAll(ownerId)` before declaring local deletion complete. Remote index/job deletion remains a separate acknowledged operation.
 9. `RagIndexService` needs a `RagIndexClient` bound to the index API (Phát's endpoint, Tâm's job runtime). Call `forget(documentId)` after every edit/delete; `cleanup_pending` means the remote removal was not acknowledged yet. Call `reset()` on logout/owner switch.
+10. Pass stable `importTools` to `DocumentsScreen`: `pickFiles()` opens the system picker and returns `PickedFile[]` (empty on cancel); `createController(onChange)` returns a new `DocumentImportController` using that callback, the current document session, `DocumentProcessor`, fresh device readings and `createNativeDocumentSource`. The panel cancels its controller and invalidates pending picker results when DocumentService or importTools changes. Controller admission still checks 3 files/25 MB/50 PDF pages, then native inspection checks actual bytes. No picker/processing callback authorizes upload. Recreate session-bound tools on owner switch. Root picker/package wiring remains Tâm's integration task.
+11. Pass stable `ragTools` (`service: RagIndexService`, `requestConsent(content): Promise<RagIndexConsent | null>`) and `onAskDocument` to enable the checked-page RAG panel. It previews selected text locally before asking for provider disclosure/consent; consent must name the same document/version/pages. A changed page set requires consent and removal of the previous index before replacement; failed cleanup blocks preparation and has an explicit retry. No automatic polling or resubmission occurs. The combined `ChatDocumentsScreen` already wires the chat transition and source-page navigation.
+12. `openPage` is an optional `{ documentId, version, page }` citation target; DocumentsScreen rechecks owner-scoped storage, version and page availability before selecting it. Do not use it to skip the chat citation allowlist. Reset RagIndexService on logout, invalidate sessions immediately and recreate owner-bound services/tools as described above.
+13. Correction drafts live in optional `editorDrafts` fields in the existing document payload, so existing database registration/cleanup already covers them. `saveEditorDraft(id, version, page, text, expectedRevision)` and `discardEditorDraft(id, page, expectedRevision)` preserve canonical content and use conditional writes. To apply from an editor, call `editPage(..., { expectedRevision, consumeEditorDraft: true })`; consumption requires a revision and clears only the applied page's draft in the same write. Ordinary `editPage` callers leave saved drafts intact so they can be reviewed after another correction. DocumentsScreen wires these operations, status, restore, discard and explicit conflict review directly. No root callback or new migration is needed for this feature.
 
 ## Limits and pending work
 
 Input text: 50,000 characters/2 MiB. Local document count: 200 with explicit capacity error. Attachment metadata: 3 files, 25,000,000 bytes/file, 75,000,000 total and 50 pages/PDF. Chunks: at most 100, each at most 4,000 characters, without overlap or silent truncation.
 
+Correction drafts have a separate aggregate budget of 50,000 characters/2 MiB across at most 50 available pages per document; empty corrections are valid. The existing 400,000-character serialized document payload cap still applies, including JSON escaping. Exceeding either cap fails visibly and keeps editor text. Drafts preserve exact typed text; application uses the existing newline/BOM normalization. Drafts never enter SelectedContent or RagChunks until applied. The screen labels unsaved typing and requires `Save correction draft` before closing/restarting; it does not autosave keystrokes.
+
 Device tiers follow the spec/architecture's 4/8 decimal-GB thresholds; the plan still contains older 4/6-GiB examples. Sequential page processing stays enabled on all tiers until real device measurements justify parallelism. The default recovery delay is a configurable initial 30 seconds, not a measured Android performance claim.
 
 Native limits: Android `PdfRenderer` exposes no text layer, so text PDFs are rendered and OCR'd like scans (slower, may lose exact characters); a text-layer extractor needs a separate dependency decision. ML Kit tasks cannot be interrupted mid-page: cancel takes effect at the next checkpoint. The Kotlin module has not been compiled or run on a device in this change.
 
-Pending: root wiring, development build + real-device run of the native module, Gradle/ML Kit size review with Phát's release checks, picker integration, persistent selection/composer drafts, server atomic quota reservations, remote cleanup acknowledgements and real-device benchmarks. Processor mocks do not prove OCR accuracy or that native tasks stop promptly. Unsaved editor text remains screen state; committed document pages are durable.
+Pending: root wiring, development build + real-device run of the native module, Gradle/ML Kit size review with Phát's release checks, picker integration, durable unfinished text-import forms and page selections, server atomic quota reservations, remote cleanup acknowledgements and real-device benchmarks. Processor mocks do not prove OCR accuracy or that native tasks stop promptly. Uncommitted typing remains screen state; explicitly saved page corrections, committed pages and saved chat drafts are durable.
+
+Import-panel resume retains the picked URI for the mounted batch. After a cold start, root must run `DocumentService.recover()` once after restoring a valid session and before starting new work (not while a foreground processor is active). In Documents, select a partial/paused/failed document and use `Choose original file and resume`. The panel accepts exactly one new picker result and calls checksum-checked resume with the existing document ID. It preserves saved-page counts even when a different file is rejected, never re-extracts completed pages, and never creates another record for this resume. Native source grants and URI readability must be checked on Android; this is foreground processing.
 
 ## Verification
 

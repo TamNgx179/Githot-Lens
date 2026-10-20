@@ -1,4 +1,6 @@
 export { DocumentsScreen, type DocumentsScreenProps } from './screens/DocumentsScreen';
+export { DocumentImportPanel, type DocumentImportPanelProps, type DocumentImportTools } from './components/DocumentImportPanel';
+export { DocumentRagPanel, type DocumentRagTools, type ReadyDocumentSelection } from './components/DocumentRagPanel';
 export { AttachmentPanel, type AttachmentPanelProps } from './components/AttachmentPanel';
 export { DocumentService, type DocumentServiceOptions } from './services/document-service';
 export { DocumentProcessor, type NativeDocumentSource, type ProcessorOptions } from './services/document-processor';
@@ -14,4 +16,4 @@ export { createNativeDocumentSource, type NativeSourceOptions } from './services
 export { createDeviceSampler, readAvailableStorage, toDeviceState } from './services/device-state-reader';
 export { readCapabilities, type LensDocumentsBinding, type NativeCapabilities } from './services/native-binding';
 export { ingestText, selectPages } from './services/text-ingestion';
-export type { DocumentPage, DocumentSession, DocumentStore, LocalDocument, SelectedContent } from './types/document.types';
+export type { DocumentEditorDraft, DocumentPage, DocumentSession, DocumentStore, LocalDocument, SelectedContent } from './types/document.types';

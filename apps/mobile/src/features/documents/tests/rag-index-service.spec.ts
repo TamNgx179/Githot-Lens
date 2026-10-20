@@ -133,4 +133,83 @@ describe('RAG index coordination on mobile', () => {
     fixture.identity.invalidate();
     await expect(service.state(document.id)).rejects.toThrow('SESSION_CHANGED');
   });
+
+  it('records a defensive page snapshot and refuses another selected page set', async () => {
+    const { service, document, consent } = await setup();
+    const original = [1];
+    const pending = service.index({ ...consent, pages: original });
+    original[0] = 50;
+    const result = await pending;
+    result.pages![0] = 2;
+    const state = await service.state(document.id);
+    expect(state.pages).toEqual([1]);
+    state.pages![0] = 3;
+    expect(await service.canAsk(document.id, document.version, [1])).toBe(true);
+    expect(await service.canAsk(document.id, document.version, [2])).toBe(false);
+    expect(await service.canAsk(document.id, document.version, [1, 1])).toBe(false);
+  });
+
+  it('a refresh started before forgetting cannot resurrect a removed index', async () => {
+    const gate = deferred<{ status: 'ready' }>();
+    const { service, document, consent } = await setup(client({ status: () => gate.promise }));
+    await service.index(consent);
+    const pending = service.refresh(document.id);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await service.forget(document.id);
+    gate.resolve({ status: 'ready' });
+    expect((await pending).phase).toBe('not_indexed');
+    expect(await service.canAsk(document.id, document.version)).toBe(false);
+  });
+
+  it('an index response after forget cannot overwrite pending remote cleanup', async () => {
+    const gate = deferred<{ status: 'ready' }>();
+    const { service, document, consent } = await setup(client({ submit: () => gate.promise, remove: async () => { throw new Error('offline'); } }));
+    const pending = service.index(consent);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await service.forget(document.id)).toBe('cleanup_pending');
+    gate.resolve({ status: 'ready' });
+    await expect(pending).rejects.toThrow('CANCELLED');
+    expect((await service.state(document.id)).phase).toBe('cleanup_pending');
+  });
+
+  it('old cancellation cannot remove the active slot of an index started after reset', async () => {
+    const old = deferred<{ status: 'ready' }>();
+    const fresh = deferred<{ status: 'ready' }>();
+    let calls = 0;
+    const { service, document, consent } = await setup(client({ submit: () => ++calls === 1 ? old.promise : fresh.promise }));
+    const first = service.index(consent);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    service.reset();
+    const second = service.index(consent);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    old.resolve({ status: 'ready' });
+    await expect(first).rejects.toThrow('CANCELLED');
+    await expect(service.index(consent)).rejects.toThrow('INDEX_BUSY');
+    fresh.resolve({ status: 'ready' });
+    expect((await second).phase).toBe('ready');
+    expect(await service.canAsk(document.id, document.version)).toBe(true);
+  });
+
+  it('blocks a replacement index until in-flight remote removal completes', async () => {
+    const gate = deferred<void>();
+    const remove = jest.fn(() => gate.promise);
+    const { service, consent } = await setup(client({ remove }));
+    await service.index(consent);
+    const first = service.forget(consent.documentId);
+    const second = service.forget(consent.documentId);
+    await expect(service.index(consent)).rejects.toThrow('INDEX_BUSY');
+    expect(remove).toHaveBeenCalledTimes(1);
+    gate.resolve();
+    expect(await first).toBe('removed'); expect(await second).toBe('removed');
+    await expect(service.index(consent)).resolves.toMatchObject({ phase: 'ready' });
+  });
+
+  it('keeps pending remote cleanup visible after a local edit', async () => {
+    const { service, document, consent } = await setup(client({ remove: async () => { throw new Error('offline'); } }));
+    await service.index(consent);
+    const edited = await fixture.service.editPage(document.id, document.version, 1, 'Corrected content');
+    expect(await service.forget(document.id)).toBe('cleanup_pending');
+    expect(await service.state(document.id)).toMatchObject({ phase: 'cleanup_pending', version: edited.version });
+    expect(await service.canAsk(document.id, edited.version)).toBe(false);
+  });
 });
