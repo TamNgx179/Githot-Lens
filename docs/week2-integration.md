@@ -2,7 +2,7 @@
 
 ## Phạm vi và trạng thái
 
-Cập nhật ngày 19/10/2026. Tài liệu này bàn giao phần của **Tâm**, không xác nhận hoàn thành UI/OCR của Thanh hay AI/CI/CD của Phát.
+Cập nhật phạm vi intake ngày 20/10/2026. Tài liệu này bàn giao phần của **Tâm**, không xác nhận hoàn thành UI/OCR của Thanh hay AI/CI/CD của Phát.
 
 Đính chính phạm vi sau yêu cầu của chủ dự án: đã gỡ các thay đổi trong file AI/Chat/Tài liệu do Phát/Thanh sở hữu, trả đúng baseline `f72f6fb`. Root không mount `ChatModule`, không gọi endpoint capabilities bổ sung và không chạy queue gửi AI. Chat vẫn dùng được local; việc ghép gửi thật, owner budget và provider safety chờ hai chủ feature bàn giao, không được tính là đã hoàn tất chỉ nhờ integration của Tâm.
 
@@ -26,11 +26,11 @@ Theo phạm vi tuần 2 trong [kế hoạch triển khai](implementation-plan.md
 
 ## Cloud core và contract
 
-`DocumentJobsModule` vẫn là registry độc lập không cần DB; `CloudJobsModule` sở hữu HTTP/persistence. Production registry mặc định rỗng. Test handlers chỉ được đăng ký trong suite test.
+`DocumentJobsModule` vẫn là registry độc lập không cần DB; `CloudJobsModule` sở hữu HTTP/persistence. Production registry mặc định rỗng. Test handlers chỉ được đăng ký trong suite test. Intake text không còn phụ thuộc registry: sau upload/submit hợp lệ, thiếu handler thì job ở `waiting_handler`, được nhận bền vững nhưng chưa xử lý.
 
 | API | Ý nghĩa |
 | --- | --- |
-| `GET /v1/document-jobs/capabilities` | Handler/media thực sự có, giới hạn; không là quota reservation |
+| `GET /v1/document-jobs/capabilities` | `intakeAvailable=true` cho text; `available`/`kinds` chỉ phản ánh processor đã đăng ký. Giới hạn text và `waitingMs`; không là quota reservation |
 | `POST /v1/document-jobs` | Manifest immutable, reserve nguyên batch, trạng thái uploading/accepted=false |
 | `PUT /v1/document-jobs/:id/input?fileId=...` | Body octet-stream; không nhận URL hoặc đường dẫn server |
 | `POST /v1/document-jobs/:id/submit` | Chỉ accepted sau verified input + job/outbox transaction; 202 |
@@ -43,7 +43,17 @@ Manifest version 1 theo mobile contract. Fingerprint SHA-256 của UTF-8 JSON th
 
 Giới hạn tổng: 3 tệp, 25.000.000 bytes/tệp, 75.000.000 bytes/batch, 50 trang/PDF. Quota 5 file-job/ngày UTC và 1 batch pending/owner dùng chung thiết bị. Batch uploading giữ chỗ trước body; bỏ trước accepted hoàn quota, sau accepted không hoàn lượt đã tiêu thụ. Quota ngày trả reset đã biết; pending batch không đoán thời gian mở lại.
 
-Phiên bản core này chỉ có verifier UTF-8 text (≤2 MiB và 50.000 ký tự/tệp), lưu bằng GridFS trên Mongo volume hiện có. Raw PDF/ảnh và calendar-draft cloud bị từ chối trước upload cho đến khi có bounded media inspector/processor thật. Không dùng giới hạn metadata để giả đã kiểm chữ ký/trang PDF. App chưa có luồng submit cloud production vì registry rỗng; status/deletion refs và API adapter đã sẵn để ghép.
+Phiên bản core này chỉ nhận UTF-8 `text/plain` (≤2 MiB và 50.000 ký tự/tệp), kiểm bytes/hash và lưu bằng GridFS trên Mongo volume hiện có. Raw PDF/ảnh và calendar-draft cloud vẫn bị từ chối trước upload; không giả đã kiểm chữ ký/trang PDF. API intake text hoạt động khi registry rỗng; app chưa có màn submit cloud production, status/deletion refs và API adapter là contract Tâm để ghép sau.
+
+### Luồng chờ bộ xử lý
+
+1. `POST` manifest hợp lệ: reserve nguyên batch, trả `uploading`, `accepted=false` và mã job. Gửi body thực qua `PUT` cho từng file; chưa upload đủ/đúng thì submit bị từ chối.
+2. `POST :id/submit`: commit job/outbox trong Mongo. Có handler đúng loại thì `dispatch_pending`; chưa có thì `waiting_handler`, `accepted=true`, `progress=null`. `accepted` chỉ xác nhận đã nhận đầu vào và lưu tác vụ, không phải đang chạy hoặc thành công.
+3. Job chờ nằm trong hàng đợi bền vững Mongo, **chưa có notification thực thi trên Redis**. Dispatcher kiểm metadata có giới hạn; sau khi handler được chủ feature đăng ký vào runtime chung, mới chuyển job còn hạn sang `lens-jobs`. Không tạo consumer riêng, không giả handler và không retry lỗi thiếu handler liên tục.
+4. Hạn chờ tối đa 24 giờ tính từ lúc create (`deadline`/`expiresAt`), không gia hạn khi status/restart/recheck. Hết hạn chặn đọc/dispatch ngay; worker sweep dọn file và mở pending slot. Worker tắt thì dọn vật lý chậm đến khi worker chạy lại, không có cam kết xóa đúng từng giây.
+5. Có thể hủy/xóa khi chưa có handler. Job mới có dấu xác nhận chưa từng chạy được dọn mà không chờ derived cleanup; job cũ thiếu dấu này vẫn giữ cách dọn thận trọng. Upload đang ghi vẫn phải ngừng trước khi báo `deleted`. Cancel/delete sau accepted không hoàn lượt ngày; pending slot được mở sau cleanup.
+
+Ví dụ receipt sau submit khi chưa có handler: `{ state: 'waiting_handler', accepted: true, progress: null, deadline, expiresAt }`. Client lưu mã gốc, lookup khi mất response; không tự tạo job thứ hai. State mới thuộc contract cloud của Tâm, không sửa service/UI Chat/Tài liệu của Thanh.
 
 Job/outbox Mongo là nguồn chuẩn, Redis chỉ giữ ID. Cùng `lens-jobs`, singleton và global concurrency 3; không cần Google OAuth để chạy cloud-only. Dispatch document backlog hữu hạn, xen Calendar bằng priority FIFO để không bị một nhóm chiếm vô hạn. Input batch xử lý từng file; không tách batch ngầm hoặc nhân quota. Lease/generation/deadline chặn commit muộn; bounded execution/cleanup và TTL kiểm trước đọc. Input dọn sau terminal, hạn input 24h; result ≤24h từ success và ≤48h từ create; metadata bình thường ≤30 ngày. Cleanup lỗi giữ marker/pending để đối soát, không báo đã xóa vật lý.
 
@@ -55,7 +65,7 @@ Account deletion fence cloud trong cùng transaction với xóa account; cleanup
 - **Phát:** cung cấp handler theo [DocumentJobHandler v1](../apps/backend/src/features/document-jobs/job-handler.contracts.ts), gồm `parse`, `run`, `parseResult`, `cleanup`. Không lấy owner/lease từ payload mobile; dùng context do runtime cấp và kiểm `assertCurrent()` tại các checkpoint/side effect. AI eligibility/hard token cap và sender FCM vẫn thuộc Phát, không nằm trong xác nhận hoàn thành tuần 2 của Tâm.
 - **Tâm khi ghép handler thật ở tuần 3:** đăng ký tại composition root vào [DocumentJobHandlerRegistry](../apps/backend/src/features/document-jobs/job-handler.registry.ts), dùng worker `lens-jobs` hiện có; không tạo consumer/queue riêng cho RAG hoặc tài liệu. Kiểm tra [CloudJobsService](../apps/backend/src/features/document-jobs/cloud-jobs.service.ts) và bổ sung test result schema/cleanup trước khi bật capability.
 
-Registry production hiện rỗng nên request xử lý trả `JOB_UNAVAILABLE`, không tạo kết quả mẫu. Runtime hiện đưa từng file vào handler dưới dạng `{ text, fileId }` và chỉ nhận output `{ kind: 'extracted-text', text }` có giới hạn; việc export handler `rag.index` chưa tự làm result schema RAG tương thích. Phải ghép schema/processor thật trước khi quảng bá RAG hay nhận raw PDF/ảnh.
+Registry production hiện rỗng nên nhận text vào `waiting_handler`, không tạo kết quả mẫu; yêu cầu raw media/calendar-draft chưa hỗ trợ vẫn trả `JOB_UNAVAILABLE`. Khi ghép handler đúng loại vào worker chung, dispatcher tự lấy job còn hạn; handler phải sẵn sàng trong instance worker, không chỉ ở API. Runtime hiện đưa từng file vào handler dưới dạng `{ text, fileId }` và chỉ nhận output `{ kind: 'extracted-text', text }` có giới hạn; việc export handler `rag.index` chưa tự làm result schema RAG tương thích. Phải ghép schema/processor thật trước khi quảng bá RAG hay nhận raw PDF/ảnh.
 
 Client cloud phải lưu `clientRequestId` và fingerprint trước khi gửi; mất response thì lookup đúng request cũ, không tạo ID mới để thử lại. UI chỉ báo accepted theo server snapshot và chỉ báo đã xóa khi state là `deleted`; `deletion_pending` không phải biên nhận xóa vật lý. Mobile adapter/refs hiện có nhưng panel trạng thái cloud không được mount trong UI gốc.
 
@@ -74,6 +84,8 @@ Client cloud phải lưu `clientRequestId` và fingerprint trước khi gửi; m
 5. Tuần 3 ghép processor/handler thật của các chủ feature, retry/restart acceptance đầy đủ và RAG result schema. Chưa có số đo OCR chính xác/RAM/pin, live-provider proof, store approval hoặc VPS deployment từ bộ test này.
 
 ## Kiểm tra
+
+Lượt bổ sung intake ngày 20/10/2026: sau khi Docker hoạt động lại, `npm run api:build && npm run api:test` đạt (exit 0, 264 tests/14 suites, 20:24–20:26 giờ Việt Nam), dùng Mongo replica set và Redis test cô lập. Bao gồm HTTP nhận text khi registry rỗng, khởi tạo lại app, handler đến sau, expiry/cancel/delete, lỗi Redis và chống hồi sinh job. `npm run mobile:check` đạt TypeScript và 758 tests (567 logic + 191 UI); `npm run rules:check && npm run dev:check` đạt 6 tests. Đây là kiểm thử local với dữ liệu tổng hợp, không phải nghiệm thu processor AI/OCR thật hoặc triển khai production. Những receipt ngày 19/10 bên dưới thuộc core trước thay đổi intake.
 
 Chạy từ root repository:
 

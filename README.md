@@ -15,7 +15,7 @@ Calendar có source cấp quyền Android riêng, chọn lịch sở hữu, đ�
 
 Chat và Tài liệu được nối vào navigation và SQLite theo owner/phiên đăng nhập; hỗ trợ lưu câu hỏi local, nhập text và xem/sửa nội dung. Các file AI của Phát và Chat/Tài liệu của Thanh đã được trả về bản trước lượt tích hợp. Root hiện không mount ChatModule hoặc tự chạy queue gửi AI; Chat API/consent/provider safety chờ chủ feature bàn giao, không vá thay bên trong feature. Tài liệu hiển thị UI gốc Thanh; panel picker/OCR/cloud bổ sung không được mount, mã integration tại root vẫn được giữ.
 
-Worker chung có admission/quota/outbox cho job cloud và tổng concurrency tối đa 3 cho Calendar/tài liệu/RAG. Chưa đăng ký processor cloud production: app báo chưa khả dụng, không tạo kết quả giả hay gọi AI tự động. RAG thật, processor tuần 3, provider/device benchmark và release vẫn chưa hoàn tất. Xem [bàn giao tích hợp tuần 2](docs/week2-integration.md).
+Worker chung có admission/quota/outbox cho job cloud và tổng concurrency tối đa 3 cho Calendar/tài liệu/RAG. Backend nhận text đã kiểm tra dù chưa có processor: lưu `waiting_handler` bền vững tối đa 24 giờ từ create, chỉ dispatch sang Redis khi có handler đúng loại. Không có kết quả giả hay gọi AI tự động; PDF/ảnh chưa có inspector vẫn bị từ chối. App chưa có màn submit cloud. RAG thật, processor tuần 3, provider/device benchmark và release vẫn chưa hoàn tất. Xem [bàn giao tích hợp tuần 2](docs/week2-integration.md).
 
 Project chưa được nghiệm thu bản release hoặc sẵn sàng phát hành Google Play.
 

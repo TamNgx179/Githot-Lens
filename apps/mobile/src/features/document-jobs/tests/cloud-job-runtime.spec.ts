@@ -70,3 +70,15 @@ it('preserves a known quota reset without inventing one for unavailable service 
     fetch: async () => ({ ok: false, status: 429, json: async () => ({ code: 'JOB_QUOTA_EXCEEDED', retryAt }) }), openInput: async () => null });
   await expect(api.create(manifest)).rejects.toMatchObject({ code: 'JOB_QUOTA_EXCEEDED', retryAt });
 });
+it('preserves waiting_handler as durable accepted but not processed work and keeps foreground status coalesced', async () => {
+  const waiting = { ...snapshot, state: 'waiting_handler' as const };
+  const fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => waiting }));
+  const api = createCloudJobApi({ baseUrl: 'https://api.example.invalid', current: () => true, token: async () => 'synthetic', fetch, openInput: async () => null });
+  const s = setup(); const runtime = new CloudJobRuntime(api, s.refs, () => true, () => true);
+  expect(await runtime.create(manifest)).toEqual(waiting);
+  const resumed = new CloudJobRuntime(api, s.refs, () => true, () => true);
+  const ref = (await resumed.list())[0]; expect(ref.snapshot).toMatchObject({ accepted: true, state: 'waiting_handler', progress: null });
+  await Promise.all([resumed.refresh(ref), resumed.refresh(ref)]);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect((await resumed.list())[0].snapshot?.state).toBe('waiting_handler');
+});

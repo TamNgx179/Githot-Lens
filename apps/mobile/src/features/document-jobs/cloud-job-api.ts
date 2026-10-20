@@ -31,7 +31,7 @@ export function createCloudJobApi(options: { baseUrl: string; current(): boolean
   const segment = (id: string) => { if (!/^[a-f0-9-]{36}$/i.test(id)) throw new DocumentJobError('JOB_INPUT_INVALID'); return '/' + id; };
   const snapshot = (value: any): DocumentJobSnapshot => {
     if (!value || value.version !== 1 || value.mode !== 'remote' || !/^[a-f0-9-]{36}$/i.test(value.jobId) ||
-      !['uploading', 'dispatch_pending', 'queued', 'processing', 'succeeded', 'failed', 'cancel_requested', 'cancelled', 'deletion_pending', 'deleted', 'expired'].includes(value.state) ||
+      !['uploading', 'waiting_handler', 'dispatch_pending', 'queued', 'processing', 'succeeded', 'failed', 'cancel_requested', 'cancelled', 'deletion_pending', 'deleted', 'expired'].includes(value.state) ||
       !Number.isSafeInteger(value.stateVersion) || value.stateVersion < 1 || typeof value.accepted !== 'boolean' ||
       !Number.isFinite(Date.parse(value.deadline)) || !Number.isFinite(Date.parse(value.expiresAt))) throw new DocumentJobError('JOB_UNAVAILABLE');
     return value;
