@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { AppState, Keyboard, Pressable, ScrollView, View } from 'react-native';
+import { AppState, Keyboard, Pressable, View } from 'react-native';
 import {
   NavigationContainer,
   DarkTheme,
@@ -15,7 +15,6 @@ import { EditProfileScreen } from '../../features/profile/screens/EditProfileScr
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Button,
-  Card,
   Icon,
   IconButton,
   Text,
@@ -30,6 +29,8 @@ import { useResponsiveLayout } from '../../shared/layout/useResponsiveLayout';
 import { KeyboardSafeDialog } from '../../shared/components/KeyboardSafeDialog';
 import { NotchedTabSurface } from '../../shared/components/NotchedTabSurface';
 import { navigationColors } from '../../shared/preferences/palette';
+import { FeatureRuntimeProvider } from '../FeatureRuntimeProvider';
+import { IntegratedChatScreen, IntegratedDocumentsScreen } from '../IntegratedFeatureScreens';
 const Tabs = createBottomTabNavigator();
 const Stack = createNativeStackNavigator<MainStackParams>();
 const names = {
@@ -44,66 +45,6 @@ const icons = {
   Calendar: 'calendar-month-outline',
   Profile: 'account-outline',
 } as const;
-function FeatureScreen({ route }: { route: { name: string } }) {
-  const { t } = usePreferences(),
-    theme = useTheme();
-  const layout = useResponsiveLayout();
-  const name = route.name as keyof typeof names;
-  const title =
-    name === 'Chat'
-      ? t('A clearer day starts here.', 'Một ngày rõ ràng hơn bắt đầu từ đây.')
-      : name === 'Documents'
-        ? t('Make room for your ideas.', 'Không gian cho ý tưởng của bạn.')
-        : t('Your day, in focus.', 'Lịch trình trong tầm tay.');
-  return (
-    <ScrollView
-      contentContainerStyle={{ padding: layout.gutter, paddingBottom: 24, gap: 20, width: '100%', maxWidth: 600, alignSelf: 'center' }}
-    >
-      <Text variant="labelLarge" style={{ color: theme.colors.primary }}>
-        GITHOT LENS
-      </Text>
-      <Text variant="headlineLarge" style={{ fontWeight: '700' }}>
-        {title}
-      </Text>
-      <Text style={{ color: theme.colors.onSurfaceVariant }}>
-        {t(
-          'Chat, understand, plan. At your own pace.',
-          'Trò chuyện, hiểu và lên kế hoạch theo cách của bạn.',
-        )}
-      </Text>
-      <Card
-        mode="contained"
-        style={{ backgroundColor: theme.colors.surface, borderRadius: 24 }}
-      >
-        <Card.Content
-          style={{ paddingVertical: 40, alignItems: 'center', gap: 16 }}
-        >
-          <View
-            style={{
-              padding: 20,
-              borderRadius: 30,
-              backgroundColor: theme.colors.primaryContainer,
-            }}
-          >
-            <Icon source={icons[name]} size={36} color={theme.colors.primary} />
-          </View>
-          <Text variant="titleLarge">{t(...names[name])}</Text>
-          <Text
-            style={{
-              textAlign: 'center',
-              color: theme.colors.onSurfaceVariant,
-            }}
-          >
-            {t(
-              'This feature is being built. Your profile and preferences are ready to use.',
-              'Tính năng đang được phát triển. Bạn có thể sử dụng hồ sơ và các tùy chọn.',
-            )}
-          </Text>
-        </Card.Content>
-      </Card>
-    </ScrollView>
-  );
-}
 function BottomTabs({ state, navigation }: BottomTabBarProps) {
   const theme = useTheme(),
     insets = useSafeAreaInsets(),
@@ -243,14 +184,17 @@ function BottomTabs({ state, navigation }: BottomTabBarProps) {
 </View>}>
         <Text variant="titleLarge">{t('Start something new', 'Bắt đầu điều mới')}</Text>
         <Text>{t(
-          'Choose a space. Creating chats, uploads and calendar drafts will be enabled when their features are ready.',
-          'Chọn một không gian. Tạo chat, tải tài liệu và bản nháp lịch sẽ được bật khi nghiệp vụ hoàn thành.',
+          'Choose Chat, local documents or Calendar. Sending content to AI always requires your confirmation.',
+          'Chọn Chat, tài liệu local hoặc Lịch. Gửi nội dung tới AI luôn cần bạn xác nhận.',
         )}</Text>
       </KeyboardSafeDialog>
     </>
   );
 }
 export function MainNavigator() {
+  return <FeatureRuntimeProvider><MainNavigationContent /></FeatureRuntimeProvider>;
+}
+function MainNavigationContent() {
   const theme = useTheme(),
     insets = useSafeAreaInsets(),
     [notification, setNotification] = useState(false),
@@ -316,8 +260,8 @@ export function MainNavigator() {
           }}
           tabBar={(props) => <BottomTabs {...props} />}
         >
-          <Tabs.Screen name="Chat" component={FeatureScreen} />
-          <Tabs.Screen name="Documents" component={FeatureScreen} />
+          <Tabs.Screen name="Chat" component={IntegratedChatScreen} />
+          <Tabs.Screen name="Documents" component={IntegratedDocumentsScreen} />
           <Tabs.Screen name="Calendar" component={CalendarScreen} />
           <Tabs.Screen name="Profile" component={ProfileScreen} />
         </Tabs.Navigator>}</Stack.Screen>

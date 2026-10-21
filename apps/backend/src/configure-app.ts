@@ -8,7 +8,9 @@ export function configureApp(app: INestApplication, config: Configuration) {
   app.use(json({ limit: '256kb' }));
   app.use(cookieParser());
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
-  app.enableCors({ origin: config.webOrigins, credentials: true, methods: ['GET', 'POST', 'PATCH', 'DELETE'], allowedHeaders: ['Content-Type', 'Authorization', 'X-Lens-Client'] });
+  app.enableCors({ origin: config.webOrigins, credentials: true, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], allowedHeaders: ['Content-Type', 'Authorization', 'X-Lens-Client'] });
+  app.use('/v1/document-jobs', (_request: unknown, response: any, next: () => void) => { response.setHeader('Cache-Control', 'no-store'); next(); });
+  app.use('/v1/chat', (_request: unknown, response: any, next: () => void) => { response.setHeader('Cache-Control', 'no-store'); next(); });
   app.use('/v1/users', (_request: unknown, response: any, next: () => void) => { response.setHeader('Cache-Control', 'no-store'); next(); });
   app.use('/v1/calendar', (_request: unknown, response: any, next: () => void) => { response.setHeader('Cache-Control', 'no-store'); next(); });
   const authRateLimitStore = new MemoryStore();
