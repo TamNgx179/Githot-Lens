@@ -8,6 +8,7 @@ export class User {
   @Prop({ enum: ['pending', 'active', 'disabled', 'deleting'], default: 'pending' }) status!: string;
   @Prop({ type: [String], enum: Object.values(Role), default: [Role.User] }) roles!: Role[];
   @Prop({ default: 0 }) authVersion!: number;
+  @Prop({ default: 0, select: false }) cloudAdmissionRevision!: number;
   @Prop({ default: '', maxlength: 80 }) displayName!: string;
   @Prop({ default: '', maxlength: 24 }) phone!: string;
   @Prop({ default: '', maxlength: 240 }) address!: string;

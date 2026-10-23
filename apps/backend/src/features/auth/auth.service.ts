@@ -197,6 +197,8 @@ export class AuthService {
       await this.grants.deleteMany({ userId: principal.userId }, { session: transaction });
       await this.attempts.deleteMany({ userId: principal.userId }, { session: transaction });
       // Same transaction fences Calendar work and removes Lens-side data, never provider events.
+      await this.connection.collection('document_jobs').updateMany({ ownerId: principal.userId, state: { $ne: 'deleted' } }, {
+        $set: { state: 'deletion_pending', outbox: false, cleanupPending: true }, $inc: { generation: 1, stateVersion: 1 }, $unset: { result: '', checksum: '' } }, { session: transaction });
       await this.connection.collection('calendar_connections').deleteMany({ userId: principal.userId }, { session: transaction });
       await this.connection.collection('calendar_jobs').deleteMany({ userId: principal.userId }, { session: transaction });
       await this.connection.collection('calendar_cache').deleteMany({ userId: principal.userId }, { session: transaction });

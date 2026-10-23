@@ -2,14 +2,14 @@
 
 ## Nguyên tắc phân công
 
-Chốt 10/10/2026: ba người kỹ thuật đều làm fullstack theo tính năng, từ màn hình/dữ liệu mobile đến API/DTO/schema/service/test. Một tính năng có một chủ; review và dùng contract không có nghĩa cùng sửa source. Đây là kế hoạch phần còn lại, không xác nhận các tuần đã hoàn thành.
+Chốt 10/10/2026, bổ sung 21/10/2026: Tâm, Thanh và Phát làm fullstack theo tính năng, từ màn hình/dữ liệu mobile đến API/DTO/schema/service/test. Từ tuần 3, Nam nhận thêm các gói code hỗ trợ nhỏ, độc lập bên dưới, ngoài báo cáo/slide/video. Một tính năng có một chủ; review và dùng contract không có nghĩa cùng sửa source. Đây là kế hoạch phần còn lại, không xác nhận các tuần đã hoàn thành.
 
 | Người | Gói sở hữu end-to-end | Không nhận |
 | --- | --- | --- |
 | Tâm | Calendar Google API/OAuth/webhook/sync và lịch thiết bị, draft/confirm/journal/nhắc; toàn bộ job cloud và worker chung; duy trì Auth/Profile | Chat/OCR local, push FCM, admin/CD |
 | Thanh | Chat/stream/lịch sử/offline queue; tài liệu local/OCR/PDF; DeviceInfo/DevicePolicy; RAG chọn tài liệu/trích/chia đoạn và UI trích nguồn | Embedding/retrieval, worker runtime, lịch native, provider/CI/CD |
 | Phát | AI provider/tool schema (GeminiAdapter local, CodexAdapter cho demo giảng viên); RAG embedding/chỉ mục/truy xuất; báo cáo AI; admin/flags; toàn bộ push FCM; VPS/deploy/CI/CD/MR/rollback | Chat screen/SQLite hội thoại, OCR/PDF/chia đoạn, worker runtime hoặc lịch native |
-| Nam | Biên tập docs, báo cáo và slide cuối kỳ từ bằng chứng nhóm bàn giao | Source, kiểm thử kỹ thuật, vận hành/phát hành |
+| Nam | Soạn và duy trì bộ policy/disclosure/Data safety nháp, hướng dẫn người dùng/FAQ; màn Help offline và công cụ đánh giá nhỏ có tests; báo cáo/slide/video từ bằng chứng thật | Auth/lịch/worker, Chat/OCR/DevicePolicy, AI/RAG, FCM/admin, CI/CD; tự quyết nội dung pháp lý, chấp nhận điều khoản, cấu hình bí mật hoặc quyền phát hành |
 
 **Thông báo đẩy chỉ Phát làm:** FE quyền/toggle/token/tap/fallback, BE API/schema/binding/sender, Firebase config, retry/dedupe/cleanup và test delivery. Tâm chỉ phát sự kiện job hoàn tất qua contract; không viết sender/processor push. Nhắc lịch local thuộc Tâm là tính năng riêng, không chia việc FCM cho Tâm/Thanh.
 
@@ -28,12 +28,63 @@ Các đường dẫn chưa tồn tại là vùng mục tiêu; lượt này chỉ
 | Tâm | features/auth, features/profile, features/calendar, features/cloud-jobs; modules/calendar; app/navigation và nền shared | features/auth/users/oauth/rbac/mail/calendar/tools/document-jobs; apps/worker toàn bộ; packages/job-runtime |
 | Thanh | features/chat, features/documents; modules/documents; DevicePolicy/DeviceInfo trong documents; SQLite chat/tài liệu | features/chat/documents; API kiểm input/consent/stream và dữ liệu tài liệu của gói |
 | Phát | features/notifications, features/reports; apps/admin | features/notifications/reports/ai/rag/feature-flags/platform-admin; packages/ai-provider/rag-core/feature-flags; deploy và CI workflows |
+| Nam | apps/mobile/src/features/help (màn hình, nội dung EN/VN, tests riêng); tự nối route/điểm mở Help và kiểm thử navigation liên quan | docs/policies (bản nháp, nguồn và lịch sử duyệt); scripts/evaluation (CLI offline + tests); docs/evaluation (schema, manifest ca và hướng dẫn, không chứa dữ liệu riêng tư) |
 
-- Tâm sửa root/entrypoint, manifest/lockfile, Expo/test config nền, session/transport, kết nối SQLite và registry migration. Hai người còn lại gửi yêu cầu wiring/package; Tâm ghép exports, không sửa implementation feature thay họ.
+- Tâm sửa root/entrypoint, manifest/lockfile, Expo/test config nền, session/transport, kết nối SQLite và registry migration. Ngoại lệ dành cho Help: Nam tự thêm import/route/điểm mở và tests navigation cần thiết, không phải chờ Tâm nối. Nam phối hợp khi cùng sửa file navigation, chỉ thay phần Help; không đổi route, session, consent hoặc dữ liệu của feature khác. Wiring/package ngoài Help vẫn do Tâm ghép theo yêu cầu chủ feature.
 - Phát sửa Dockerfile/Compose/deployer trong deploy và workflow CI/CD. Các script dev mail hiện có thuộc Tâm; script deploy/kiểm MR thuộc Phát.
 - DTO/schema/controller/service/test/migration của mỗi feature cùng chủ. Tâm sở hữu Users/Auth và job/outbox; Thanh sở hữu conversation/document local; Phát sở hữu flags/audit/report/notification/release metadata.
 - Device bindings hiện embedded trong Users: giữ contract field hiện có, Phát sở hữu thao tác notifications; không cùng sửa users.schema. Nếu cần đổi storage/schema, chốt contract rồi Tâm sửa Users trong MR riêng, Phát sửa notifications trong MR riêng.
 - Không tự giao root hoặc một collection/table cho cả nhóm. MR vượt vùng sở hữu phải tách và chuyển đúng chủ thực hiện.
+- Nam không thêm backend/DB/permission/dependency chỉ để làm hướng dẫn hoặc đo. Nam sở hữu Help từ màn hình đến tích hợp vào app: tự nối route/điểm mở, kiểm mở/đóng/quay lại và chạy regression navigation; không tự sửa logic cấp quyền hoặc consent của người khác. CLI đọc JSON/CSV do chủ feature cung cấp, không tự đọc DB, gửi AI, lấy secret hoặc upload log. Phát quyết định ghép lệnh vào CI; Nam không sửa workflow. Mọi gói code Nam có tests đi cùng implementation.
+
+## Tiến độ đối chiếu ngày 21/10/2026
+
+Nguồn: main `f72f6fb`, nhánh Tâm `feat/document-job-intake` tại `8a194f5`, bảng Project trong file phân công IE307. Nhánh này chứa toàn bộ `feat/tam-week2-integration` cũ; nhánh cũ đã xóa sau kiểm tra ancestry. Chưa merge main. Chỉ đổi kế hoạch trong lượt này, không nghiệm thu lại thiết bị/provider hay sửa trạng thái Excel.
+
+| Phạm vi | Bằng chứng hiện có | Việc phải đóng tiếp |
+| --- | --- | --- |
+| Tâm tuần 2 | Calendar connect/select/review/create; intake text, quota/outbox/waiting_handler và worker chung. Lượt 20/10: backend build +264 tests, mobile TypeScript +758 tests, quality6 tests đạt | Merge phần đã duyệt theo yêu cầu riêng; tuần 3 ghép handler thật, retry/restart/deadline. Intake chưa nhận raw PDF/ảnh; chưa phải pipeline AI end-to-end |
+| Phát tuần 1–2 | Main có Gemini adapter, stream/embedding/RAG core, budget, cấu hình VPS/preflight và CI verify/build image | Chưa có bằng chứng VPS/provider/RAG tích hợp thật. Chat caller chưa truyền ownerId sang AiRequest; Thanh sửa caller, Phát kiểm budget contract. Không đánh dấu xong toàn tuần 2 chỉ vì có file cấu hình |
+| Thanh tuần 1–2 | Main có Chat/Tài liệu UI cơ bản, SQLite, attachment component/chunking, Kotlin OCR/PDF và sampler | Native OCR/PDF chưa có nghiệm thu build/device; sampler chưa có mạng. Main còn tab placeholder, nhánh Tâm mount UI local nhưng chưa bật gửi AI/picker. Khép native POC và bàn giao contract trước thêm polish |
+| Toàn nhóm | Có nền tảng độc lập và test tự động | Chưa có demo xuyên suốt, benchmark thiết bị, deployment/rollback/provider receipts và signed release. Không suy % hoàn thành hoặc điểm số từ số test |
+
+Mốc ưu tiên: cuối tuần 3 có một đường tài liệu → trích chữ → xử lý/RAG → kết quả với dữ liệu mẫu và handler thật. Cuối tuần 4 demo ảnh → bản nháp → người dùng xác nhận → lịch, cùng hỏi đáp mở đúng trang nguồn và thiếu nguồn không đoán. Sau đó mới ưu tiên polish/stretch. Cả ba chủ feature phải bàn giao trước để Tâm ghép, không giao lỗi nghiệp vụ khó cho Nam.
+
+### Gói policy, tài liệu và code nhỏ giao Nam từ tuần 3
+
+Nam là người soạn và theo dõi tiến độ tài liệu, không tự xác nhận app đã tuân thủ. Bộ đầu ra dự kiến trong `docs/policies/` (đường dẫn kế hoạch, chưa tạo policy trong lượt phân công này):
+
+| Tài liệu | Nam viết và duy trì | Nguồn xác nhận/điều kiện hoàn thành |
+| --- | --- | --- |
+| Data inventory/data flow | Bảng dữ liệu tài khoản, chat, file/OCR, Calendar/OAuth, RAG/vector, thiết bị, notification token, báo cáo AI và admin/audit: mục đích, nơi lưu, bên nhận, thời hạn, cách xóa | Tâm xác nhận Auth/Calendar/job; Thanh xác nhận local/chat/OCR; Phát xác nhận AI/RAG/FCM/admin/VPS/backup. Unknown ghi rõ, không đoán |
+| Privacy Policy EN/VN | Mục đích xử lý, dữ liệu trên máy/server/provider, quyền truy cập, chia sẻ, lưu giữ/xóa, hỗ trợ và ngày/phiên bản hiệu lực | Dựa data inventory và bản build; liên hệ/chủ thể vận hành do chủ dự án cung cấp. Nam đối chiếu nguồn chính thức hiện hành trước duyệt, không tự hứa không thu thập/zero retention |
+| Điều khoản sử dụng EN/VN | Phạm vi dịch vụ, giới hạn AI/OCR, trách nhiệm kiểm tra đầu ra, xác nhận ghi lịch, hành vi không được phép, liên hệ và thay đổi dịch vụ | Chủ dự án duyệt nội dung và các cam kết; cần review pháp lý khi áp dụng thực tế. Không tự viết bảo đảm đúng100%, miễn trách nhiệm tuyệt đối hay cam kết SLA chưa có người vận hành |
+| Disclosure và consent copy | Nội dung giải thích trước cấp quyền lịch/gửi AI/cloud, phân biệt xử lý local với server/provider; nội dung báo quota, từ chối quyền và hủy | Chủ feature xác nhận từng điểm hiển thị/dữ liệu đích; Tâm/Thanh/Phát tự ghép vào source của mình. Bản copy không tự cấp quyền hoặc thay đổi eligibility |
+| Hướng dẫn xóa/ngắt kết nối | Phân biệt xóa tài khoản, tài liệu/job/index/cache và ngắt OAuth; dữ liệu nào giữ lại/bao lâu, trạng thái chờ cleanup, kênh yêu cầu xóa | Tâm/Thanh/Phát cung cấp hành vi thật và test receipt; chủ dự án cung cấp URL/liên hệ. Nam soạn nội dung trang web, không tự triển khai endpoint hoặc hứa xóa provider/backup tức thì |
+| Bản nháp Data safety và hồ sơ store/OAuth | Checklist khai báo dữ liệu/SDK/quyền, privacy/support/deletion links; mô tả app, ảnh hướng dẫn và thông tin cho reviewer | Phát xác nhận SDK/build/deploy; Tâm xác nhận account/Calendar/scopes; Thanh xác nhận local/thiết bị. Chủ tài khoản kiểm và nộp trên Console, không giao Nam quyền ký/chấp nhận điều khoản |
+| FAQ và hỗ trợ | Hướng dẫn chức năng đang bật, mất mạng/quota, quyền bị từ chối, nội dung AI sai và cách báo lỗi | Có phiên bản EN/VN, dùng dữ liệu mẫu; không trộn FAQ với chính sách, không công bố địa chỉ giả hoặc tính năng chưa hỗ trợ |
+
+Mỗi tài liệu ghi trạng thái Draft/Technical review/Owner approved/Published, ngày kiểm nguồn, build/commit áp dụng, nguồn chính thức và người duyệt. Mục còn thiếu bằng chứng phải để mở. Privacy và Terms tách riêng; liên kết public chỉ được đánh dấu hoạt động sau khi kiểm URL thực. Thay đổi luồng dữ liệu/provider/SDK phải mở lại review; không sao chép chính sách app khác để coi là phù hợp Lens.
+
+Luồng bàn giao: Nam soạn → chủ feature xác nhận data flow/cam kết kỹ thuật → chủ dự án duyệt nội dung và nguồn điều khoản → Phát đưa tài liệu đã duyệt lên nơi host được chọn; Nam tự nối Help cùng các link hướng dẫn/policy trong Help vào app, Tâm/Thanh/Phát nối disclosure/copy vào luồng nghiệp vụ của mình → kiểm trên bản build/URL thật. Tài liệu hoặc checklist không thay bằng chứng thực thi. Không đánh dấu release gate đạt chỉ vì đã viết policy.
+
+Nam giữ hai gói code hỗ trợ nhỏ sau, không nhận thêm nghiệp vụ lõi:
+
+1. Công cụ đánh giá offline: manifest ca gồm ID/kịch bản/đầu vào mẫu/kỳ vọng/trang nguồn; validator bắt ID trùng, thiếu trường, sai đơn vị và giá trị không hợp lệ. Không tạo kết quả giả hoặc tự gọi provider. Bắt đầu bằng dữ liệu công khai/tổng hợp, không đóng gói PDF lỗi độc hại vào app.
+2. Help/FAQ offline: hướng dẫn kết nối lịch, xem lại trước ghi, nhập tài liệu, hỏi đáp và xử lý lỗi thường gặp. Nội dung EN/VN, theme/font lớn/TalkBack; không thay consent/quota hay hứa hỗ trợ chức năng chưa bật. Không xin quyền hoặc gửi mạng.
+
+Ước lượng tổng ban đầu 6–8 giờ/tuần cho Nam tuần 3–6, gồm khoảng2–3 giờ code và phần còn lại policy/dataset/review; đây là dự kiến cần Nam xác nhận, không phải giờ đã làm. Mỗi tuần tối đa một đầu ra code nhỏ. Ưu tiên data inventory/policy đúng và Help cơ bản; nếu quá tải, giữ CLI ở mức validator/tổng hợp tối thiểu, hoãn tìm kiếm FAQ/polish hoặc biểu đồ, không giảm test hay chuyển bảo mật/worker cho Nam. Chủ feature duyệt tính đúng nội dung; review không chuyển quyền sửa source.
+
+### Bằng chứng để hướng tới mức 9–10
+
+Chưa có rubric chấm của giảng viên nên không bảo đảm điểm. Ưu tiên độ hoàn chỉnh, tính thích nghi có số đo và khả năng tái hiện thay vì tăng số tính năng:
+
+- Chạy ba luồng thật: chat streaming/hủy/mất mạng; OCR/PDF → chỉnh chữ → lịch có xác nhận; hỏi đáp một tài liệu với citation đúng và ca không đủ nguồn. Mỗi luồng ghi commit/build, môi trường, video và kết quả thực tế.
+- Giữ mục tiêu sẵn có: 20 ca lịch (ít nhất10 từ ảnh), ít nhất18/20 đúng, 100% ghi có xác nhận; 20 câu hỏi Chat và bộ RAG20 câu có đáp án/trang chuẩn. Báo cả ca thất bại; retrieval và đúng citation chấm tách biệt.
+- So adaptive và cấu hình cố định trên cùng đầu vào/điều kiện, tối thiểu một máy thật mỗi nhóm yếu/trung/mạnh nếu tiếp cận được. Thu thời gian/trang, peak RAM khi có công cụ đo, pin theo lô, bytes và draft latency; công bố warm/cold, số lần lặp và sensor thiếu. Emulator không thay nghiệm thu ba nhóm máy; thermal status không phải nhiệt độ °C.
+- Định nghĩa phiên dùng thử trước khi đo. Mục tiêu100 phiên, ít nhất98% không crash; ghi mẫu số, build và ca bị loại. Không gộp mock với số liệu thiết bị thật. Nam tổng hợp P50/P95 theo cách tính đã công bố và không đổi missing thành0.
+- Có test owner isolation, cancel/delete/expiry/worker restart, không tạo lịch trùng, quota nhiều thiết bị; VPS readiness/rollback và signed AAB theo chủ sở hữu. CI green không tự chứng minh deploy hoặc quyền Google/provider thật.
+- Nam giữ traceability yêu cầu → ca → commit/build → kết quả/video. Báo cáo mô tả giới hạn và so sánh định lượng; không nâng release-readiness hoặc báo đã phát hành khi thiếu chứng cứ.
 
 ## Contract tích hợp
 
@@ -131,6 +182,7 @@ RAG: Thanh có chunking/provenance tests; Phát có POC embedding/truy xuất tr
 | Tâm | Confirm/journal/lịch đích/timezone; processor cloud/lease/retry/deadline/result | Draft lưu native; job dài hoàn tất, tests restart/stale writer/retry ≤3 |
 | Thanh | PDF chữ/quét/render/OCR, edit content; queue mobile và xử lý file/RAM lỗi | Bộ PDF lỗi/đúng, tiến độ/hủy/release tài nguyên; chat nhận SelectedContent |
 | Phát | CD candidate/mount/start/readiness, provider safety; push FE/BE binding/quyền/token | Candidate fail giữ active; Notifications tests và UI denied/unconfigured |
+| Nam | Lập data inventory/data flow; soạn Privacy Policy và Terms bản đầu; tạo manifest ca mẫu và validator offline nhỏ | Bảng local/server/provider/TTL/xóa có chủ feature xác nhận; policy Draft có nguồn/ngày và unknown; validator + tests ID trùng/thiếu trường, không tự gọi AI |
 
 RAG: Thanh có UI tài liệu/indexing/citation + chat caller; Phát có index idempotent/retrieval/allowlist và cleanup hooks; Tâm ghép handler thật. Đầu ra: tests độc lập và kiểm không vượt tổng 3 active.
 
@@ -141,10 +193,11 @@ RAG: Thanh có UI tài liệu/indexing/citation + chat caller; Phát có index i
 | Tâm | Cloud UI consent/result/import; Calendar webhook/incremental sync và scheduler renew/reconcile; Auth/Profile integration | Đóng app lấy kết quả; Google đổi ngoài app/refetch, local observer, webhook mất/trùng/410 tests |
 | Thanh | Chat tool-call qua exported action; documents local completion/error; offline | 20 câu hỏi chuẩn, stream lỗi/hủy; OCR → sửa → mở cloud/lịch không copy feature |
 | Phát | Push sender/tap/refetch và kiểm Android; admin flags/audit/RBAC; report AI UI/API | Push device thật nếu đã có quyền/config; report endpoint + receipt; admin MVP |
+| Nam | Hoàn thiện policy EN/VN sau review; soạn disclosure/consent và hướng dẫn xóa/ngắt kết nối; làm Help/FAQ offline và tự nối vào app | Nội dung khớp từng luồng thực tế, được chủ feature duyệt; Nam làm code/test Help, route và điểm mở, kiểm mở/đóng/quay lại và regression navigation; không thêm API/quyền hoặc tự sửa consent logic của người khác |
 
 RAG: Thanh demo hỏi đáp/mở nguồn; Phát trả ngữ cảnh và kiểm nguồn theo owner/version. Demo chung một tài liệu, có thiếu nguồn; không chuyển ngầm sang chat thường.
 
-Tâm chuẩn bị AAB từ pipeline Phát; cả ba bàn giao evidence phần mình. Chủ tài khoản quyết định nộp bản thử, không giao thủ tục cho Nam.
+Tâm chuẩn bị AAB từ pipeline Phát; cả bốn bàn giao evidence phần mình. Chủ tài khoản quyết định nộp bản thử, không giao thủ tục cho Nam.
 
 ## Tuần 5 — Thích nghi và phục hồi
 
@@ -153,6 +206,7 @@ Tâm chuẩn bị AAB từ pipeline Phát; cả ba bàn giao evidence phần mì
 | Tâm | Calendar reminders/unknown-write/disconnect/cache retention; cancel/delete/TTL cloud | Không ghi/nhắc trùng; OAuth revoke, cache cleanup, pagination và connection-generation race tests |
 | Thanh | Điều chỉnh DevicePolicy bằng đo RAM/pin/nhiệt/version/network; queue/recovery | Bảng đo 3 nhóm máy; pause/resume/unknown/fallback; không tự đẩy lên cloud |
 | Phát | CD manual/auto rollback/catalog ≤5; push dedupe/retry/invalid token/session revoke | Demo rollback và retention; push lỗi không làm job failed, không gửi phiên cũ |
+| Nam | Chuẩn bị Data safety nháp, danh sách SDK/quyền và nội dung trang privacy/support/deletion; bổ sung CLI tổng hợp kết quả JSON/CSV | Khai báo có dẫn chứng từ chủ feature/build; Phát host nội dung đã duyệt; CLI xuất tỷ lệ/P50/P95/số mẫu/unknown, tests số học và file sai; không tự thu sensor |
 
 RAG: Thanh kiểm sửa/đổi tài liệu và citation UI; Phát kiểm TTL/delete/cache/model-version; Tâm kiểm cancel/restart index trong runtime. Đầu ra: không hồi sinh index cũ, cleanup evidence.
 
@@ -163,6 +217,7 @@ RAG: Thanh kiểm sửa/đổi tài liệu và citation UI; Phát kiểm TTL/del
 | Tâm | Auth/account deletion và lịch/job ownership; singleton qua deploy; ký app | Negative Auth/job/calendar tests; Google deletion gap giải quyết trước store |
 | Thanh | Document/chat injection/safety/UI accessibility/disk/OOM; khai báo dữ liệu local | Fault matrix local/chat, font lớn/keyboard/EN-VN; evidence thiết bị |
 | Phát | Admin MFA/CSRF/audit; mount/post-switch/restore-failure drills, release SDK/16 KB/dependencies | CI/release checklist, rollback runbook, privacy/push/backend data map |
+| Nam | Đối chiếu policy/Data safety với bản build, URL và luồng xóa thực; sửa copy/Help của mình, kiểm EN/VN/font lớn; hoàn thiện allowlist đầu ra CLI | Ma trận khai báo–hành vi–bằng chứng và mục chưa đạt; regression tests/ảnh UI, không token/email/nội dung riêng tư; chủ dự án duyệt, Nam không tự nộp Console |
 
 RAG: Thanh kiểm injection/hiển thị an toàn và consent; Phát kiểm cross-owner/retrieval/citation giả/budget; Tâm kiểm fencing/revoke. Thêm embedding provider/dữ liệu dẫn xuất vào privacy/data safety.
 
@@ -172,9 +227,10 @@ Không gọi test mock là nghiệm thu FCM/provider/Calendar thật; không c�
 
 | Người | Công việc | Đầu ra |
 | --- | --- | --- |
-| Tâm | 20 ca lịch (≥10 từ ảnh), worker crash/recovery/concurrency/TTL; 34 phiên thử | Độ đúng ≥18/20, 100% ghi có xác nhận; worker evidence và 34 phiên |
-| Thanh | 20 câu hỏi/OCR/PDF, so adaptive với cấu hình cố định; 33 phiên thử | ≥18/20 chat hoàn tất; thời gian/RAM/pin/dữ liệu gửi theo cùng điều kiện |
-| Phát | Provider budget/FCM delivery/admin/CI/CD/retention; 33 phiên thử | Chi phí/delivery/health/rollback evidence, ≤5 image và 33 phiên |
+| Tâm | 20 ca lịch (≥10 từ ảnh), worker crash/recovery/concurrency/TTL; 30 phiên thử | Độ đúng ≥18/20, 100% ghi có xác nhận; worker evidence và 30 phiên |
+| Thanh | 20 câu hỏi/OCR/PDF, so adaptive với cấu hình cố định; 30 phiên thử | ≥18/20 chat hoàn tất; thời gian/RAM/pin/dữ liệu gửi theo cùng điều kiện |
+| Phát | Provider budget/FCM delivery/admin/CI/CD/retention; 30 phiên thử | Chi phí/delivery/health/rollback evidence, ≤5 image và 30 phiên |
+| Nam | Chạy10 phiên độc lập; tổng hợp số liệu bằng CLI, quay video; kiểm hướng dẫn/FAQ/policy khớp demo, ghi lỗi và giới hạn | Tổng nhóm100 phiên không đếm trùng; bảng tỷ lệ/latency có mẫu số và measurement IDs; video không PII; policy thay đổi phải review lại, không nghiệm thu kỹ thuật thay chủ feature |
 
 RAG: Thanh chuẩn bị bộ 20 câu hỏi/đáp án/đoạn chuẩn và đo UI; Phát đo retrieval/đúng nguồn/chi phí theo AC-16. Đầu ra: bảng kết quả thật, không dùng mock làm số nghiệm thu.
 
@@ -187,14 +243,15 @@ Mục tiêu tổng ≥100 phiên trên 3 nhóm máy, ≥98% không crash; địn
 | Tâm | Khóa Auth/Profile/lịch/job/worker, root wiring và AAB | Source/test/video lịch-worker-auth; build đã ký, cấu hình/giới hạn |
 | Thanh | Khóa chat/local documents/device policy, video các ca lỗi | Source/test/video OCR-chat-adaptive, dataset và kết quả đo |
 | Phát | Khóa AI/admin/push/CI/CD; tổng hợp build/store gate và bàn giao VPS | Source/test/video push/rollback, runbook vận hành/chi phí/trạng thái release |
+| Nam | Chốt Help/CLI/tests, bộ policy đã duyệt và hướng dẫn sử dụng/xóa/hỗ trợ; hoàn thiện báo cáo/slide/video, ma trận bằng chứng và lịch sử phiên bản | Chạy lại bảng từ dữ liệu ẩn danh; links thật được kiểm, phân biệt Draft/Approved/Published; hạn chế/ca lỗi và đóng góp code theo commit; không thêm tính năng hoặc tự công bố tuân thủ |
 
 RAG: Thanh bàn giao chunking/chat/citation UI và dataset; Phát bàn giao rag-core/API/test, model/version/TTL/budget; Tâm khóa wiring queue. Đầu ra ghép chung video RAG nhưng source vẫn ba vùng riêng.
 
-Nam nhận nội dung đã duyệt để biên tập báo cáo/slide cuối kỳ; không tự suy luận số liệu hoặc thay nhóm làm kiểm thử. Nếu chưa được duyệt store, bàn giao AAB/bản thử và lý do, không báo đã phát hành.
+Nam chịu trách nhiệm soạn/duy trì policy và hướng dẫn, biên tập báo cáo/slide từ nội dung đã duyệt, kiểm thử Help/CLI và10 phiên được giao. Chủ feature chịu trách nhiệm xác nhận kỹ thuật; chủ dự án duyệt cam kết/nội dung công bố, chủ tài khoản quyết định nộp store/OAuth. Nam không tự suy luận số liệu hoặc thay chủ feature nghiệm thu nghiệp vụ/native/provider. Nếu chưa được duyệt store, bàn giao AAB/bản thử và lý do, không báo đã phát hành.
 
 ## Cân tải và thu hẹp
 
-Chốt bổ sung12/10: Tâm native Calendar E-60–64 và admission batch3 files/25MB + quota reservation/worker tuần tự; Thanh DevicePolicy E-65, attachment UI/OCR validation/lock và benchmark AC-24–25; Phát GeminiAdapter cho local và CodexAdapter theo cách Hermes cho demo giảng viên (tuần 7 tổng duyệt demo bằng Codex, checklist đăng nhập/quota), Groq là dự phòng tùy chọn. Tâm wiring handler từ contract Phát, không thêm worker; Nam tổng hợp nguồn/policy/evidence đã duyệt. Không hứa private-data production trên Gemini Free; cấu hình Codex chỉ dùng cho demo, không đưa vào bản phát hành public.
+Chốt bổ sung12/10, mở rộng vai trò Nam21/10: Tâm native Calendar E-60–64 và admission batch3 files/25MB + quota reservation/worker tuần tự; Thanh DevicePolicy E-65, attachment UI/OCR validation/lock và benchmark AC-24–25; Phát GeminiAdapter cho local và CodexAdapter theo cách Hermes cho demo giảng viên (tuần 7 tổng duyệt demo bằng Codex, checklist đăng nhập/quota), Groq là dự phòng tùy chọn. Tâm wiring handler từ contract Phát, không thêm worker; Nam sở hữu Help/CLI và tổng hợp nguồn/policy/evidence đã duyệt. Không hứa private-data production trên Gemini Free; cấu hình Codex chỉ dùng cho demo, không đưa vào bản phát hành public.
 
 Calendar policy/quota theo spec BR-33–37, E-54–59, AC-20–22: Tâm sở hữu shared admission/cooldown/dirty/recovery và export/cleanup end-to-end; Phát hỗ trợ Redis vận hành, quota/billing alerts, domain/client/project môi trường và incident runbook, không sửa chồng Calendar feature. Nam tổng hợp policy/evidence được chủ dự án duyệt; Console ToS/Privacy/OAuth verification cần chủ dự án xác nhận thật. Không thêm service/consumer/collection theo user; chưa có evidence thì giữ release blocked.
 

@@ -2,7 +2,7 @@
 export const DOCUMENT_JOB_CONTRACT_VERSION = 1 as const;
 export const DOCUMENT_JOB_LIMITS = Object.freeze({ files: 3, fileBytes: 25_000_000, totalBytes: 75_000_000, pdfPages: 50 });
 export type DocumentPurpose = 'extract-text' | 'calendar-draft' | 'rag-index';
-export type DocumentJobState = 'uploading' | 'dispatch_pending' | 'queued' | 'processing' | 'succeeded' | 'failed' |
+export type DocumentJobState = 'uploading' | 'waiting_handler' | 'dispatch_pending' | 'queued' | 'processing' | 'succeeded' | 'failed' |
   'cancel_requested' | 'cancelled' | 'deletion_pending' | 'deleted' | 'expired';
 export type DocumentJobErrorCode = 'JOB_UNAVAILABLE' | 'JOB_INPUT_INVALID' | 'JOB_NOT_FOUND' | 'JOB_CONFLICT' | 'JOB_NOT_READY' |
   'JOB_EXPIRED' | 'JOB_QUOTA_EXCEEDED' | 'JOB_PERMISSION_REQUIRED' | 'JOB_CANCELLED' | 'JOB_FIXTURE_LIMIT';

@@ -162,7 +162,9 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
   });
   it('keeps the real application document registry empty until an explicit production handler exists', async () => {
     expect(app.get(DocumentJobHandlerRegistry).kinds()).toEqual([]);
-    await request(app.getHttpServer()).post('/v1/document-jobs').send({}).expect(404);
+    await request(app.getHttpServer()).post('/v1/document-jobs').send({}).expect(401);
+    const a = await account();
+    expect((await request(app.getHttpServer()).get('/v1/document-jobs/capabilities').auth(a.accessToken, { type: 'bearer' }).expect(200)).body.available).toBe(false);
   });
   async function startWorker() {
     // Prevent unrelated background sync while focused write tests run.
