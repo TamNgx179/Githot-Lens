@@ -171,7 +171,7 @@ function run(root) {
         '--profile', 'calendar', '--profile', 'candidate', 'config', '--format', 'json'], {
       cwd: root, encoding: 'utf8', windowsHide: true,
       env: { ...process.env, REDIS_PASSWORD: 'x'.repeat(32), LENS_DOMAIN: 'ci.invalid', LENS_ACME_EMAIL: 'ci@ci.invalid',
-        LENS_BACKEND_ENV_FILE: prodEnv, LENS_CANDIDATE_IMAGE: 'ci.invalid/candidate:ci' },
+        LENS_BACKEND_ENV_FILE: prodEnv },
       });
     } finally {
       if (lent) rmSync(devEnv, { force: true });
