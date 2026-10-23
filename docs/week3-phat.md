@@ -1,0 +1,63 @@
+# Bàn giao phần Phát — tuần 3
+
+Nhánh `feat/phat-week3` (từ main `7f1be4b`, 23/10/2026). Phạm vi theo [kế hoạch tuần 3](implementation-plan.md#tuần-3--lịch-tài-liệu-và-nền-vận-hành) và bảng phân công IE307: CD candidate/readiness, push FE (quyền/bật tắt/đăng ký thiết bị), hoàn thiện lập chỉ mục RAG và phương án Groq. Tài liệu này không xác nhận phần của Tâm/Thanh/Nam và **không phải bằng chứng đã triển khai VPS**.
+
+| Đầu việc | Trạng thái | Bằng chứng |
+| --- | --- | --- |
+| CD: kiểm bản mới trước khi thay bản đang chạy | Implemented, **chưa chạy trên VPS thật** (chờ chủ repo cấp secrets/VPS) | `scripts/deploy/deploy.mjs`, `deploy/compose.candidate.yaml`, `.github/workflows/deploy.yml`; 7 test quyết định (candidate lỗi giữ active, thiếu RAM dừng, lỗi sau khi thay tự quay về) |
+| Push FE: xin quyền, bật/tắt, đăng ký thiết bị | Implemented, chưa kiểm trên thiết bị thật/FCM thật | `notifications/services/push-controller.ts` + 10 test; trạng thái denied/blocked/unconfigured/unsupported có thông báo EN/VN |
+| RAG: lập chỉ mục idempotent, cleanup hook, retrieval/allowlist | Implemented ở mức handler/store/API; **chưa ghép vào worker** (việc của Tâm) | `rag/rag-index.handler.ts`, `rag-index.store.ts`, `rag-retriever.ts`, `rag.module.ts`; test memory store đạt, test Mongo thật chạy trên CI |
+| Groq | Implemented: adapter + fallback opt-in đúng BR-44; mặc định tắt | `ai/adapters/groq.adapter.ts`, `ai-gateway.service.ts`; 11 test |
+
+## CD candidate (VPS ~400 MB RAM trống)
+
+Image build trên GitHub, đẩy GHCR tag = commit SHA; VPS chỉ pull. Candidate chạy song song bản active nhưng giới hạn `mem_limit` 256m và heap 160 MB, không ở mạng edge, không publish port, mount Codex read-only. Trước khi chạy, script đọc `MemAvailable`; dưới 256 + 64 MiB thì dừng và giữ bản cũ — không tắt bản active để lấy chỗ. Chi tiết và danh sách secrets cần cấu hình: [deploy/README.md](../deploy/README.md).
+
+Giới hạn: một instance nên recreate backend có gián đoạn ngắn; readiness chỉ chứng minh API + Mongo. Rollback thủ công, catalog và diễn tập là tuần 5.
+
+## Push FE
+
+`PushController` tách logic khỏi UI, dependency inject để test:
+
+- Bật: tạo channel → hỏi quyền (chỉ khi Android còn cho hỏi) → lấy token → `POST /notifications/devices` → lưu `pushEnabled=true`. Server trả `enabled=false` (chưa cấu hình FCM) thì gỡ đăng ký và báo `unconfigured`, không bật preference. Lưu preference lỗi thì gỡ đăng ký thiết bị vừa tạo.
+- Tắt: tắt preference trước (server ngừng gửi ngay) rồi mới gỡ thiết bị; gỡ lỗi không đảo preference.
+- Đăng xuất: chỉ gỡ thiết bị, giữ preference tài khoản. Khi mở app/đổi token: chỉ đăng ký lại nếu user đã bật và quyền còn.
+
+`ProfileScreen` (Tâm) chỉ đổi phần handler của toggle sang controller; bố cục giữ nguyên, test UI contract hiện có vẫn đạt. Mở đúng kết quả khi bấm thông báo và sender sau job hoàn tất là tuần 4.
+
+## RAG index — contract cho Tâm và Thanh
+
+**Tâm (worker):** đăng ký tại composition root của worker:
+
+```ts
+registry.register(createRagIndexHandler(embeddingProvider, app.get(RagIndexRepository)));
+```
+
+- Owner lấy từ `JobExecutionContext`, payload ghi owner khác bị từ chối. `assertCurrent()` được gọi trước mọi lần ghi; ghi Mongo fence theo `jobId/generation` (generation cũ không ghi đè hay nhận lại index của generation mới).
+- Idempotent: cùng owner/document/version/nội dung/model và còn hạn thì nhận lại index, không gọi embedding lần nữa. Cùng version mà nội dung khác → `INVALID_CHUNKS`. Version mới thay version cũ.
+- `cleanup(context)` xóa index do đúng job đó (≤ generation) tạo; index đã được job khác nhận lại không bị xóa.
+- **Cần Tâm sửa runtime trước khi bật `rag.index`:** runtime hiện chỉ chấp nhận output `{ kind: 'extracted-text' }`; handler trả `{ kind: 'rag-index', documentId, version, chunkCount, embeddingModel, dimensions, expiresAt, reused }` (`parseRagIndexResult`). Input nhận RagChunks v1 trực tiếp hoặc `{ text }` chứa JSON đó. JSON của tài liệu 50.000 ký tự vượt giới hạn intake 50.000 ký tự/tệp hiện tại — cần chốt giới hạn riêng cho `purpose: rag-index`.
+- Xóa tài khoản: gọi `RagIndexRepository.deleteOwner(ownerId)` trong luồng cleanup của Tâm.
+
+**Thanh (mobile/chat):**
+
+- `RagIndexClient.status` ↔ `GET /v1/rag/indexes/:documentId?version=N` → `{ status: 'ready', chunkCount, embeddingModel, expiresAt }` hoặc `{ status: 'missing' }` (hết hạn, khác owner, version cũ đều là missing). `remove` ↔ `DELETE /v1/rag/indexes/:documentId` → `{ deleted: true }` sau khi Mongo xóa xong. `submit` đi qua cloud job `purpose: rag-index` của Tâm.
+- Chat backend dùng `RagRetriever.retrieve()` → `contexts` + `citationAllowlist`; kiểm citation của model bằng `checkCitations`. `insufficient_sources` phải báo thiếu nguồn, không chuyển sang chat thường.
+
+## Groq
+
+- `AI_PROVIDER=groq` dùng Groq làm provider chính (cấu hình). Embedding vẫn ở Gemini, không bao giờ đổi model index ngầm.
+- Fallback chỉ khi `AI_FALLBACK_PROVIDER=groq` **và** request có `consentedProviders: ['groq']` (consent đúng provider/payload do caller lấy), chỉ cho lỗi 429/hết quota/cooldown/5xx/timeout xảy ra **trước khi có nội dung**, request vừa ngữ cảnh `GROQ_MAX_INPUT_CHARS`. Chuyển tối đa một lần; mỗi lần gọi tính budget Lens. Không fallback safety/auth/input/eligibility/budget hay stream partial.
+- Chưa chọn model Groq thật, chưa kiểm Console quota/retention (AC-26); mặc định tắt.
+
+## Kiểm tra (23/10/2026, máy Windows local)
+
+| Lệnh | Kết quả |
+| --- | --- |
+| `npm run api:build` | Đạt |
+| Jest backend trực tiếp (không Docker) | 13/16 suite đạt, gồm `ai-fallback`, `ai-provider`, `ai-budget`, `chat`, `rag-retrieval`, `notifications`, `push-policy`. `cloud-jobs`/`calendar` cần Redis Docker (lỗi giống hệt trên baseline). `rag-index-handler`: 6 test memory đạt, 2 test Mongo thật không chạy được vì Windows chặn thực thi `mongod` test binary |
+| `npm run mobile:check` | TypeScript đạt; 577 logic + 191 UI tests đạt |
+| `node --test scripts/deploy/tests/*.spec.mjs` | 15/15 |
+| `npm run rules:check`, `npm run dev:check` | Đạt |
+
+Chưa có: `npm run api:test` đầy đủ (Docker Desktop không chạy), deploy VPS thật, FCM/thiết bị thật, provider Groq thật.

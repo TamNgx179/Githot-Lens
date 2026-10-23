@@ -47,8 +47,16 @@ export function composeIssues(config) {
     const published = (caddy.ports ?? []).map(p => Number(p.published));
     if (published.some(p => p !== 80 && p !== 443) || !published.includes(443)) issues.push('caddy chỉ được publish 80/443');
   }
+  const candidate = services['backend-candidate'];
+  if (candidate) {
+    // Candidate is a readiness probe, never an entry point; it must also fit the small VPS.
+    if (candidate.ports?.length) issues.push('backend-candidate không được publish port');
+    if (Object.keys(candidate.networks ?? {}).includes('edge')) issues.push('backend-candidate không được ở mạng edge');
+    if (!candidate.mem_limit) issues.push('backend-candidate cần mem_limit');
+    if (!(PREFLIGHT_MARKER in (candidate.environment ?? {}))) issues.push('backend-candidate không nạp LENS_BACKEND_ENV_FILE');
+  }
   for (const [name, service] of Object.entries(services)) {
-    if (name !== 'caddy' && service.ports?.length && !PRIVATE_SERVICES.includes(name) && name !== 'backend') issues.push(`${name} không được publish port`);
+    if (name !== 'caddy' && name !== 'backend-candidate' && service.ports?.length && !PRIVATE_SERVICES.includes(name) && name !== 'backend') issues.push(`${name} không được publish port`);
   }
   return issues;
 }
@@ -87,7 +95,13 @@ export function backendEnvIssues(env, fs) {
     const file = env.CODEX_AUTH_FILE;
     if (!env.CODEX_MODEL) issues.push('AI_PROVIDER=codex cần CODEX_MODEL');
     if (!file || !file.startsWith('/')) issues.push('CODEX_AUTH_FILE phải là đường dẫn tuyệt đối trong container');
-  } else if (provider) issues.push('AI_PROVIDER phải là gemini/codex');
+  } else if (provider === 'groq') {
+    for (const name of ['GROQ_API_KEY', 'GROQ_MODEL']) if (!env[name]) issues.push(`AI_PROVIDER=groq cần ${name}`);
+  } else if (provider) issues.push('AI_PROVIDER phải là gemini/codex/groq');
+  if (env.AI_FALLBACK_PROVIDER) {
+    if (env.AI_FALLBACK_PROVIDER !== 'groq' || provider === 'groq') issues.push('AI_FALLBACK_PROVIDER chỉ nhận groq khi provider chính là gemini/codex');
+    else for (const name of ['GROQ_API_KEY', 'GROQ_MODEL']) if (!env[name]) issues.push(`AI_FALLBACK_PROVIDER=groq cần ${name}`);
+  }
   for (const name of ['AI_PROVIDER_CALLS_PER_DAY', 'AI_USER_CALLS_PER_DAY']) {
     if (!env[name] || !(Number(env[name]) > 0)) issues.push(`${name} cần > 0 ở production (chặn vượt budget)`);
   }
@@ -141,10 +155,11 @@ function run(root) {
     if (lent) copyFileSync(resolve(root, 'apps/backend/.env.example'), devEnv);
     let result;
     try {
-      result = spawnSync('docker', ['compose', '-f', 'compose.yaml', '-f', 'deploy/compose.prod.yaml', '--profile', 'calendar', 'config', '--format', 'json'], {
+      result = spawnSync('docker', ['compose', '-f', 'compose.yaml', '-f', 'deploy/compose.prod.yaml', '-f', 'deploy/compose.candidate.yaml',
+        '--profile', 'calendar', '--profile', 'candidate', 'config', '--format', 'json'], {
       cwd: root, encoding: 'utf8', windowsHide: true,
       env: { ...process.env, REDIS_PASSWORD: 'x'.repeat(32), LENS_DOMAIN: 'ci.invalid', LENS_ACME_EMAIL: 'ci@ci.invalid',
-        LENS_BACKEND_ENV_FILE: prodEnv },
+        LENS_BACKEND_ENV_FILE: prodEnv, LENS_CANDIDATE_IMAGE: 'ci.invalid/candidate:ci' },
       });
     } finally {
       if (lent) rmSync(devEnv, { force: true });

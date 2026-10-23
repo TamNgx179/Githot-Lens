@@ -28,5 +28,45 @@ docker compose -f compose.yaml -f deploy/compose.prod.yaml --env-file deploy/.en
 curl -fsS https://$LENS_DOMAIN/v1/health/readiness
 ```
 
-CI (`.github/workflows/verify.yml`) chạy `npm run verify`, preflight topology và build image trên mỗi PR/push main.
-CD candidate/rollback là việc tuần 3/5.
+CI (`.github/workflows/verify.yml`) chạy `npm run verify`, preflight topology (gồm candidate) và build image trên mỗi PR/push main.
+
+## Cập nhật bản mới: candidate → readiness → thay (tuần 3)
+
+Không build image trên VPS (RAM trống chỉ ~400 MB; `npm ci` + `tsc` dễ OOM/swap). Image build trên GitHub, đẩy GHCR
+với tag = commit SHA, VPS chỉ pull.
+
+`scripts/deploy/deploy.mjs` (chạy trên VPS):
+
+1. Preflight env/compose; image phải pin tag/digest (cấm `latest`).
+2. Pull image nếu chưa có.
+3. Đọc `MemAvailable`; cần ≥ `LENS_CANDIDATE_MEM` (mặc định 256m) + 64 MiB. Thiếu thì **dừng, giữ bản đang chạy**;
+   không bao giờ tắt bản active để lấy chỗ.
+4. Chạy `backend-candidate` (`deploy/compose.candidate.yaml`): cùng env file, mount Codex **read-only**, Mongo/Redis
+   private; không ở mạng edge, không publish port nên không nhận traffic. Heap Node giới hạn `LENS_CANDIDATE_HEAP_MB`.
+5. Chờ healthcheck + gọi `/v1/health/readiness` trong container. Lỗi → xóa candidate, bản active giữ nguyên, exit 1.
+6. Xóa candidate (giải phóng RAM) rồi recreate `backend` (+ `worker` nếu đang chạy) với image mới; kiểm readiness lần nữa.
+   Lỗi → tự quay về image trước (exit 1); quay về cũng lỗi → exit 2, cần xử lý tay.
+7. Thành công → ghi `LENS_BACKEND_IMAGE` vào `deploy/.env.prod` (atomic) và thêm vào `deploy/.releases.json` (giữ 5 bản gần nhất).
+
+Có một khoảng gián đoạn ngắn khi recreate backend (một instance duy nhất, không đủ RAM chạy song song lâu dài).
+Readiness hiện chỉ chứng minh API + Mongo; không chứng minh provider AI/FCM/Calendar.
+
+```bash
+node scripts/deploy/deploy.mjs --image ghcr.io/<owner>/githot-lens-backend:<sha>   --env /opt/githot-lens/secrets/backend.env --compose-env deploy/.env.prod
+```
+
+### Workflow GitHub (`.github/workflows/deploy.yml`)
+
+Chạy tay (`workflow_dispatch`) với SHA đã nằm trên main; job deploy dùng môi trường `production` (bật Required
+reviewers trên GitHub). Cần chủ repo cấu hình **secrets** — chưa cấu hình, chưa chạy lần nào:
+
+| Secret | Nội dung |
+| --- | --- |
+| `VPS_HOST`, `VPS_USER` | Host/user SSH dành riêng cho deploy (trong nhóm `docker`) |
+| `VPS_SSH_KEY` | Private key riêng cho deploy, không dùng lại key cá nhân |
+| `VPS_KNOWN_HOSTS` | Dòng `ssh-keyscan` của VPS, kiểm fingerprint bằng tay trước khi lưu |
+
+Trên VPS cần clone repo tại `/opt/githot-lens/app` (deploy key read-only) để có compose/script đúng commit.
+Token GHCR chỉ sống trong job, truyền qua stdin rồi `docker logout`.
+
+Rollback thủ công/catalog đầy đủ và diễn tập là việc tuần 5.

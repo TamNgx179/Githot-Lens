@@ -66,3 +66,20 @@ test('compose env and secret files: permissions and placeholders', () => {
 test('parseEnv ignores comments and strips quotes', () => {
   assert.deepEqual(parseEnv('# A=1\nB="two"\nC = three\n'), { B: 'two', C: 'three' });
 });
+
+test('candidate service must stay off the edge network, unpublished and memory-limited', () => {
+  const config = prodCompose();
+  config.services['backend-candidate'] = { environment: { LENS_PREFLIGHT_MARKER: '1' }, networks: { private: null, outbound: null }, mem_limit: '256m' };
+  assert.deepEqual(composeIssues(config), []);
+  config.services['backend-candidate'] = { environment: {}, networks: { edge: null }, ports: [{ published: '3001' }] };
+  const issues = composeIssues(config).join('\n');
+  for (const expected of ['backend-candidate không được publish', 'mạng edge', 'mem_limit', 'LENS_BACKEND_ENV_FILE']) assert.match(issues, new RegExp(expected));
+});
+
+test('backend env: groq as provider or opt-in fallback needs its own key/model', () => {
+  const gemini = { ...goodEnv, AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'k', GEMINI_MODEL: 'm' };
+  assert.deepEqual(backendEnvIssues({ ...gemini, AI_FALLBACK_PROVIDER: 'groq', GROQ_API_KEY: 'k', GROQ_MODEL: 'm' }), []);
+  assert.match(backendEnvIssues({ ...gemini, AI_FALLBACK_PROVIDER: 'groq' }).join(), /AI_FALLBACK_PROVIDER=groq cần GROQ_API_KEY/);
+  assert.match(backendEnvIssues({ ...goodEnv, AI_PROVIDER: 'groq' }).join(), /AI_PROVIDER=groq cần GROQ_MODEL/);
+  assert.match(backendEnvIssues({ ...goodEnv, AI_PROVIDER: 'groq', GROQ_API_KEY: 'k', GROQ_MODEL: 'm', AI_FALLBACK_PROVIDER: 'groq' }).join(), /chỉ nhận groq khi provider chính/);
+});

@@ -5,13 +5,13 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Notifications from 'expo-notifications';
 import { ActivityIndicator, Avatar, Button, Divider, Snackbar, Text, useTheme } from 'react-native-paper';
 import { useAuth } from '../../auth/context/AuthProvider';
-import { authApi } from '../../../app/auth-runtime';
 import { authMessage } from '../../auth/services/auth-flow';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { destructiveColors } from '../../../shared/preferences/palette';
 import { PreferenceToggle } from '../../../shared/components/PreferenceToggle';
 import { AppIcon } from '../../../shared/components/AppIcon';
-import { disablePush, registerPush } from '../../notifications/services/push';
+import { disablePush, pushController } from '../../notifications/services/push';
+import { pushStateMessage } from '../../notifications/services/push-copy';
 import { useProfile } from '../hooks/useProfile';
 import { SecurityDialog } from '../components/SecurityDialog';
 import { PolicyDialog } from '../components/PolicyDialog';
@@ -88,12 +88,12 @@ export function ProfileScreen() {
           <PreferenceToggle kind="notification" label={t('Push notifications', 'Thông báo đẩy')}
             values={[t('Off', 'Tắt'), t('On', 'Bật')]} disabled={busy || !profile || loading || error}
             checked={Boolean(profile?.pushEnabled) && permission} onChange={enabled => void run(async () => {
-            if (enabled) {
-              const result = await registerPush();
-              if (!result.enabled) { setMessage(t('Server FCM is not configured yet.', 'Máy chủ chưa cấu hình FCM.')); return; }
-            } else await disablePush();
-            const next = await manager.authorized(token => authApi!.updateProfile({ pushEnabled: enabled }, token));
-            if (alive.current) { setProfile(next); setPermission(enabled); }
+            const result = enabled ? await pushController.enable() : await pushController.disable();
+            if (!alive.current) return;
+            if (result.profile) setProfile(result.profile);
+            if (result.state === 'on') setPermission(true);
+            const note = pushStateMessage(result.state, t);
+            if (note) setMessage(note);
           })} />
         </View>
         <Text variant="bodySmall" style={[styles.pushDescription, { color: theme.colors.onSurfaceVariant }]}>{t('Know when your results are ready', 'Nhận tin khi kết quả sẵn sàng')}</Text>

@@ -3,17 +3,21 @@ import type { EmbeddingProvider } from '../ai/ai.types.js';
 import { RAG_LIMITS, type RagChunkBatch, type RagIndex, type RagRetrieval } from './rag.types.js';
 
 export class RagError extends Error {
-  constructor(readonly code: 'INVALID_CHUNKS' | 'LIMIT_EXCEEDED' | 'NOT_FOUND' | 'EXPIRED' | 'MODEL_MISMATCH' | 'INVALID_QUERY', message: string) {
+  constructor(readonly code: 'INVALID_CHUNKS' | 'LIMIT_EXCEEDED' | 'NOT_FOUND' | 'EXPIRED' | 'MODEL_MISMATCH' | 'INVALID_QUERY' | 'STALE_WRITER', message: string) {
     super(message);
     this.name = 'RagError';
   }
 }
+
+const RAG_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** Validates a RagChunks v1 batch before any provider call; rejects instead of truncating (E-11). */
 export function validateChunkBatch(batch: RagChunkBatch): void {
   if (!batch.ownerId || !batch.documentId || !batch.consentId || !Number.isInteger(batch.version) || batch.version < 1) {
     throw new RagError('INVALID_CHUNKS', 'Missing owner/document/version/consent.');
   }
+  // Ids become storage keys; a separator inside one could alias another owner's/document's slot.
+  if (![batch.ownerId, batch.documentId].every((id) => RAG_ID.test(id))) throw new RagError('INVALID_CHUNKS', 'Invalid owner/document id.');
   if (batch.chunks.length === 0) throw new RagError('INVALID_CHUNKS', 'No chunks.');
   if (batch.chunks.length > RAG_LIMITS.maxChunks) throw new RagError('LIMIT_EXCEEDED', 'Too many chunks.');
   let total = 0;
