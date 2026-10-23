@@ -6,7 +6,7 @@ Nhánh `feat/phat-week3` (từ main `7f1be4b`, 23/10/2026). Phạm vi theo [kế
 | --- | --- | --- |
 | CD: kiểm bản mới trước khi thay bản đang chạy | Implemented, **chưa chạy trên VPS thật** (chờ chủ repo cấp secrets/VPS) | `scripts/deploy/deploy.mjs`, `deploy/compose.candidate.yaml`, `.github/workflows/deploy.yml`; 7 test quyết định (candidate lỗi giữ active, thiếu RAM dừng, lỗi sau khi thay tự quay về) |
 | Push FE: xin quyền, bật/tắt, đăng ký thiết bị | Implemented, chưa kiểm trên thiết bị thật/FCM thật | `notifications/services/push-controller.ts` + 10 test; trạng thái denied/blocked/unconfigured/unsupported có thông báo EN/VN |
-| RAG: lập chỉ mục idempotent, cleanup hook, retrieval/allowlist | Implemented ở mức handler/store/API; **chưa ghép vào worker** (việc của Tâm) | `rag/rag-index.handler.ts`, `rag-index.store.ts`, `rag-retriever.ts`, `rag.module.ts`; test memory store đạt, test Mongo thật chạy trên CI |
+| RAG: lập chỉ mục idempotent, cleanup hook, retrieval/allowlist | Implemented ở mức handler/store/API; **chưa ghép vào worker** (việc của Tâm) | `rag/rag-index.handler.ts`, `rag-index.store.ts`, `rag-retriever.ts`, `rag.module.ts`; test memory store và Mongo thật đều đạt |
 | Groq | Implemented: adapter + fallback opt-in đúng BR-44; mặc định tắt | `ai/adapters/groq.adapter.ts`, `ai-gateway.service.ts`; 11 test |
 
 ## CD candidate (VPS ~400 MB RAM trống)
@@ -55,9 +55,10 @@ registry.register(createRagIndexHandler(embeddingProvider, app.get(RagIndexRepos
 | Lệnh | Kết quả |
 | --- | --- |
 | `npm run api:build` | Đạt |
-| Jest backend trực tiếp (không Docker) | 13/16 suite đạt, gồm `ai-fallback`, `ai-provider`, `ai-budget`, `chat`, `rag-retrieval`, `notifications`, `push-policy`. `cloud-jobs`/`calendar` cần Redis Docker (lỗi giống hệt trên baseline). `rag-index-handler`: 6 test memory đạt, 2 test Mongo thật không chạy được vì Windows chặn thực thi `mongod` test binary |
+| `npm run api:test` (Docker bật, Redis cô lập + Mongo replica set thật) | 16/16 suite, 282/282 tests đạt, gồm `rag-index-handler` (cả 2 test Mongo thật), `ai-fallback`, `cloud-jobs`, `calendar` |
 | `npm run mobile:check` | TypeScript đạt; 577 logic + 191 UI tests đạt |
 | `node --test scripts/deploy/tests/*.spec.mjs` | 15/15 |
 | `npm run rules:check`, `npm run dev:check` | Đạt |
+| `node scripts/deploy/preflight.mjs --compose` (gồm `compose.candidate.yaml`) | PASS |
 
-Chưa có: `npm run api:test` đầy đủ (Docker Desktop không chạy), deploy VPS thật, FCM/thiết bị thật, provider Groq thật.
+Chưa có: deploy VPS thật, FCM/thiết bị thật, provider Groq thật.
