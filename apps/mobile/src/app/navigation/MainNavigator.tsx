@@ -22,7 +22,7 @@ import {
 } from 'react-native-paper';
 import * as Notifications from 'expo-notifications';
 import { ProfileScreen } from '../../features/profile/screens/ProfileScreen';
-import { CalendarScreen } from '../../features/calendar/screens/CalendarScreen';
+import { ConnectedCalendarScreen as CalendarScreen } from '../ConnectedCalendarScreen';
 import { usePreferences } from '../../shared/preferences/PreferencesProvider';
 import { refreshPushRegistration } from '../../features/notifications/services/push';
 import { useResponsiveLayout } from '../../shared/layout/useResponsiveLayout';

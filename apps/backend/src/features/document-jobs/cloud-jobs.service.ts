@@ -8,6 +8,8 @@ import type { Queue } from 'bullmq';
 import { DocumentJobHandlerRegistry } from './job-handler.registry.js';
 import type { DocumentHandlerKind, JobExecutionContext } from './job-handler.contracts.js';
 import { JOB_LIMITS, jobError, parseJobManifest, type JobManifest } from './cloud-job.contract.js';
+import { parseRagIndexInput, parseRagIndexResult, type RagIndexResult } from '../rag/rag-index.handler.js';
+import { validateChunkBatch } from '../rag/rag-index.js';
 
 type State = 'uploading' | 'waiting_handler' | 'dispatch_pending' | 'queued' | 'processing' | 'succeeded' | 'failed' | 'cancelled' | 'deletion_pending' | 'deleted' | 'expired';
 export interface CloudJob {
@@ -15,7 +17,7 @@ export interface CloudJob {
   generation: number; stateVersion: number; createdAt: Date; deadline: Date; expiresAt: Date; purgeAt: Date;
   inputs: Record<string, string>; uploads: Record<string, { token: string; until: Date; blobId: string }>;
   lease?: string; leaseUntil?: Date; outbox?: boolean; dispatchAt?: Date; progress?: number;
-  result?: { kind: 'extracted-text'; text: string }; checksum?: string; error?: string; checkpoint?: unknown;
+  result?: { kind: 'extracted-text'; text: string } | RagIndexResult; checksum?: string; error?: string; checkpoint?: unknown;
   quotaDay: string; reserved: boolean;
   cleanupPending?: boolean;
   cleanupAttemptAt?: Date;
@@ -48,7 +50,7 @@ export class CloudJobsService implements OnModuleInit {
   }
   capabilities() {
     return { version: 1, kinds: this.handlers.kinds(), mediaTypes: ['text/plain'], intakeAvailable: true,
-      purposes: ['extract-text', 'rag-index'], limits: { ...JOB_LIMITS, textFileBytes: TEXT_BYTES, textCharacters: TEXT_CHARS, waitingMs: DAY },
+      purposes: ['extract-text', ...(process.env.LENS_RAG_INDEX_ENABLED === 'true' ? ['rag-index'] : [])], limits: { ...JOB_LIMITS, textFileBytes: TEXT_BYTES, textCharacters: TEXT_CHARS, ragEnvelopeBytes: TEXT_BYTES, waitingMs: DAY },
       // Raw media cloud inspection/real processors belong to the next delivery; refuse before upload.
       available: this.handlers.kinds().length > 0 };
   }
@@ -79,6 +81,7 @@ export class CloudJobsService implements OnModuleInit {
     }
     const kind = manifest.purpose === 'rag-index' ? 'rag.index' : 'document.process';
     if (manifest.purpose === 'calendar-draft' || manifest.files.some(file => file.mediaType !== 'text/plain')) return jobError('JOB_UNAVAILABLE', 503);
+    if (manifest.purpose === 'rag-index' && (manifest.files.length !== 1 || manifest.consentVersion !== 'rag-demo-v1' || process.env.LENS_RAG_INDEX_ENABLED !== 'true')) return jobError('JOB_UNAVAILABLE', 503);
     // Text-only admission is intentional until real bounded media inspection is registered.
     if (manifest.files.some(file => file.byteLength > TEXT_BYTES)) return jobError('JOB_INPUT_INVALID', 413);
     const now = new Date(), day = now.toISOString().slice(0, 10), id = randomUUID();
@@ -131,13 +134,22 @@ export class CloudJobsService implements OnModuleInit {
         bytes += buffer.length;
         if (bytes > file.byteLength || bytes > JOB_LIMITS.fileBytes) return jobError('JOB_INPUT_INVALID', 413);
         const text = decoder.decode(buffer, { stream: true }); chars += text.length;
-        if (chars > TEXT_CHARS || text.includes('\0')) return jobError('JOB_INPUT_INVALID', 422);
+        if (chars > (job.kind === 'rag.index' ? TEXT_BYTES : TEXT_CHARS) || text.includes('\0')) return jobError('JOB_INPUT_INVALID', 422);
         digest.update(buffer);
         if (!output.write(buffer)) await once(output, 'drain');
       }
       chars += decoder.decode().length;
-      if (chars > TEXT_CHARS || bytes !== file.byteLength || digest.digest('hex') !== file.sha256) return jobError('JOB_INPUT_INVALID', 422);
+      if (chars > (job.kind === 'rag.index' ? TEXT_BYTES : TEXT_CHARS) || bytes !== file.byteLength || digest.digest('hex') !== file.sha256) return jobError('JOB_INPUT_INVALID', 422);
       const finished = once(output, 'finish'); output.end(); await finished;
+      if (job.kind === 'rag.index') {
+        const parts: Buffer[] = [];
+        for await (const chunk of this.bucket.openDownloadStream(blobId)) parts.push(chunk);
+        try {
+          const batch = parseRagIndexInput({ text: Buffer.concat(parts).toString('utf8') });
+          if (batch.ownerId !== undefined && batch.ownerId !== ownerId) throw new Error('OWNER_MISMATCH');
+          validateChunkBatch({ ...batch, ownerId });
+        } catch { return jobError('JOB_INPUT_INVALID', 422); }
+      }
       const persisted = await this.jobs.updateOne({ _id: id, ownerId, state: 'uploading', generation: job.generation,
         [`uploads.${fileId}.token`]: token, expiresAt: { $gt: new Date() }, deadline: { $gt: new Date() } },
         { $set: { [`inputs.${fileId}`]: String(output.id) }, $unset: { [`uploads.${fileId}`]: '' }, $inc: { stateVersion: 1 } });
@@ -311,7 +323,7 @@ export class CloudJobsService implements OnModuleInit {
       { $set: { leaseUntil: new Date(Date.now() + 60_000) } })).catch(() => controller.abort()); }, 10_000);
     const timeout = setTimeout(() => controller.abort(), Math.max(1, Math.min(600_000, +job.deadline - Date.now())));
     try {
-      let text = '';
+      let text = ''; let ragResult: RagIndexResult | undefined;
       for (const file of job.manifest.files) {
         await assertCurrent();
         const chunks: Buffer[] = [];
@@ -325,17 +337,27 @@ export class CloudJobsService implements OnModuleInit {
             await this.jobs.updateOne({ _id: id, generation: job.generation, state: 'processing', lease }, { $set: { checkpoint: value } }); } };
         const output = await Promise.race([this.handlers.execute(job.kind, { text: Buffer.concat(chunks).toString('utf8'), fileId: file.fileId }, context),
           new Promise<never>((_resolve, reject) => { controller.signal.addEventListener('abort', () => reject(new Error('JOB_CANCELLED')), { once: true }); })]) as { kind?: string; text?: string };
+        if (job.kind === 'rag.index') {
+          const input = parseRagIndexInput({ text: Buffer.concat(chunks).toString('utf8') });
+          ragResult = parseRagIndexResult(output);
+          if (ragResult.documentId !== input.documentId || ragResult.version !== input.version || ragResult.chunkCount !== input.chunks.length ||
+            ragResult.dimensions < 1 || ragResult.dimensions > 65_536 || !ragResult.embeddingModel || ragResult.embeddingModel.length > 256 ||
+            Date.parse(ragResult.expiresAt) <= Date.now() || Date.parse(ragResult.expiresAt) > Date.now() + DAY) throw new Error('JOB_RESULT_INVALID');
+          continue;
+        }
         if (!output || output.kind !== 'extracted-text' || typeof output.text !== 'string') throw new Error('JOB_RESULT_INVALID');
         text += (text ? '\n\n' : '') + output.text;
         if (text.length > 50_000) throw new Error('JOB_RESULT_TOO_LARGE');
       }
       await assertCurrent();
+      const result = ragResult ?? { kind: 'extracted-text' as const, text };
+      const checksumText = ragResult ? JSON.stringify(ragResult) : text;
       const session = await this.connection.startSession();
       try {
         await session.withTransaction(async () => {
           const changed = await this.jobs.updateOne({ _id: id, generation: job.generation, state: 'processing', lease,
             leaseUntil: { $gt: new Date() }, deadline: { $gt: new Date() } }, { $set: { state: 'succeeded', progress: 1,
-              result: { kind: 'extracted-text', text }, checksum: createHash('sha256').update(text).digest('hex'),
+              result, checksum: createHash('sha256').update(checksumText).digest('hex'),
               expiresAt: new Date(Math.min(Date.now() + DAY, +job.createdAt + 2 * DAY)) }, $inc: { stateVersion: 1 } }, { session });
           if (!changed.modifiedCount) throw new Error('JOB_FENCED');
           await this.connection.db!.collection('document_job_completions').updateOne({ jobId: id, generation: job.generation }, {

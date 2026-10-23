@@ -1,5 +1,6 @@
 import { DocumentJobError, parseDocumentJobManifest, type CloudJobAction, type DocumentJobManifest, type DocumentJobSnapshot } from './contracts';
-export type CloudReference = { requestId: string; manifest: DocumentJobManifest; snapshot: DocumentJobSnapshot | null; deleteRequested: boolean };
+export type CloudReference = { requestId: string; manifest: DocumentJobManifest; snapshot: DocumentJobSnapshot | null; deleteRequested: boolean;
+  source?: { documentId: string; version: number } };
 export interface CloudReferences { list(): Promise<CloudReference[]>; put(value: CloudReference): Promise<void>; remove(requestId: string): Promise<void> }
 const terminal = new Set(['succeeded', 'failed', 'cancelled', 'deleted', 'expired']);
 /** Foreground integration, never a background consumer or an automatic upload/retry loop. */
@@ -9,11 +10,19 @@ export class CloudJobRuntime {
     private readonly current: () => boolean, private readonly foreground: () => boolean) {}
   private check() { if (!this.current()) throw new DocumentJobError('JOB_PERMISSION_REQUIRED'); }
   async list() { this.check(); const refs = await this.refs.list(); this.check(); return refs; }
-  async create(input: unknown) {
+  /** Receipts from the shared uploader must update the same durable status list. */
+  async record(snapshot: DocumentJobSnapshot) {
+    const ref = (await this.list()).find(item => item.requestId === snapshot.clientRequestId);
+    if (!ref || ref.deleteRequested || ref.snapshot && ref.snapshot.jobId !== snapshot.jobId) throw new DocumentJobError('JOB_CONFLICT');
+    if (!ref.snapshot || snapshot.stateVersion >= ref.snapshot.stateVersion) await this.refs.put({ ...ref, snapshot });
+    this.check();
+    return snapshot;
+  }
+  async create(input: unknown, source?: CloudReference['source']) {
     this.check(); const manifest = parseDocumentJobManifest(input);
     const existing = (await this.list()).find(ref => ref.requestId === manifest.clientRequestId);
     if (existing && existing.manifest.fingerprint !== manifest.fingerprint) throw new DocumentJobError('JOB_CONFLICT');
-    const ref: CloudReference = existing ?? { requestId: manifest.clientRequestId, manifest, snapshot: null, deleteRequested: false };
+    const ref: CloudReference = existing ?? { requestId: manifest.clientRequestId, manifest, snapshot: null, deleteRequested: false, ...(source ? { source: { ...source } } : {}) };
     await this.refs.put(ref); this.check();
     // Unknown response: lookup first on an explicit subsequent attempt; never invent a new requestId.
     if (existing) {

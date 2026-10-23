@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppState, View } from 'react-native';
+import { AppState, ScrollView, View } from 'react-native';
 import { Button, Text } from 'react-native-paper';
 import { fetch as expoFetch } from 'expo/fetch';
 import { File } from 'expo-file-system';
@@ -14,18 +14,18 @@ import type { LocalFeatures } from './local-feature-runtime';
 import { localFeatures } from './local-storage';
 
 /** Status-only until real processors are registered. No automatic upload, fake job or AI invocation. */
-export function CloudJobsPanel({ features }: { features: LocalFeatures }) {
+export function CloudJobsPanel({ features, shared }: { features: LocalFeatures; shared?: { api: ReturnType<typeof createCloudJobApi>; runtime: CloudJobRuntime } }) {
   const { manager } = useAuth(), { t } = usePreferences(), feedback = useFeedback();
   const [available, setAvailable] = useState<boolean | null>(null);
   const [refs, setRefs] = useState<CloudReference[]>([]);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const api = useMemo(() => createCloudJobApi({ baseUrl: process.env.EXPO_PUBLIC_API_URL!, current: features.isCurrent,
+  const api = useMemo(() => shared?.api ?? createCloudJobApi({ baseUrl: process.env.EXPO_PUBLIC_API_URL!, current: features.isCurrent,
     token: () => manager.authorized(async token => token), fetch: expoFetch as unknown as CloudFetch, allowHttp: __DEV__,
     sha256: text => digestStringAsync(CryptoDigestAlgorithm.SHA256, text),
     openInput: async uri => { const file = new File(uri); if (!file.exists || file.size > 25_000_000) throw new Error('JOB_INPUT_INVALID'); return file; },
-  }), [features, manager]);
-  const runtime = useMemo(() => new CloudJobRuntime(api, localFeatures.references(features), features.isCurrent,
-    () => AppState.currentState === 'active'), [api, features]);
+  }), [features, manager, shared]);
+  const runtime = useMemo(() => shared?.runtime ?? new CloudJobRuntime(api, localFeatures.references(features), features.isCurrent,
+    () => AppState.currentState === 'active'), [api, features, shared]);
   useEffect(() => {
     let alive = true, reading = false;
     const refresh = async () => {
@@ -44,7 +44,7 @@ export function CloudJobsPanel({ features }: { features: LocalFeatures }) {
     const sub = AppState.addEventListener('change', state => { if (state === 'active') void refresh().catch(() => undefined); });
     return () => { alive = false; clearInterval(timer); sub.remove(); };
   }, [api, runtime, features]);
-  return <View style={{ gap: 8 }}>
+  return <ScrollView style={{ maxHeight: 180 }} contentContainerStyle={{ gap: 8, padding: 16 }}>
     <Text variant="titleMedium">{t('Cloud processing', 'Xử lý cloud')}</Text>
     <Text>{available === null ? t('Checking cloud availability…', 'Đang kiểm tra cloud…') : available
       ? t('Cloud runtime is available. Upload requires separate content review and consent.', 'Hệ thống cloud sẵn sàng. Tải lên cần xem lại nội dung và đồng ý riêng.')
@@ -62,5 +62,5 @@ export function CloudJobsPanel({ features }: { features: LocalFeatures }) {
     </>}><Text variant="titleLarge">{t('Delete cloud data?', 'Xóa dữ liệu cloud?')}</Text>
       <Text>{t('This does not delete your local documents or calendar events.', 'Không xóa tài liệu local hoặc sự kiện lịch của bạn.')}</Text>
     </KeyboardSafeDialog>
-  </View>;
+  </ScrollView>;
 }

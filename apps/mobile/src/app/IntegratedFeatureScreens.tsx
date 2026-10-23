@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
 import { ActivityIndicator, Button, Text } from 'react-native-paper';
 import { randomUUID } from 'expo-crypto';
 import * as Picker from 'expo-document-picker';
 import { deleteAsync } from 'expo-file-system/legacy';
-import { ChatScreen } from '../features/chat/screens/ChatScreen';
-import { DocumentsScreen } from '../features/documents/screens/DocumentsScreen';
 import { AttachmentPanel } from '../features/documents/components/AttachmentPanel';
 import { AttachmentSelection } from '../features/documents/services/attachment-selection';
 import { DocumentProcessor } from '../features/documents/services/document-processor';
@@ -14,54 +11,17 @@ import { DocumentImportController, type PickedFile, type ImportItem } from '../f
 import { createNativeDocumentSource } from '../features/documents/services/native-document-source';
 import { createDeviceSampler, readAvailableStorage } from '../features/documents/services/device-state-reader';
 import { readCapabilities } from '../features/documents/services/native-binding';
-import type { SelectedContent } from '../features/documents/types/document.types';
 import { LensDocuments } from '../../modules/documents';
 import { usePreferences } from '../shared/preferences/PreferencesProvider';
 import { useFeedback } from '../shared/feedback/FeedbackProvider';
-import { KeyboardSafeDialog } from '../shared/components/KeyboardSafeDialog';
-import { LocalFeatureBoundary, useLocalFeatures } from './FeatureRuntimeProvider';
 import type { LocalFeatures } from './local-feature-runtime';
+import { ConnectedChatScreen, ConnectedDocumentsScreen } from './ConnectedFeatureScreens';
 
 export function IntegratedChatScreen() {
-  const { features, requestConsent } = useLocalFeatures();
-  return <LocalFeatureBoundary>{features && <ChatScreen service={features.chat} requestConsent={requestConsent} />}</LocalFeatureBoundary>;
+  return <ConnectedChatScreen />;
 }
 export function IntegratedDocumentsScreen() {
-  const { features } = useLocalFeatures();
-  return <LocalFeatureBoundary>{features && <DocumentsIntegration key={features.epoch} features={features} />}</LocalFeatureBoundary>;
-}
-function DocumentsIntegration({ features }: { features: LocalFeatures }) {
-  const { t } = usePreferences();
-  const feedback = useFeedback();
-  const navigation = useNavigation();
-  const [selected, setSelected] = useState<SelectedContent | null>(null);
-  const [busy, setBusy] = useState(false);
-  const queueSelection = async () => {
-    if (!selected || busy || !features.isCurrent()) return;
-    setBusy(true);
-    try {
-      const content = await features.documents.select(selected.documentId, selected.version, selected.pages.map(page => page.page));
-      const prompt = `[${t('Selected document', 'Tài liệu đã chọn')}: ${content.documentId}; v${content.version}; ${t('pages', 'trang')} ${content.pages.map(page => page.page).join(', ')}]\n${content.text}`;
-      if (prompt.length > 12_000) throw new Error('SELECT_LESS_TEXT');
-      const conversation = await features.chat.create();
-      await features.chat.queue(conversation.id, prompt);
-      if (!features.isCurrent()) return;
-      setSelected(null);
-      feedback.show(t('Saved to Chat locally. Review and approve before sending to AI.', 'Đã lưu vào Chat local. Kiểm tra và đồng ý trước khi gửi AI.'));
-      navigation.navigate('Chat' as never);
-    } catch { if (features.isCurrent()) feedback.show(t('Cannot use this selection. Check the version and select less text (12,000 characters maximum).', 'Không dùng được lựa chọn này. Kiểm tra phiên bản và chọn ít nội dung hơn (tối đa 12.000 ký tự).'), 'error'); }
-    finally { if (features.isCurrent()) setBusy(false); }
-  };
-  return <>
-    <DocumentsScreen service={features.documents} onSelectedContent={setSelected} />
-    <KeyboardSafeDialog visible={!!selected} busy={busy} onClose={() => setSelected(null)} actions={<>
-      <Button disabled={busy} onPress={() => setSelected(null)}>{t('Cancel', 'Hủy')}</Button>
-      <Button disabled={busy} mode="contained" onPress={() => void queueSelection()}>{t('Save to Chat', 'Lưu vào Chat')}</Button>
-    </>}><Text variant="titleLarge">{t('Review selected content', 'Xem nội dung đã chọn')}</Text>
-      <Text>{t('This saves a local question only. It does not upload, index or create an event.', 'Chỉ lưu câu hỏi local, không tải lên, lập chỉ mục hay tạo sự kiện.')}</Text>
-      <Text selectable>{selected?.text}</Text>
-    </KeyboardSafeDialog>
-  </>;
+  return <ConnectedDocumentsScreen />;
 }
 
 /** Retained integration for later use; the user-selected original Thanh screen does not mount it. */
