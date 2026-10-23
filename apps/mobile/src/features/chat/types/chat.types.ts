@@ -40,6 +40,12 @@ export interface ChatTurn {
   approval?: ChatConsent;
 }
 
+export interface ChatComposerDraft {
+  text: string;
+  rag?: ChatRagSelection & { name?: string };
+  savedAt: number;
+}
+
 export interface Conversation {
   id: string;
   ownerId: string;
@@ -48,6 +54,8 @@ export interface Conversation {
   createdAt: number;
   updatedAt: number;
   turns: ChatTurn[];
+  /** Local-only, explicitly saved composer content. Never queued or consented automatically. */
+  composerDraft?: ChatComposerDraft;
 }
 
 /** History navigation does not load every answer into memory. */
@@ -124,6 +132,10 @@ export class ChatError extends Error {
 export function cloneConversation(conversation: Conversation): Conversation {
   return {
     ...conversation,
+    ...(conversation.composerDraft ? { composerDraft: {
+      ...conversation.composerDraft,
+      ...(conversation.composerDraft.rag ? { rag: { ...conversation.composerDraft.rag } } : {}),
+    } } : {}),
     turns: conversation.turns.map((turn) => ({
       ...turn,
       ...(turn.rag ? { rag: { ...turn.rag } } : {}),

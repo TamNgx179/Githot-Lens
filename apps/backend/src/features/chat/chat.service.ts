@@ -11,6 +11,7 @@ import { CHAT_CONFIG, type ChatConfig } from './chat.config.js';
 import { CHAT_LIMITS, type ChatEnvelope, type ChatSourceRef } from './chat.contract.js';
 import { CHAT_RAG_RETRIEVER, CHAT_TOOLS, type ChatRagRetriever, type ChatToolRegistry } from './chat.ports.js';
 import { buildChatMessages, buildRagMessages, CHAT_INSTRUCTIONS, extractCitations, RAG_INSTRUCTIONS } from './chat-prompt.js';
+import { toolDateContext } from './chat-tools.js';
 import type { ChatStreamDto } from './dto/chat-stream.dto.js';
 
 /** Distributes the Omit across the envelope union so each variant keeps its own fields. */
@@ -75,7 +76,7 @@ export class ChatService {
       events: () => {
         if (started) throw new Error('CHAT_STREAM_ALREADY_CONSUMED');
         started = true;
-        return this.run(dto, retrieval, release, signal);
+        return this.run(principal.userId, dto, retrieval, release, signal);
       },
       dispose: () => { if (!started) release('failed_before_data'); },
     };
@@ -96,6 +97,7 @@ export class ChatService {
   }
 
   private async *run(
+    ownerId: string,
     dto: ChatStreamDto,
     retrieval: RagRetrieval | undefined,
     release: (outcome: AttemptOutcome) => void,
@@ -122,7 +124,8 @@ export class ChatService {
       const tools = dto.rag ? [] : [...this.tools];
       const request: AiRequest = {
         requestId: dto.requestId,
-        instructions: dto.rag ? RAG_INSTRUCTIONS : CHAT_INSTRUCTIONS,
+        ownerId,
+        instructions: dto.rag ? RAG_INSTRUCTIONS : tools.length ? `${CHAT_INSTRUCTIONS}\n${toolDateContext(new Date())}` : CHAT_INSTRUCTIONS,
         messages: dto.rag && retrieval?.status === 'ok' ? buildRagMessages(dto.prompt, retrieval.contexts) : buildChatMessages(dto.prompt),
         ...(tools.length ? { tools } : {}),
       };

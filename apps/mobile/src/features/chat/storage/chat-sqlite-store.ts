@@ -1,6 +1,6 @@
 import type { FeatureSqliteConnection } from '../../documents/storage/document-sqlite-store';
 import { ChatError, type ChatStore, type Conversation, type ConversationSummary } from '../types/chat.types';
-import { CHAT_LIMITS, validatePrompt } from '../services/chat-policy';
+import { CHAT_LIMITS, validatePrompt, validateRagSelection } from '../services/chat-policy';
 
 export const CHAT_SCHEMA_V1 = `
 CREATE TABLE IF NOT EXISTS thanh_conversations (
@@ -109,6 +109,13 @@ export class ChatSqliteStore implements ChatStore {
       !Number.isFinite(conversation.createdAt) || !Number.isFinite(conversation.updatedAt) ||
       !Array.isArray(conversation.turns) || conversation.turns.length > CHAT_LIMITS.turnsPerConversation) throw new ChatError('INVALID_HISTORY');
     const turnIds = new Set<string>();
+    if (conversation.composerDraft !== undefined) {
+      const draft = conversation.composerDraft;
+      if (!draft || typeof draft.text !== 'string' || !Number.isFinite(draft.savedAt)) throw new ChatError('INVALID_HISTORY');
+      validatePrompt(draft.text);
+      validateRagSelection(draft.rag);
+      if (draft.rag?.name !== undefined && (typeof draft.rag.name !== 'string' || draft.rag.name.length > 200)) throw new ChatError('INVALID_HISTORY');
+    }
     const requestIds = new Set<string>();
     for (const turn of conversation.turns) {
       if (!turn || typeof turn.id !== 'string' || !turn.id || turnIds.has(turn.id) ||
