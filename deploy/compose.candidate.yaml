@@ -1,0 +1,30 @@
+# Candidate backend (owner: Phát), chỉ dùng bởi scripts/deploy/deploy.mjs. Không nhận traffic:
+# không ở mạng edge, không publish port; chỉ kiểm mount/env/DB/readiness trước khi thay bản đang chạy.
+# VPS chỉ trống ~400 MB RAM: candidate chạy song song bản active nên giới hạn RAM/heap nhỏ hơn backend.
+services:
+  backend-candidate:
+    profiles: [candidate]
+    image: ${LENS_CANDIDATE_IMAGE:?LENS_CANDIDATE_IMAGE bắt buộc}
+    env_file:
+      - ${LENS_BACKEND_ENV_FILE:?LENS_BACKEND_ENV_FILE bắt buộc}
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: '3000'
+      MONGODB_URI: mongodb://mongo:27017/githot_lens?replicaSet=rs0
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      NODE_OPTIONS: --max-old-space-size=${LENS_CANDIDATE_HEAP_MB:-160}
+    volumes:
+      # Read-only: candidate không được xoay vòng refresh token Codex của bản active.
+      - ${CODEX_AUTH_DIR:-/opt/githot-lens/secrets/codex}:/run/secrets/codex:ro
+    mem_limit: ${LENS_CANDIDATE_MEM:-256m}
+    restart: 'no'
+    healthcheck:
+      test: [CMD, node, -e, 'fetch("http://127.0.0.1:3000/v1/health/readiness").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
+      interval: 5s
+      timeout: 5s
+      retries: 18
+    logging:
+      driver: json-file
+      options: {max-size: 1m, max-file: '1'}
+    networks: [private, outbound]

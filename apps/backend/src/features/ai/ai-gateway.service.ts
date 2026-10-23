@@ -1,16 +1,20 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { AiProviderError } from './ai-provider.error.js';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { AiProviderError, type AiErrorCode } from './ai-provider.error.js';
 import { AiBudget } from './ai-budget.js';
 import { AI_PROVIDER, type AiEvent, type AiProvider, type AiRequest } from './ai.types.js';
-import { AI_CONFIG } from './ai.tokens.js';
+import { AI_CONFIG, AI_FALLBACK_PROVIDER } from './ai.tokens.js';
 import type { AiConfig } from './ai.config.js';
 import { ProviderGate } from './provider-gate.js';
 import { withTimeouts } from './stream/with-timeouts.js';
 import { assertToolDefinitions } from './tool-calls.js';
 
+/** Availability failures only: safety/auth/policy/input errors never move to another provider (BR-44). */
+const FALLBACK_CODES: ReadonlySet<AiErrorCode> = new Set(['RATE_LIMITED', 'QUOTA_EXHAUSTED', 'COOLDOWN', 'UNAVAILABLE', 'TIMEOUT']);
+
 /**
  * Single entry point for chat (Thanh) and worker handlers (Tâm). Applies the provider gate,
- * Lens budget, spec timeouts and tool allowlist; does not retry, switch provider or log content.
+ * Lens budget, spec timeouts and tool allowlist; does not retry or log content. Switches at most
+ * once, to the opt-in backup provider, and only before any event reached the caller.
  */
 @Injectable()
 export class AiGateway {
@@ -19,6 +23,7 @@ export class AiGateway {
     @Inject(AI_CONFIG) private readonly config: AiConfig,
     private readonly gate: ProviderGate,
     private readonly budget: AiBudget = new AiBudget(config.budget),
+    @Optional() @Inject(AI_FALLBACK_PROVIDER) private readonly fallback: AiProvider | null = null,
   ) {}
 
   get providerInfo() {
@@ -28,21 +33,43 @@ export class AiGateway {
   async *stream(request: AiRequest, signal: AbortSignal): AsyncGenerator<AiEvent> {
     assertToolDefinitions(request.tools);
     if (!request.messages.length) throw new AiProviderError('INVALID_INPUT', this.provider.id, 'No messages.');
-    const maxOutputTokens = this.budget.limitRequest(this.provider.id, request);
-    this.gate.check(this.provider.id, this.provider.model);
+    let emitted = false;
+    try {
+      for await (const event of this.run(this.provider, request, signal)) {
+        emitted = true;
+        yield event;
+      }
+    } catch (error) {
+      if (emitted || signal.aborted || !(error instanceof AiProviderError) || !this.canFallBack(error, request)) throw error;
+      yield* this.run(this.fallback!, request, signal);
+    }
+  }
+
+  private canFallBack(error: AiProviderError, request: AiRequest): boolean {
+    const backup = this.fallback;
+    if (!backup || error.partial || !FALLBACK_CODES.has(error.code)) return false;
+    if (!request.consentedProviders?.includes(backup.id)) return false;
+    // Capability/context check: a request the backup cannot hold whole is not trimmed to fit.
+    const chars = request.instructions.length + request.messages.reduce((sum, m) => sum + m.text.length, 0);
+    return backup.id !== 'groq' || chars <= this.config.groq.maxInputChars;
+  }
+
+  private async *run(provider: AiProvider, request: AiRequest, signal: AbortSignal): AsyncGenerator<AiEvent> {
+    const maxOutputTokens = this.budget.limitRequest(provider.id, request);
+    this.gate.check(provider.id, provider.model);
     // Counted before the call: a timeout after the provider accepted the request still cost a call.
-    await this.budget.consume(this.provider.id, this.provider.model, request.ownerId);
+    await this.budget.consume(provider.id, provider.model, request.ownerId);
     const bounded: AiRequest = { ...request, maxOutputTokens };
     let completed = false;
     try {
-      for await (const event of withTimeouts(this.provider.id, (s) => this.provider.stream(bounded, s), this.config.timeouts, signal)) {
-        if (completed) throw new AiProviderError('INVALID_OUTPUT', this.provider.id, 'Event after complete.');
+      for await (const event of withTimeouts(provider.id, (s) => provider.stream(bounded, s), this.config.timeouts, signal)) {
+        if (completed) throw new AiProviderError('INVALID_OUTPUT', provider.id, 'Event after complete.');
         if (event.type === 'complete') completed = true;
         yield event;
       }
-      if (!completed) throw new AiProviderError('INVALID_OUTPUT', this.provider.id, 'Stream ended without complete.');
+      if (!completed) throw new AiProviderError('INVALID_OUTPUT', provider.id, 'Stream ended without complete.');
     } catch (error) {
-      if (error instanceof AiProviderError) this.gate.record(error, this.provider.model);
+      if (error instanceof AiProviderError) this.gate.record(error, provider.model);
       throw error;
     }
   }

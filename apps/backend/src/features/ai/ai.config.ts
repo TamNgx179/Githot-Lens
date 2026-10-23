@@ -17,11 +17,14 @@ export interface AiConfig {
   redisUrl: string;
   gemini: { apiKey: string; model: string; embeddingModel: string; baseUrl: string };
   codex: { authFile: string; model: string; baseUrl: string; tokenUrl: string; clientId: string };
+  groq: { apiKey: string; model: string; baseUrl: string; maxInputChars: number };
+  /** Opt-in backup (BR-44): only `groq`, only with per-request consent; null = never switch. */
+  fallbackProvider: 'groq' | null;
 }
 
 export const DEFAULT_TIMEOUTS: AiTimeouts = { firstEventMs: 30_000, totalMs: 90_000, idleMs: 20_000 };
 
-const PROVIDERS: readonly AiProviderId[] = ['gemini', 'codex', 'fake'];
+const PROVIDERS: readonly AiProviderId[] = ['gemini', 'codex', 'groq', 'fake'];
 
 /**
  * Reads AI settings from env. Unknown provider or missing credential/model fails closed at
@@ -50,10 +53,26 @@ export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
       // Public OAuth client of the Codex CLI, same one Hermes Agent uses for refresh.
       clientId: 'app_EMoamEEZ73f0CkXaXp7hrann',
     },
+    groq: {
+      apiKey: env.GROQ_API_KEY || '',
+      model: env.GROQ_MODEL || '',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      maxInputChars: readPositive(env, 'GROQ_MAX_INPUT_CHARS', 24_000),
+    },
+    fallbackProvider: null,
   };
+  const fallback = (env.AI_FALLBACK_PROVIDER || '').trim();
+  if (fallback) {
+    if (fallback !== 'groq') throw new Error('AI_FALLBACK_PROVIDER chỉ nhận groq (hoặc để trống để tắt).');
+    if (provider === 'groq' || provider === 'fake') throw new Error('AI_FALLBACK_PROVIDER=groq chỉ dùng khi provider chính là gemini/codex.');
+    config.fallbackProvider = 'groq';
+  }
   if (env.NODE_ENV === 'production' && !config.redisUrl) throw new Error('Production cần REDIS_URL cho AI budget dùng chung.');
   if (provider === 'gemini' && (!config.gemini.apiKey || !config.gemini.model)) {
     throw new Error('AI_PROVIDER=gemini cần GEMINI_API_KEY và GEMINI_MODEL.');
+  }
+  if ((provider === 'groq' || config.fallbackProvider === 'groq') && (!config.groq.apiKey || !config.groq.model)) {
+    throw new Error('Groq cần GROQ_API_KEY và GROQ_MODEL.');
   }
   if (provider === 'codex') {
     if (!config.codex.model) throw new Error('AI_PROVIDER=codex cần CODEX_MODEL.');
@@ -62,4 +81,12 @@ export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
     }
   }
   return config;
+}
+
+function readPositive(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error(`${name} phải là số nguyên > 0.`);
+  return value;
 }

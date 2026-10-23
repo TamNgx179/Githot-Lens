@@ -1,12 +1,13 @@
 import { Module } from '@nestjs/common';
 import { AI_PROVIDER, type AiProvider, type EmbeddingProvider } from './ai.types.js';
-import { AI_CONFIG, EMBEDDING_PROVIDER } from './ai.tokens.js';
+import { AI_CONFIG, AI_FALLBACK_PROVIDER, EMBEDDING_PROVIDER } from './ai.tokens.js';
 import { type AiConfig, readAiConfig } from './ai.config.js';
 import { AiGateway } from './ai-gateway.service.js';
 import { AiBudget, BudgetedEmbeddingProvider, MemoryBudgetStore, RedisBudgetStore } from './ai-budget.js';
 import { ProviderGate } from './provider-gate.js';
 import { FakeAiAdapter } from './adapters/fake.adapter.js';
 import { GeminiAdapter } from './adapters/gemini.adapter.js';
+import { GroqAdapter } from './adapters/groq.adapter.js';
 import { CodexAdapter } from './adapters/codex/codex.adapter.js';
 import { CodexCredentialStore } from './adapters/codex/codex-credentials.js';
 
@@ -17,9 +18,16 @@ export function createAiProvider(config: AiConfig): AiProvider {
       return new GeminiAdapter(config.gemini);
     case 'codex':
       return new CodexAdapter(config.codex, new CodexCredentialStore(config.codex.authFile, config.codex.tokenUrl, config.codex.clientId));
+    case 'groq':
+      return new GroqAdapter(config.groq);
     case 'fake':
       return new FakeAiAdapter();
   }
+}
+
+/** Backup chat provider, only when AI_FALLBACK_PROVIDER is set; the gateway still needs per-request consent. */
+export function createFallbackProvider(config: AiConfig): AiProvider | null {
+  return config.fallbackProvider === 'groq' ? new GroqAdapter(config.groq) : null;
 }
 
 /**
@@ -41,6 +49,7 @@ export function createAiBudget(config: AiConfig): AiBudget {
   providers: [
     { provide: AI_CONFIG, useFactory: () => readAiConfig() },
     { provide: AI_PROVIDER, useFactory: createAiProvider, inject: [AI_CONFIG] },
+    { provide: AI_FALLBACK_PROVIDER, useFactory: createFallbackProvider, inject: [AI_CONFIG] },
     { provide: AiBudget, useFactory: createAiBudget, inject: [AI_CONFIG] },
     { provide: EMBEDDING_PROVIDER, useFactory: createEmbeddingProvider, inject: [AI_CONFIG, AiBudget] },
     { provide: ProviderGate, useFactory: () => new ProviderGate() },
