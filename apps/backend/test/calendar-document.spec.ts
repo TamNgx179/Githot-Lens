@@ -1,0 +1,57 @@
+import { describe, it, expect } from '@jest/globals';
+import { createHash } from 'node:crypto';
+import { parseCalendarDocumentInput, bindCalendarCandidates, createCalendarDocumentHandler } from '../src/features/document-jobs/calendar-document.handler.js';
+import type { JobExecutionContext } from '../src/features/document-jobs/job-handler.contracts.js';
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+const text = '📚 Họp dự án lúc 09:00 ngày 24/10/2026.';
+const input = { version: 1 as const, documentId: 'doc', documentVersion: 1, provider: { id: 'gemini', model: 'test' }, pages: [{ page: 1, text, sha256: sha(text) }] };
+const raw = () => ({ drafts: [{ title: 'Họp dự án', date: '2026-10-24', start: '09:00', end: null, endDate: '2026-10-24', allDay: false,
+  sourceRefs: [{ page: 1, start: 0, end: text.length, quote: text }] }], truncated: false });
+const reference = '2026-10-23T02:00:00.000Z';
+const ctx = (patch: Partial<JobExecutionContext> = {}): JobExecutionContext => ({ version: 1, ownerId: 'owner', jobId: 'job', generation: 1, lease: 'lease',
+  deadline: Date.now() + 5000, inputFingerprint: 'a'.repeat(64), signal: new AbortController().signal, assertCurrent: async () => {}, checkpoint: async () => {},
+  purpose: 'calendar-draft', referenceTime: reference, timezone: 'Asia/Ho_Chi_Minh', ...patch });
+describe('calendar document processor contract', () => {
+  it('checks exact UTF8 source hashes and rejects reordered/duplicate pages or unknown fields', () => {
+    expect(parseCalendarDocumentInput({ text: JSON.stringify(input) })).toEqual(input);
+    for (const v of [{ ...input, ownerId: 'other' }, { ...input, pages: [...input.pages, ...input.pages] },
+      { ...input, pages: [{ ...input.pages[0], sha256: 'b'.repeat(64) }] }]) expect(() => parseCalendarDocumentInput(v)).toThrow();
+  });
+  it('keeps missing end time unresolved and validates Unicode exact source offsets', () => {
+    const output = bindCalendarCandidates(raw(), input, reference, 'Asia/Ho_Chi_Minh', 'gemini', 'test');
+    expect(output.drafts[0]).toMatchObject({ status: 'needs_input', missingFields: ['end'], end: null });
+    const bad = raw(); bad.drafts[0].sourceRefs[0].start = 1;
+    expect(() => bindCalendarCandidates(bad, input, reference, 'UTC', 'gemini', 'test')).toThrow();
+  });
+  it('returns honest no-events/coverage and truncation notices without fake drafts', () => {
+    expect(bindCalendarCandidates({ drafts: [], truncated: false }, input, reference, 'UTC', 'gemini', 'test')).toMatchObject({ drafts: [], issues: ['NO_EVENTS_FOUND', 'REVIEW_COVERAGE_REQUIRED'] });
+    expect(bindCalendarCandidates({ ...raw(), truncated: true }, input, reference, 'UTC', 'gemini', 'test').issues).toContain('NARROW_SELECTION');
+    expect(() => bindCalendarCandidates({ drafts: Array(6).fill(raw().drafts[0]), truncated: true }, input, reference, 'UTC', 'gemini', 'test')).toThrow();
+  });
+  it.each(['2026-02-30', 'tomorrow', '2026-13-01'])('refuses malformed/guessed date %s', date => {
+    const value = raw(); value.drafts[0].date = date; expect(() => bindCalendarCandidates(value, input, reference, 'UTC', 'gemini', 'test')).toThrow();
+  });
+  it('calls exported provider once, rejects legacy purpose, and resumes validated checkpoint without another call', async () => {
+    let calls = 0, checkpoint: unknown, reservations = 0;
+    const ai = { providerInfo: { id: 'gemini' as const, model: 'test', blocked: false, retryAt: null },
+      async *stream(request: any) { calls++; expect(request.ownerId).toBe('owner'); expect(request.consentedProviders).toBeUndefined();
+        yield { type: 'delta' as const, text: JSON.stringify(raw()) };
+        yield { type: 'complete' as const, finishReason: 'stop' as const, model: 'test' }; } };
+    const handler = createCalendarDocumentHandler(ai);
+    await expect(handler.run(input, ctx({ purpose: 'extract-text' }))).rejects.toThrow(); expect(calls).toBe(0);
+    const result = await handler.run(input, ctx({ checkpoint: async v => { checkpoint = v; }, beforeProvider: async () => { reservations++; } }));
+    expect(calls).toBe(1); expect(reservations).toBe(1);
+    expect(await handler.run(input, ctx({ generation: 2, resumeCheckpoint: checkpoint }))).toEqual(result); expect(calls).toBe(1);
+  });
+  it('never treats safety, tool calls or partial stream as successful extraction', async () => {
+    for (const event of [{ type: 'complete', finishReason: 'safety', model: 'test' }, { type: 'tool_call', callId: 'x', name: 'delete', arguments: {} }, { type: 'delta', text: '{}' }]) {
+      const handler = createCalendarDocumentHandler({ providerInfo: { id: 'gemini', model: 'test' }, async *stream() { yield event as any; } } as any);
+      await expect(handler.run(input, ctx())).rejects.toThrow();
+    }
+  });
+  it('refuses a provider/model changed since exact-content consent before reserving or sending a call', async () => {
+    let calls = 0;
+    const handler = createCalendarDocumentHandler({ providerInfo: { id: 'codex', model: 'changed' }, async *stream() { calls++; } } as any);
+    await expect(handler.run(input, ctx())).rejects.toThrow('PROVIDER_CONSENT_CHANGED'); expect(calls).toBe(0);
+  });
+});

@@ -52,6 +52,9 @@ describe('Tâm feature composition, real auth HTTP + Mongo RAG job lifecycle', (
   afterAll(async () => { await app?.close(); await mongo?.stop(); delete process.env.LENS_CHAT_ENABLED; delete process.env.LENS_RAG_INDEX_ENABLED; });
   it('protects capabilities and chat, advertises eligible demo chat but keeps RAG quality gate off', async () => {
     await request(app.getHttpServer()).get('/v1/integrations/features').expect(401);
+    await request(app.getHttpServer()).get('/v1/integrations/features/worker').expect(401);
+    const workerHealth = (await request(app.getHttpServer()).get('/v1/integrations/features/worker').auth(owner.accessToken, { type: 'bearer' }).expect(200)).body;
+    expect(workerHealth).toEqual({ ready: false }); // API/Mongo ready is not proof of a consumer.
     const cap = (await request(app.getHttpServer()).get('/v1/integrations/features').auth(owner.accessToken, { type: 'bearer' }).expect(200)).body;
     expect(cap).toMatchObject({ version: 1, chat: true, privateChat: false, ragIndex: true, ragAnswer: false, provider: { id: 'fake' } });
     await request(app.getHttpServer()).post('/v1/chat/stream').send({}).expect(401);

@@ -12,6 +12,7 @@ import { useFeedback } from '../shared/feedback/FeedbackProvider';
 import { KeyboardSafeDialog } from '../shared/components/KeyboardSafeDialog';
 import type { LocalFeatures } from './local-feature-runtime';
 import { localFeatures } from './local-storage';
+import { CalendarJobResult } from './CalendarJobResult';
 
 /** Status-only until real processors are registered. No automatic upload, fake job or AI invocation. */
 export function CloudJobsPanel({ features, shared }: { features: LocalFeatures; shared?: { api: ReturnType<typeof createCloudJobApi>; runtime: CloudJobRuntime } }) {
@@ -52,6 +53,9 @@ export function CloudJobsPanel({ features, shared }: { features: LocalFeatures; 
     {refs.map(ref => <View key={ref.requestId} style={{ gap: 4 }}>
       <Text>{ref.snapshot?.state ?? t('Receipt unknown — checking request ID', 'Chưa rõ đã nhận — đang tra mã yêu cầu')}
         {ref.deleteRequested ? ` · ${t('Deletion pending', 'Đang chờ xóa')}` : ''}</Text>
+      {ref.snapshot?.stage && <Text>{ref.snapshot.stage}</Text>}
+      {ref.snapshot?.retryAt && <Text>{t('Retry scheduled: ', 'Đã lên lịch thử lại: ')}{ref.snapshot.retryAt}</Text>}
+      {!ref.deleteRequested && ref.manifest.purpose === 'calendar-draft' && ref.snapshot?.state === 'succeeded' && <CalendarJobResult jobId={ref.snapshot.jobId} action={api} />}
       <Button onPress={() => setDeleting(ref.requestId)}>{t('Delete cloud job', 'Xóa job cloud')}</Button>
     </View>)}
     <KeyboardSafeDialog visible={!!deleting} busy={false} onClose={() => setDeleting(null)} actions={<>

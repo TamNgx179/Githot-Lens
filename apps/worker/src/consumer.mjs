@@ -1,0 +1,32 @@
+import 'reflect-metadata';
+import { NestFactory } from '@nestjs/core';
+import { AppModule } from '../../backend/dist/src/app.module.js';
+import { CalendarService } from '../../backend/dist/src/features/calendar/calendar.service.js';
+import { CalendarQuota } from '../../backend/dist/src/features/calendar/calendar.quota.js';
+import { CalendarWorkerRuntime } from '../../backend/dist/src/features/calendar/calendar.worker.js';
+import { CalendarWebhook } from '../../backend/dist/src/features/calendar/calendar.webhook.js';
+import { CloudJobsService } from '../../backend/dist/src/features/document-jobs/cloud-jobs.service.js';
+import { DocumentJobHandlerRegistry } from '../../backend/dist/src/features/document-jobs/job-handler.registry.js';
+import { EMBEDDING_PROVIDER } from '../../backend/dist/src/features/ai/ai.tokens.js';
+import { AiGateway } from '../../backend/dist/src/features/ai/ai-gateway.service.js';
+import { RagIndexRepository } from '../../backend/dist/src/features/rag/rag.module.js';
+import { createRagIndexHandler } from '../../backend/dist/src/features/rag/rag-index.handler.js';
+import { createCalendarDocumentHandler } from '../../backend/dist/src/features/document-jobs/calendar-document.handler.js';
+
+async function startConsumer() {
+const app = await NestFactory.createApplicationContext(AppModule, { logger: ['warn'] });
+const registry = app.get(DocumentJobHandlerRegistry);
+if (process.env.LENS_RAG_INDEX_ENABLED === 'true') {
+  const embedder = app.get(EMBEDDING_PROVIDER);
+  if (!embedder) { await app.close(); throw new Error('RAG_EMBEDDING_UNAVAILABLE'); }
+  registry.register(createRagIndexHandler(embedder, app.get(RagIndexRepository)));
+}
+if (process.env.LENS_DOCUMENT_CALENDAR_ENABLED === 'true') registry.register(createCalendarDocumentHandler(app.get(AiGateway)));
+const worker = new CalendarWorkerRuntime(app.get(CalendarService), app.get(CalendarQuota), app.get(CalendarWebhook), app.get(CloudJobsService));
+let stopping = false, ready = false;
+const stop = async () => { if (stopping) return; stopping = true; clearInterval(timer); await worker.stop(); await app.close(); };
+const timer = setInterval(() => { if (ready && process.send) process.send({ type: 'worker-progress', ...worker.progress }); }, 1000);
+for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { void stop(); });
+if (!await worker.start()) { console.warn('WORKER_NOT_STARTED'); await stop(); process.exitCode = 1; } else ready = true;
+}
+try { await startConsumer(); } catch { console.error('WORKER_BOOTSTRAP_FAILED'); process.exit(1); }

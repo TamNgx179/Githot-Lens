@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, jest } from '@jest/globals';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
@@ -20,6 +20,11 @@ import { GoogleCalendarTransport } from '../src/features/calendar/google-calenda
 import { CalendarWebhook } from '../src/features/calendar/calendar.webhook.js';
 import { CalendarWorkerRuntime } from '../src/features/calendar/calendar.worker.js';
 import type { JobExecutionContext } from '../src/features/document-jobs/job-handler.contracts.js';
+import { AiProviderError } from '../src/features/ai/ai-provider.error.js';
+import { AiGateway } from '../src/features/ai/ai-gateway.service.js';
+import { readAiConfig } from '../src/features/ai/ai.config.js';
+import { ProviderGate } from '../src/features/ai/provider-gate.js';
+import { createCalendarDocumentHandler } from '../src/features/document-jobs/calendar-document.handler.js';
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function until(test: () => Promise<boolean>, ms = 15000) {
@@ -65,7 +70,7 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
   });
   afterAll(async () => { delete process.env.LENS_RAG_INDEX_ENABLED; await worker?.stop(); await events?.close(); await queue?.close(); await app?.close(); await mongo?.stop(); });
   beforeEach(async () => {
-    await worker?.stop(); worker = undefined; hold = undefined; handlerCalls = 0; calendarCalls = 0; Object.assign(config, { enabled: true });
+    await worker?.stop(); worker = undefined; hold = undefined; jobs.poisoned = false; handlerCalls = 0; calendarCalls = 0; Object.assign(config, { enabled: true });
     await queue.obliterate({ force: true }); // This queue is only in this invocation's disposable Redis container.
     await jobs.jobs.deleteMany({}); await jobs.quotas.deleteMany({});
     await calendar.jobs.deleteMany({}); await calendar.connections.deleteMany({});
@@ -100,6 +105,111 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
     await request(app.getHttpServer()).delete(`/v1/document-jobs/${created.jobId}`).auth(b.accessToken, { type: 'bearer' }).expect(404);
     await request(app.getHttpServer()).post(`/v1/document-jobs/${created.jobId}/submit`).auth(a.accessToken, { type: 'bearer' }).expect(409);
     expect(handlerCalls).toBe(0);
+  });
+  it('retains durable rate-limit execution budget and due time across service reconstruction; never starts fourth execution', async () => {
+    const a = await account(), { snapshot } = await prepare(a.user.id); await jobs.submit(a.user.id, snapshot.jobId);
+    hold = async () => { throw new AiProviderError('RATE_LIMITED', 'gemini', 'synthetic', 60_000); };
+    for (let execution = 1; execution <= 3; execution++) {
+      await jobs.jobs.updateOne({ _id: snapshot.jobId }, { $set: { dispatchAt: new Date(Date.now() - 1) } });
+      await new CloudJobsService(jobs.connection, jobs.handlers).process(snapshot.jobId, async () => {});
+      const row = await jobs.jobs.findOne({ _id: snapshot.jobId }); expect(row?.executions).toBe(execution);
+      if (execution < 3) {
+        expect(row?.state).toBe('dispatch_pending'); expect(+row!.dispatchAt!).toBeGreaterThan(Date.now() + 55_000);
+        await jobs.process(snapshot.jobId, async () => {}); expect(handlerCalls).toBe(execution);
+      } else expect(row?.state).toBe('failed');
+    }
+    await jobs.process(snapshot.jobId, async () => {}); expect(handlerCalls).toBe(3);
+  });
+  it('fences stale deliveries and retains checkpoint/progress while recovering a validated result', async () => {
+    const a = await account(), { snapshot } = await prepare(a.user.id); await jobs.submit(a.user.id, snapshot.jobId);
+    await jobs.process(snapshot.jobId, async () => {}, { generation: 99, execution: 0 }); expect(handlerCalls).toBe(0);
+    await jobs.jobs.updateOne({ _id: snapshot.jobId }, { $set: { state: 'processing', executions: 3, leaseUntil: new Date(0), checkpoint: { version: 1, phase: 'validated_result', marker: 'saved' }, progress: 0.8 } });
+    await jobs.sweep();
+    hold = async (input, context) => { expect(context.resumeCheckpoint).toMatchObject({ marker: 'saved' }); await context.progress!('validating_result', 0.2); return { kind: 'extracted-text', text: input.text }; };
+    await jobs.process(snapshot.jobId, async () => {});
+    expect(await jobs.status(a.user.id, snapshot.jobId)).toMatchObject({ state: 'succeeded', progress: 1 });
+    expect((await jobs.jobs.findOne({ _id: snapshot.jobId }))?.executions).toBe(3);
+    expect(await jobs.connection.db!.collection('document_job_completions').countDocuments({ jobId: snapshot.jobId })).toBe(1);
+    await jobs.process(snapshot.jobId, async () => {}); expect(handlerCalls).toBe(1);
+  });
+  it('does not replay unknown provider effects or legacy execution history after lease loss', async () => {
+    const a = await account(), { snapshot } = await prepare(a.user.id); await jobs.submit(a.user.id, snapshot.jobId);
+    await jobs.jobs.updateOne({ _id: snapshot.jobId }, { $set: { state: 'processing', leaseUntil: new Date(0), providerStarted: true }, $unset: { runtimeVersion: '', executions: '' } });
+    await jobs.sweep(); expect((await jobs.jobs.findOne({ _id: snapshot.jobId }))?.state).toBe('failed');
+    await jobs.process(snapshot.jobId, async () => {}); expect(handlerCalls).toBe(0);
+  });
+  it('stops admission in a runtime whose handler ignores cancellation instead of freeing an unsafe slot', async () => {
+    const a = await account(), { snapshot } = await prepare(a.user.id); await jobs.submit(a.user.id, snapshot.jobId);
+    hold = async () => new Promise<never>(() => {});
+    await jobs.jobs.updateOne({ _id: snapshot.jobId }, { $set: { deadline: new Date(Date.now() + 250) } });
+    await jobs.process(snapshot.jobId, async () => {});
+    expect(jobs.poisoned).toBe(true);
+    await expect(jobs.process(snapshot.jobId, async () => {})).rejects.toThrow('WORKER_UNHEALTHY');
+    expect(handlerCalls).toBe(1);
+  });
+  it('resolves an actually committed transaction after a simulated lost commit ACK without re-running handler', async () => {
+    const a = await account(), { snapshot } = await prepare(a.user.id); await jobs.submit(a.user.id, snapshot.jobId);
+    const original = jobs.connection.startSession.bind(jobs.connection);
+    const fault = jest.spyOn(jobs.connection, 'startSession').mockImplementation(async (...args) => {
+      const session = await original(...args); const transaction = session.withTransaction.bind(session);
+      session.withTransaction = (async (...options: any[]) => {
+        const result = await (transaction as any)(...options); fault.mockRestore();
+        throw new Error('SYNTHETIC_LOST_COMMIT_ACK');
+      }) as any;
+      return session;
+    });
+    try { await jobs.process(snapshot.jobId, async () => {}); } finally { fault.mockRestore(); }
+    expect(await jobs.status(a.user.id, snapshot.jobId)).toMatchObject({ state: 'succeeded' });
+    await jobs.process(snapshot.jobId, async () => {}); expect(handlerCalls).toBe(1);
+    expect(await jobs.connection.db!.collection('document_job_completions').countDocuments({ jobId: snapshot.jobId })).toBe(1);
+  });
+  it('bounds queue reconstruction without resetting accepted intent or budget', async () => {
+    const a = await account(), { snapshot } = await prepare(a.user.id); await jobs.submit(a.user.id, snapshot.jobId);
+    for (let delivery = 1; delivery <= 5; delivery++) {
+      await jobs.jobs.updateOne({ _id: snapshot.jobId }, { $set: { dispatchAt: new Date(0) } });
+      await jobs.dispatch(queue);
+      const row = await jobs.jobs.findOne({ _id: snapshot.jobId }); expect(row?.dispatches).toBe(delivery);
+      const queued = await queue.getJob(`document-${snapshot.jobId}-1`); await queued?.remove();
+    }
+    await jobs.jobs.updateOne({ _id: snapshot.jobId }, { $set: { dispatchAt: new Date(0) } });
+    await jobs.dispatch(queue); expect((await jobs.jobs.findOne({ _id: snapshot.jobId }))?.state).toBe('failed'); expect(handlerCalls).toBe(0);
+  });
+  it('rejects calendar extraction before upload when flag is off or consent belongs to old extract-text', async () => {
+    const a = await account(); const previous = process.env.LENS_DOCUMENT_CALENDAR_ENABLED, provider = process.env.AI_PROVIDER;
+    try {
+      const input = manifest('text', 1, 'calendar-draft'); delete process.env.LENS_DOCUMENT_CALENDAR_ENABLED;
+      await expect(jobs.create(a.user.id, input)).rejects.toMatchObject({ status: 503 });
+      process.env.LENS_DOCUMENT_CALENDAR_ENABLED = 'true'; process.env.AI_PROVIDER = 'gemini';
+      await expect(jobs.create(a.user.id, input)).rejects.toMatchObject({ status: 503 });
+    } finally { if (previous === undefined) delete process.env.LENS_DOCUMENT_CALENDAR_ENABLED; else process.env.LENS_DOCUMENT_CALENDAR_ENABLED = previous;
+      if (provider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = provider; }
+  });
+  it('processes approved extracted text through real gateway/handler and persisted typed result without calendar writes', async () => {
+    const a = await account(), b = await account(); const previous = process.env.LENS_DOCUMENT_CALENDAR_ENABLED, previousProvider = process.env.AI_PROVIDER;
+    process.env.LENS_DOCUMENT_CALENDAR_ENABLED = 'true'; process.env.AI_PROVIDER = 'gemini';
+    try {
+      const source = 'Public meeting 2026-10-24 09:00-10:00'; let calls = 0;
+      const provider = { id: 'gemini' as const, model: 'synthetic-contract', async *stream() { calls++;
+        yield { type: 'delta' as const, text: JSON.stringify({ drafts: [{ title: 'Public meeting', date: '2026-10-24', start: '09:00', end: '10:00', endDate: '2026-10-24', allDay: false,
+          sourceRefs: [{ page: 1, quote: source, start: 0, end: source.length }] }], truncated: false }) };
+        yield { type: 'complete' as const, finishReason: 'stop' as const, model: 'synthetic-contract' }; } };
+      const gateway = new AiGateway(provider, readAiConfig({ NODE_ENV: 'test', AI_PROVIDER: 'fake' }), new ProviderGate());
+      const registry = new DocumentJobHandlerRegistry(); registry.register(createCalendarDocumentHandler(gateway));
+      const service = new CloudJobsService(jobs.connection, registry);
+      const text = JSON.stringify({ version: 1, documentId: 'public-source', documentVersion: 1, provider: { id: provider.id, model: provider.model },
+        pages: [{ page: 1, text: source, sha256: createHash('sha256').update(source).digest('hex') }] });
+      const input = manifest(text, 1, 'calendar-draft'); input.consentVersion = 'calendar-draft-demo-v1'; input.fingerprint = manifestFingerprint(input);
+      const created = await service.create(a.user.id, input);
+      await service.upload(a.user.id, created.jobId, input.files[0].fileId, Readable.from([text])); await service.submit(a.user.id, created.jobId);
+      await service.process(created.jobId, async () => {});
+      const result = await new CloudJobsService(jobs.connection, registry).result(a.user.id, created.jobId);
+      expect(result.output).toMatchObject({ kind: 'calendar-drafts', source: { documentId: 'public-source', documentVersion: 1 }, drafts: [{ status: 'ready_for_review' }] });
+      expect(result.checksum).toBe(createHash('sha256').update(JSON.stringify(result.output)).digest('hex'));
+      await expect(service.result(b.user.id, created.jobId)).rejects.toMatchObject({ status: 404 });
+      await service.process(created.jobId, async () => {}); expect(calls).toBe(1); expect(calendarCalls).toBe(0);
+      expect(await calendar.jobs.countDocuments({ userId: a.user.id })).toBe(0);
+    } finally { if (previous === undefined) delete process.env.LENS_DOCUMENT_CALENDAR_ENABLED; else process.env.LENS_DOCUMENT_CALENDAR_ENABLED = previous;
+      if (previousProvider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = previousProvider; }
   });
   it.each([
     ['extra owner', (value: any) => { value.ownerId = 'forged-owner'; }],
@@ -244,7 +354,7 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
     try {
       await request(server.getHttpServer()).post('/v1/document-jobs').send(input).expect(401);
       const capability = (await request(server.getHttpServer()).get('/v1/document-jobs/capabilities').auth(a.accessToken, { type: 'bearer' }).expect(200)).body;
-      expect(capability).toMatchObject({ intakeAvailable: true, available: false, kinds: [], mediaTypes: ['text/plain'], limits: { waitingMs: 86400_000 } });
+      expect(capability).toMatchObject({ intakeAvailable: true, available: false, kinds: [], mediaTypes: ['text/plain'], limits: { waitingMs: 900_000 } });
       const created = (await request(server.getHttpServer()).post('/v1/document-jobs').auth(a.accessToken, { type: 'bearer' }).send(input).expect(201)).body;
       id = created.jobId;
       await request(server.getHttpServer()).post(`/v1/document-jobs/${id}/submit`).auth(a.accessToken, { type: 'bearer' }).expect(409);

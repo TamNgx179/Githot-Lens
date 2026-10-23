@@ -10,6 +10,8 @@ import type { DocumentHandlerKind, JobExecutionContext } from './job-handler.con
 import { JOB_LIMITS, jobError, parseJobManifest, type JobManifest } from './cloud-job.contract.js';
 import { parseRagIndexInput, parseRagIndexResult, type RagIndexResult } from '../rag/rag-index.handler.js';
 import { validateChunkBatch } from '../rag/rag-index.js';
+import { AiProviderError } from '../ai/ai-provider.error.js';
+import { bindCalendarCandidates, parseCalendarDocumentInput, parseCalendarDocumentResult, type CalendarDocumentResult } from './calendar-document.handler.js';
 
 type State = 'uploading' | 'waiting_handler' | 'dispatch_pending' | 'queued' | 'processing' | 'succeeded' | 'failed' | 'cancelled' | 'deletion_pending' | 'deleted' | 'expired';
 export interface CloudJob {
@@ -17,7 +19,8 @@ export interface CloudJob {
   generation: number; stateVersion: number; createdAt: Date; deadline: Date; expiresAt: Date; purgeAt: Date;
   inputs: Record<string, string>; uploads: Record<string, { token: string; until: Date; blobId: string }>;
   lease?: string; leaseUntil?: Date; outbox?: boolean; dispatchAt?: Date; progress?: number;
-  result?: { kind: 'extracted-text'; text: string } | RagIndexResult; checksum?: string; error?: string; checkpoint?: unknown;
+  result?: { kind: 'extracted-text'; text: string } | RagIndexResult | CalendarDocumentResult; checksum?: string; error?: string; checkpoint?: unknown;
+  runtimeVersion?: 2; executions?: number; dispatches?: number; stage?: string; providerStarted?: boolean;
   quotaDay: string; reserved: boolean;
   cleanupPending?: boolean;
   cleanupAttemptAt?: Date;
@@ -35,6 +38,8 @@ export class CloudJobsService implements OnModuleInit {
   readonly quotas: mongo.Collection<Quota>;
   readonly bucket: mongo.GridFSBucket;
   private dispatching = false;
+  /** Watchdog must replace a process with a handler ignoring cancellation. */
+  poisoned = false;
   constructor(@InjectConnection() readonly connection: Connection, readonly handlers: DocumentJobHandlerRegistry) {
     this.jobs = connection.db!.collection<CloudJob>('document_jobs');
     this.quotas = connection.db!.collection<Quota>('document_job_quotas');
@@ -50,14 +55,17 @@ export class CloudJobsService implements OnModuleInit {
   }
   capabilities() {
     return { version: 1, kinds: this.handlers.kinds(), mediaTypes: ['text/plain'], intakeAvailable: true,
-      purposes: ['extract-text', ...(process.env.LENS_RAG_INDEX_ENABLED === 'true' ? ['rag-index'] : [])], limits: { ...JOB_LIMITS, textFileBytes: TEXT_BYTES, textCharacters: TEXT_CHARS, ragEnvelopeBytes: TEXT_BYTES, waitingMs: DAY },
+      purposes: ['extract-text', ...(this.calendarDraftEnabled() ? ['calendar-draft'] : []), ...(process.env.LENS_RAG_INDEX_ENABLED === 'true' ? ['rag-index'] : [])], calendarDraft: this.calendarDraftEnabled(), resultKinds: ['extracted-text', 'rag-index', ...(this.calendarDraftEnabled() ? ['calendar-drafts'] : [])], limits: { ...JOB_LIMITS, textFileBytes: TEXT_BYTES, textCharacters: TEXT_CHARS, ragEnvelopeBytes: TEXT_BYTES, waitingMs: 900_000 },
       // Raw media cloud inspection/real processors belong to the next delivery; refuse before upload.
-      available: this.handlers.kinds().length > 0 };
+      available: this.handlers.kinds().length > 0 || this.calendarDraftEnabled() };
   }
+  private calendarDraftEnabled() { return process.env.LENS_DOCUMENT_CALENDAR_ENABLED === 'true' && ['gemini', 'codex', 'groq'].includes(process.env.AI_PROVIDER ?? ''); }
   private snapshot(job: CloudJob) {
     return { version: 1, mode: 'remote', jobId: job._id, clientRequestId: job.manifest.clientRequestId, state: job.state,
       stateVersion: job.stateVersion, accepted: job.accepted, progress: job.progress ?? null,
-      deadline: job.deadline.toISOString(), expiresAt: job.expiresAt.toISOString(), error: job.error ?? null, retryAt: null };
+      deadline: job.deadline.toISOString(), expiresAt: job.expiresAt.toISOString(), error: job.error ?? null,
+      retryAt: job.state === 'dispatch_pending' && job.dispatchAt ? job.dispatchAt.toISOString() : null,
+      ...(job.runtimeVersion ? { runtimeVersion: job.runtimeVersion, executions: job.executions ?? 0, stage: job.stage ?? job.state } : {}) };
   }
   private async owned(ownerId: string, id: string, allowExpired = false) {
     const job = await this.jobs.findOne({ _id: id, ownerId });
@@ -80,13 +88,15 @@ export class CloudJobsService implements OnModuleInit {
       return this.status(ownerId, existing._id);
     }
     const kind = manifest.purpose === 'rag-index' ? 'rag.index' : 'document.process';
-    if (manifest.purpose === 'calendar-draft' || manifest.files.some(file => file.mediaType !== 'text/plain')) return jobError('JOB_UNAVAILABLE', 503);
+    if (manifest.files.some(file => file.mediaType !== 'text/plain')) return jobError('JOB_UNAVAILABLE', 503);
+    if (manifest.purpose === 'calendar-draft' && (!this.calendarDraftEnabled() || manifest.files.length !== 1 || manifest.consentVersion !== 'calendar-draft-demo-v1')) return jobError('JOB_UNAVAILABLE', 503);
     if (manifest.purpose === 'rag-index' && (manifest.files.length !== 1 || manifest.consentVersion !== 'rag-demo-v1' || process.env.LENS_RAG_INDEX_ENABLED !== 'true')) return jobError('JOB_UNAVAILABLE', 503);
     // Text-only admission is intentional until real bounded media inspection is registered.
     if (manifest.files.some(file => file.byteLength > TEXT_BYTES)) return jobError('JOB_INPUT_INVALID', 413);
     const now = new Date(), day = now.toISOString().slice(0, 10), id = randomUUID();
     const job: CloudJob = { _id: id, ownerId, manifest, kind, state: 'uploading', accepted: false, generation: 1,
-      stateVersion: 1, createdAt: now, deadline: new Date(+now + DAY), expiresAt: new Date(+now + DAY),
+      stateVersion: 1, createdAt: now, deadline: new Date(+now + 900_000), expiresAt: new Date(+now + DAY),
+      runtimeVersion: 2, executions: 0, dispatches: 0,
       // Do not let DB TTL delete records before payload cleanup has acknowledged completion.
       purgeAt: new Date('9999-01-01'), inputs: {}, uploads: {}, quotaDay: day, reserved: true, executionNeverStarted: true };
     const session = await this.connection.startSession();
@@ -134,12 +144,12 @@ export class CloudJobsService implements OnModuleInit {
         bytes += buffer.length;
         if (bytes > file.byteLength || bytes > JOB_LIMITS.fileBytes) return jobError('JOB_INPUT_INVALID', 413);
         const text = decoder.decode(buffer, { stream: true }); chars += text.length;
-        if (chars > (job.kind === 'rag.index' ? TEXT_BYTES : TEXT_CHARS) || text.includes('\0')) return jobError('JOB_INPUT_INVALID', 422);
+        if (chars > (job.kind === 'rag.index' || job.manifest.purpose === 'calendar-draft' ? TEXT_BYTES : TEXT_CHARS) || text.includes('\0')) return jobError('JOB_INPUT_INVALID', 422);
         digest.update(buffer);
         if (!output.write(buffer)) await once(output, 'drain');
       }
       chars += decoder.decode().length;
-      if (chars > (job.kind === 'rag.index' ? TEXT_BYTES : TEXT_CHARS) || bytes !== file.byteLength || digest.digest('hex') !== file.sha256) return jobError('JOB_INPUT_INVALID', 422);
+      if (chars > (job.kind === 'rag.index' || job.manifest.purpose === 'calendar-draft' ? TEXT_BYTES : TEXT_CHARS) || bytes !== file.byteLength || digest.digest('hex') !== file.sha256) return jobError('JOB_INPUT_INVALID', 422);
       const finished = once(output, 'finish'); output.end(); await finished;
       if (job.kind === 'rag.index') {
         const parts: Buffer[] = [];
@@ -149,6 +159,10 @@ export class CloudJobsService implements OnModuleInit {
           if (batch.ownerId !== undefined && batch.ownerId !== ownerId) throw new Error('OWNER_MISMATCH');
           validateChunkBatch({ ...batch, ownerId });
         } catch { return jobError('JOB_INPUT_INVALID', 422); }
+      }
+      if (job.manifest.purpose === 'calendar-draft') {
+        const parts: Buffer[] = []; for await (const chunk of this.bucket.openDownloadStream(blobId)) parts.push(chunk);
+        try { parseCalendarDocumentInput({ text: Buffer.concat(parts).toString('utf8') }); } catch { return jobError('JOB_INPUT_INVALID', 422); }
       }
       const persisted = await this.jobs.updateOne({ _id: id, ownerId, state: 'uploading', generation: job.generation,
         [`uploads.${fileId}.token`]: token, expiresAt: { $gt: new Date() }, deadline: { $gt: new Date() } },
@@ -248,7 +262,7 @@ export class CloudJobsService implements OnModuleInit {
     } finally { await session.endSession(); }
   }
   async dispatch(queue: Queue, limit = 3) {
-    if (this.dispatching) return; this.dispatching = true;
+    if (this.poisoned || this.dispatching) return; this.dispatching = true;
     try {
       const now = new Date(), kinds = [...this.handlers.kinds()];
       // Park missing handlers in Mongo, not a delayed/retrying Redis execution loop.
@@ -267,7 +281,20 @@ export class CloudJobsService implements OnModuleInit {
       const due = slots && kinds.length ? await this.jobs.find({ outbox: true, kind: { $in: kinds }, state: { $in: ['dispatch_pending', 'queued'] },
         dispatchAt: { $lte: new Date() }, expiresAt: { $gt: new Date() }, deadline: { $gt: new Date() } }).sort({ createdAt: 1 }).limit(slots).toArray() : [];
       for (const job of due) {
-        await queue.add(job.kind, { id: job._id }, { priority: 1, jobId: `document-${job._id}-${job.generation}`, removeOnComplete: true, removeOnFail: true });
+        if (job.runtimeVersion === 2 && (job.dispatches ?? 0) >= 5) {
+          await this.jobs.updateOne({ _id: job._id, generation: job.generation, state: job.state }, { $set: { state: 'failed', error: 'JOB_UNAVAILABLE', outbox: false, cleanupPending: true }, $inc: { stateVersion: 1 } }); continue;
+        }
+        // Reserve reconstruction budget before queue I/O; a lost ACK cannot reset it.
+        const reserved = await this.jobs.updateOne({ _id: job._id, generation: job.generation, state: job.state, dispatchAt: job.dispatchAt },
+          { $set: { dispatchAt: new Date(Date.now() + 60_000) }, ...(job.runtimeVersion === 2 ? { $inc: { dispatches: 1 } } : {}) });
+        if (!reserved.modifiedCount) continue;
+        try {
+          await queue.add(job.kind, { id: job._id, generation: job.generation, execution: job.executions ?? 0 }, { priority: 1, jobId: `document-${job._id}-${job.generation}`, removeOnComplete: true, removeOnFail: true });
+        } catch (error) {
+          // Same stable queue ID makes a lost add ACK safe to reconcile; budget reservation remains spent.
+          await this.jobs.updateOne({ _id: job._id, generation: job.generation, outbox: true, state: job.state }, { $set: { dispatchAt: new Date() } });
+          throw error;
+        }
         // Keep durable outbox marker until claim; a crash between add/update cannot lose acceptance.
         await this.jobs.updateOne({ _id: job._id, generation: job.generation, outbox: true, state: { $in: ['dispatch_pending', 'queued'] } }, {
           $set: { state: 'queued', dispatchAt: new Date(Date.now() + 60_000) }, $inc: { stateVersion: 1 } });
@@ -284,8 +311,11 @@ export class CloudJobsService implements OnModuleInit {
     const uploading = await this.jobs.find({ state: 'uploading' }).sort({ createdAt: 1 }).limit(30).toArray();
     for (const job of uploading) if (Object.values(job.uploads).some(upload => upload.until <= now)) await this.jobs.updateOne({ _id: job._id, state: 'uploading', generation: job.generation }, {
       $set: { state: 'failed', outbox: false, cleanupPending: true }, $inc: { generation: 1, stateVersion: 1 } });
-    // A crashed execution is not silently replayed (week 3 adds real retry policy).
-    await this.jobs.updateMany({ state: 'processing', leaseUntil: { $lte: now } }, { $set: { state: 'failed', error: 'JOB_UNAVAILABLE', cleanupPending: true }, $inc: { generation: 1, stateVersion: 1 } });
+    // Only a persisted, validated result is safe to resume after an unknown process death.
+    await this.jobs.updateMany({ runtimeVersion: 2, state: 'processing', leaseUntil: { $lte: now }, 'checkpoint.phase': 'validated_result' },
+      { $set: { state: 'dispatch_pending', outbox: true, dispatchAt: now, stage: 'recovering_result' }, $inc: { generation: 1, stateVersion: 1 }, $unset: { lease: '', leaseUntil: '' } });
+    // Unknown provider effects/legacy history are never replayed blindly.
+    await this.jobs.updateMany({ state: 'processing', leaseUntil: { $lte: now } }, { $set: { state: 'failed', stage: 'recovery_required', error: 'JOB_UNAVAILABLE', cleanupPending: true }, $inc: { generation: 1, stateVersion: 1 } });
     await this.jobs.updateMany({ state: { $nin: ['expired', 'deleted', 'deletion_pending'] }, $or: [{ expiresAt: { $lte: now } },
       { state: { $in: ['uploading', 'waiting_handler', 'dispatch_pending', 'queued', 'processing'] }, deadline: { $lte: now } }] }, {
       $set: { state: 'expired', outbox: false, cleanupPending: true }, $unset: { result: '', checksum: '' }, $inc: { generation: 1, stateVersion: 1 } });
@@ -298,11 +328,15 @@ export class CloudJobsService implements OnModuleInit {
       await this.cleanup(job).catch(() => undefined);
     }
   }
-  async process(id: string, assertWorker: () => Promise<void>) {
+  async process(id: string, assertWorker: () => Promise<void>, delivery?: { generation?: number; execution?: number }) {
+    if (this.poisoned) throw new Error('WORKER_UNHEALTHY');
     await assertWorker();
     const pending = await this.jobs.findOne({ _id: id, accepted: true, state: { $in: ['dispatch_pending', 'queued'] },
       deadline: { $gt: new Date() }, expiresAt: { $gt: new Date() } });
     if (!pending) return;
+    if (delivery && (delivery.generation !== pending.generation || delivery.execution !== (pending.executions ?? 0))) return;
+    const resumeOnly = (pending.checkpoint as any)?.phase === 'validated_result';
+    if (pending.runtimeVersion === 2 && ((pending.executions ?? 0) >= 3 && !resumeOnly || pending.dispatchAt && pending.dispatchAt > new Date() && pending.state === 'dispatch_pending')) return;
     if (!this.handlers.kinds().includes(pending.kind)) {
       await this.jobs.updateOne({ _id: id, generation: pending.generation, state: { $in: ['dispatch_pending', 'queued'] }, outbox: true },
         { $set: { state: 'waiting_handler' }, $inc: { stateVersion: 1 } });
@@ -310,8 +344,8 @@ export class CloudJobsService implements OnModuleInit {
     }
     const lease = randomUUID(), now = new Date();
     const job = await this.jobs.findOneAndUpdate({ _id: id, accepted: true, generation: pending.generation, state: { $in: ['dispatch_pending', 'queued'] },
-      deadline: { $gt: now }, expiresAt: { $gt: now } }, { $set: { state: 'processing', lease, leaseUntil: new Date(+now + 60_000), outbox: false },
-      $inc: { stateVersion: 1 }, $unset: { executionNeverStarted: '' } }, { returnDocument: 'after' });
+      deadline: { $gt: now }, expiresAt: { $gt: now } }, {
+      $inc: { stateVersion: 1, ...(pending.runtimeVersion === 2 && !resumeOnly ? { executions: 1 } : {}) }, $set: { state: 'processing', lease, leaseUntil: new Date(+now + 60_000), outbox: false, providerStarted: false }, $unset: { executionNeverStarted: '' } }, { returnDocument: 'after' });
     if (!job) return;
     const controller = new AbortController();
     const assertCurrent = async () => {
@@ -321,9 +355,9 @@ export class CloudJobsService implements OnModuleInit {
     };
     const heartbeat = setInterval(() => { void assertCurrent().then(() => this.jobs.updateOne({ _id: id, generation: job.generation, state: 'processing', lease },
       { $set: { leaseUntil: new Date(Date.now() + 60_000) } })).catch(() => controller.abort()); }, 10_000);
-    const timeout = setTimeout(() => controller.abort(), Math.max(1, Math.min(600_000, +job.deadline - Date.now())));
+    const timeout = setTimeout(() => controller.abort(), Math.max(1, Math.min(job.runtimeVersion === 2 ? 90_000 : 600_000, +job.deadline - Date.now())));
     try {
-      let text = ''; let ragResult: RagIndexResult | undefined;
+      let text = ''; let ragResult: RagIndexResult | undefined; let calendarResult: CalendarDocumentResult | undefined;
       for (const file of job.manifest.files) {
         await assertCurrent();
         const chunks: Buffer[] = [];
@@ -333,10 +367,32 @@ export class CloudJobsService implements OnModuleInit {
         }
         const context: JobExecutionContext = { version: 1, ownerId: job.ownerId, jobId: id, generation: job.generation, lease,
           deadline: +job.deadline, inputFingerprint: job.manifest.fingerprint, signal: controller.signal, assertCurrent,
-          checkpoint: async value => { await assertCurrent(); if (JSON.stringify(value).length > 16384) throw new Error('CHECKPOINT_TOO_LARGE');
-            await this.jobs.updateOne({ _id: id, generation: job.generation, state: 'processing', lease }, { $set: { checkpoint: value } }); } };
-        const output = await Promise.race([this.handlers.execute(job.kind, { text: Buffer.concat(chunks).toString('utf8'), fileId: file.fileId }, context),
-          new Promise<never>((_resolve, reject) => { controller.signal.addEventListener('abort', () => reject(new Error('JOB_CANCELLED')), { once: true }); })]) as { kind?: string; text?: string };
+          purpose: job.manifest.purpose, referenceTime: job.manifest.referenceTime, timezone: job.manifest.timezone,
+          resumeCheckpoint: job.checkpoint,
+          beforeProvider: async () => { await assertCurrent();
+            if (resumeOnly) throw new Error('JOB_FENCED');
+            const changed = await this.jobs.updateOne({ _id: id, generation: job.generation, state: 'processing', lease, providerStarted: false, leaseUntil: { $gt: new Date() } }, { $set: { providerStarted: true } });
+            if (!changed.modifiedCount) throw new Error('JOB_FENCED');
+          },
+          progress: async (stage, fraction) => { await assertCurrent();
+            if (!/^[a-z_]{1,40}$/.test(stage) || !Number.isFinite(fraction) || fraction < 0 || fraction >= 1) throw new Error('JOB_INPUT_INVALID');
+            const changed = await this.jobs.updateOne({ _id: id, generation: job.generation, state: 'processing', lease, leaseUntil: { $gt: new Date() } },
+              { $set: { stage }, $max: { progress: fraction }, $inc: { stateVersion: 1 } });
+            if (!changed.modifiedCount && !changed.matchedCount) throw new Error('JOB_FENCED');
+          },
+          checkpoint: async value => { await assertCurrent(); if (Buffer.byteLength(JSON.stringify(value)) > (job.manifest.purpose === 'calendar-draft' ? 1024 * 1024 : 16384)) throw new Error('CHECKPOINT_TOO_LARGE');
+            const changed = await this.jobs.updateOne({ _id: id, generation: job.generation, state: 'processing', lease, leaseUntil: { $gt: new Date() }, deadline: { $gt: new Date() } }, { $set: { checkpoint: value } });
+            if (!changed.matchedCount) throw new Error('JOB_FENCED'); } };
+        let settled = false;
+        const execution = this.handlers.execute(job.kind, { text: Buffer.concat(chunks).toString('utf8'), fileId: file.fileId }, context).finally(() => { settled = true; });
+        let abort: () => void = () => undefined;
+        let output: any;
+        try {
+          output = await Promise.race([execution, new Promise<never>((_resolve, reject) => {
+            abort = () => reject(new Error('JOB_CANCELLED')); controller.signal.addEventListener('abort', abort, { once: true });
+            if (controller.signal.aborted) abort();
+          })]);
+        } finally { controller.signal.removeEventListener('abort', abort); if (controller.signal.aborted && !settled) this.poisoned = true; }
         if (job.kind === 'rag.index') {
           const input = parseRagIndexInput({ text: Buffer.concat(chunks).toString('utf8') });
           ragResult = parseRagIndexResult(output);
@@ -345,28 +401,48 @@ export class CloudJobsService implements OnModuleInit {
             Date.parse(ragResult.expiresAt) <= Date.now() || Date.parse(ragResult.expiresAt) > Date.now() + DAY) throw new Error('JOB_RESULT_INVALID');
           continue;
         }
+        if (job.manifest.purpose === 'calendar-draft') {
+          calendarResult = parseCalendarDocumentResult(output);
+          const input = parseCalendarDocumentInput({ text: Buffer.concat(chunks).toString('utf8') });
+          // Revalidate full candidate schema, provenance and server binding, including resumed results.
+          const rebound = bindCalendarCandidates({ drafts: calendarResult.drafts.map(({ title, date, start, end, allDay, endDate, sourceRefs }) => ({ title, date, start, end, allDay, endDate, sourceRefs })), truncated: calendarResult.truncated },
+            input, job.manifest.referenceTime, job.manifest.timezone, calendarResult.provider, calendarResult.model);
+          if (JSON.stringify(rebound) !== JSON.stringify(calendarResult)) throw new Error('JOB_RESULT_INVALID');
+          continue;
+        }
         if (!output || output.kind !== 'extracted-text' || typeof output.text !== 'string') throw new Error('JOB_RESULT_INVALID');
         text += (text ? '\n\n' : '') + output.text;
         if (text.length > 50_000) throw new Error('JOB_RESULT_TOO_LARGE');
       }
       await assertCurrent();
-      const result = ragResult ?? { kind: 'extracted-text' as const, text };
-      const checksumText = ragResult ? JSON.stringify(ragResult) : text;
+      const result = calendarResult ?? ragResult ?? { kind: 'extracted-text' as const, text };
+      const checksumText = calendarResult || ragResult ? JSON.stringify(result) : text;
       const session = await this.connection.startSession();
       try {
         await session.withTransaction(async () => {
           const changed = await this.jobs.updateOne({ _id: id, generation: job.generation, state: 'processing', lease,
             leaseUntil: { $gt: new Date() }, deadline: { $gt: new Date() } }, { $set: { state: 'succeeded', progress: 1,
-              result, checksum: createHash('sha256').update(checksumText).digest('hex'),
+              result, checksum: createHash('sha256').update(checksumText).digest('hex'), stage: 'result_committed',
               expiresAt: new Date(Math.min(Date.now() + DAY, +job.createdAt + 2 * DAY)) }, $inc: { stateVersion: 1 } }, { session });
           if (!changed.modifiedCount) throw new Error('JOB_FENCED');
           await this.connection.db!.collection('document_job_completions').updateOne({ jobId: id, generation: job.generation }, {
             $setOnInsert: { ownerId: job.ownerId, jobId: id, generation: job.generation, resultVersion: job.stateVersion + 1, createdAt: new Date() } }, { upsert: true, session });
         });
       } finally { await session.endSession(); }
-    } catch {
-      await this.jobs.updateOne({ _id: id, generation: job.generation, state: 'processing', lease }, {
-        $set: { state: 'failed', error: 'JOB_UNAVAILABLE', cleanupPending: true }, $inc: { stateVersion: 1 } });
+    } catch (error) {
+      // withTransaction can return an uncertain ACK. Majority read-back precedes any recovery decision.
+      const current = await this.jobs.findOne({ _id: id }, { readConcern: { level: 'majority' } });
+      if (current?.state === 'succeeded' || current?.generation !== job.generation) return;
+      const definitiveRetry = error instanceof AiProviderError && !error.partial && error.code === 'RATE_LIMITED';
+      const delay = Math.max(500 + Math.floor(Math.random() * Math.min(30_000, 1000 * 2 ** (job.executions ?? 1))), definitiveRetry ? error.retryAfterMs ?? 60_000 : 0);
+      const retryAt = new Date(Date.now() + delay);
+      const resume = (current?.checkpoint as any)?.phase === 'validated_result';
+      const retry = job.runtimeVersion === 2 && (job.executions ?? 3) < 3 && retryAt < job.deadline && !controller.signal.aborted && (definitiveRetry || resume);
+      await this.jobs.updateOne({ _id: id, generation: job.generation, state: 'processing', lease, leaseUntil: { $gt: new Date() } }, retry ? {
+        $set: { state: 'dispatch_pending', stage: 'retry_scheduled', outbox: true, dispatchAt: retryAt, error: 'JOB_UNAVAILABLE' },
+        $inc: { generation: 1, stateVersion: 1 }, $unset: { lease: '', leaseUntil: '' },
+      } : { $set: { state: 'failed', stage: current?.providerStarted && (controller.signal.aborted || error instanceof AiProviderError && ['TIMEOUT', 'UNAVAILABLE', 'ABORTED'].includes(error.code)) ? 'provider_effect_unknown' : 'failed',
+        error: 'JOB_UNAVAILABLE', cleanupPending: true }, $inc: { stateVersion: 1 } });
     } finally {
       clearInterval(heartbeat); clearTimeout(timeout);
       const cleanupStates: State[] = [...terminal, 'deletion_pending'];

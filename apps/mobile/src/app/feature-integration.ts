@@ -3,7 +3,7 @@ import { DocumentJobError, type DocumentJobManifest, type DocumentPurpose } from
 import type { CloudJobRuntime } from '../features/document-jobs/cloud-job-runtime';
 import type { RagIndexClient } from '../features/documents/services/rag-index-service';
 
-export type FeatureCapabilities = { version: 1; chat: boolean; privateChat: boolean; ragIndex: boolean; ragAnswer: boolean;
+export type FeatureCapabilities = { version: 1; chat: boolean; privateChat: boolean; ragIndex: boolean; ragAnswer: boolean; calendarDraft?: boolean;
   provider: { id: string; model: string; blocked: boolean } | null; disclosureVersion: string };
 
 /** Token acquisition alone may refresh auth. Mutations are never passed to authorized(), hence never replayed. */
@@ -40,7 +40,7 @@ export type TextUploadPorts = { runtime: CloudJobRuntime; current(): boolean; id
 /** Shared exact-byte uploader, including bounded JSON envelope overhead for RAG. */
 export function createTextJobUploader(ports: TextUploadPorts) {
   let busy = false;
-  return async (text: string, purpose: Exclude<DocumentPurpose, 'calendar-draft'>, consentVersion: string, signal?: AbortSignal,
+  return async (text: string, purpose: DocumentPurpose, consentVersion: string, signal?: AbortSignal,
     source?: { documentId: string; version: number }) => {
     const check = () => { if (!ports.current() || signal?.aborted) throw new DocumentJobError('JOB_CANCELLED'); };
     if (busy) throw new DocumentJobError('JOB_CONFLICT');
