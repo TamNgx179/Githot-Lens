@@ -68,5 +68,8 @@ registry.register(createRagIndexHandler(embeddingProvider, app.get(RagIndexRepos
 - Image cố tình hỏng (thoát sau 3 s): kết quả `candidate_failed`, exit 1, bản `39258f9` vẫn chạy, readiness 200.
 - Tìm ra và sửa lỗi: `compose.candidate.yaml` bắt buộc `LENS_CANDIDATE_IMAGE` làm các lệnh compose khác (bước thay bản) lỗi; test giả lập không bắt được, CI preflight nay không bơm biến này nữa.
 - RAM thực tế: mongo ~232MiB, backend ~73MiB, worker ~73MiB, redis ~5MiB.
+- Công khai qua Caddy hệ thống (`LENS_EDGE=host-proxy`): `https://api.lens.githot.io.vn`, cert Let's Encrypt (hết hạn 21/01/2027), HSTS + nosniff, route cần đăng nhập trả 401, cổng 3100 không truy cập thẳng từ Internet. Deploy `39258f9 → f487a68` switched.
+- Rate limit `/v1/auth` sau proxy: header `RateLimit` cho thấy partition key theo IP client thật (máy kiểm thử ra Internet bằng 2 IP nhà mạng → 2 key riêng), không còn chung một key của proxy.
+- Lỗi tìm ra khi chạy thật: bỏ `LENS_ACME_EMAIL` khỏi compose env làm mọi lệnh compose lỗi (compose.prod.yaml vẫn nội suy biến của Caddy) → candidate_failed, bản active giữ nguyên; preflight nay bắt buộc giá trị giữ chỗ.
 
 Chưa có: FCM/thiết bị thật, provider Groq thật.

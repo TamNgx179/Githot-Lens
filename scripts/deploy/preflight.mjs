@@ -132,6 +132,8 @@ export function backendEnvIssues(env, fs, { edge = 'caddy' } = {}) {
 export function composeEnvIssues(env, fs) {
   const issues = [];
   if (env.LENS_EDGE && !['caddy', 'tunnel', 'host-proxy'].includes(env.LENS_EDGE)) issues.push('LENS_EDGE chỉ nhận caddy/tunnel/host-proxy');
+  // compose.prod.yaml interpolates these even when Caddy does not run; a missing value breaks every compose call.
+  for (const name of ['LENS_DOMAIN', 'LENS_ACME_EMAIL']) if (!env[name]) issues.push(`Thiếu ${name} (chế độ không dùng Caddy compose vẫn cần giá trị giữ chỗ)`);
   if (env.LENS_EDGE !== 'tunnel') {
     if (!env.LENS_DOMAIN || env.LENS_DOMAIN.includes('.example')) issues.push('LENS_DOMAIN phải là domain thật');
     // host-proxy: the host's proxy owns certificates, so only compose Caddy needs an ACME email.

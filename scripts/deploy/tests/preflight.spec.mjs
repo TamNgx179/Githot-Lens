@@ -100,7 +100,7 @@ test('tunnel edge: no caddy, backend only on loopback, relaxed public URL/AI req
   assert.match(backendEnvIssues({ JWT_ACCESS_SECRET: 's'.repeat(32) }).join(), /PUBLIC_AUTH_URL/);
   assert.match(backendEnvIssues({ JWT_ACCESS_SECRET: 's'.repeat(32), AI_PROVIDER: 'gemini' }, undefined, { edge: 'tunnel' }).join(), /GEMINI_API_KEY/);
   const fs = { exists: () => true, mode: () => 0o600 };
-  assert.deepEqual(composeEnvIssues({ LENS_EDGE: 'tunnel', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/backend.env' }, fs), []);
+  assert.deepEqual(composeEnvIssues({ LENS_EDGE: 'tunnel', LENS_DOMAIN: 'tunnel.invalid', LENS_ACME_EMAIL: 'x@tunnel.invalid', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/backend.env' }, fs), []);
   assert.match(composeEnvIssues({ LENS_EDGE: 'public', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs).join(), /LENS_EDGE/);
 });
 
@@ -117,6 +117,11 @@ test('host-proxy edge: public domain, HTTPS auth URL on that domain and one trus
   const fs = { exists: () => true, mode: () => 0o600 };
   assert.match(composeEnvIssues({ LENS_EDGE: 'host-proxy', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs).join(), /LENS_DOMAIN/);
   assert.deepEqual(publicUrlIssues(env, { LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'api.lens.vn' }), []);
-  assert.deepEqual(composeEnvIssues({ LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'api.lens.vn', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs), []);
+  assert.deepEqual(composeEnvIssues({ LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'api.lens.vn', LENS_ACME_EMAIL: 'unused@host-proxy.invalid', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs), []);
   assert.match(publicUrlIssues(env, { LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'other.lens.vn' }).join(), /LENS_DOMAIN/);
+});
+
+test('compose placeholders are required in every edge mode', () => {
+  const fs = { exists: () => true, mode: () => 0o600 };
+  assert.match(composeEnvIssues({ LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'api.lens.vn', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs).join(), /Thiếu LENS_ACME_EMAIL/);
 });
