@@ -23,7 +23,8 @@ let documents: ReturnType<typeof documentFixture>, chat: ReturnType<typeof chatF
 beforeEach(() => {
   documents = documentFixture(); chat = chatFixture();
   mockNative = null; AppState.currentState = 'active';
-  mockContext = { features: { ...documents.identity, epoch: 1, chat: chat.service, documents: documents.service, documentStore: documents.store, onStop: () => () => {} }, requestConsent: jest.fn(async () => null) };
+  mockContext = { features: { ...documents.identity, epoch: 1, chat: chat.service, documents: documents.service, documentStore: documents.store, onStop: () => () => {} }, requestConsent: jest.fn(async () => null),
+    setRagSelection: jest.fn(), setOpenPage: jest.fn(), setCalendarReview: jest.fn(), integration: null };
 });
 it('connects picker inspection to local native processing and exposes saved progress without cloud upload', async () => {
   mockNative = {
@@ -52,21 +53,18 @@ it('mounts the real Chat UI and saves a question locally without asking consent 
   expect(mockContext.requestConsent).not.toHaveBeenCalled();
   expect((await chat.service.list())).toHaveLength(1);
 });
-it('keeps text import usable without native OCR, and hands selected text to Chat only after review', async () => {
+it('keeps text import usable without native OCR and never converts document selection to ordinary chat', async () => {
   await documents.service.importText('Synthetic notes', 'Public selected text');
   await show(<IntegratedDocumentsScreen />);
   expect(screen.getByText('Attachments: up to 3 files · 25 MB/file · 50 pages/PDF. Native file import is waiting for integration.')).toBeTruthy();
   await fireEvent.press(await screen.findByRole('button', { name: 'Synthetic notes' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Use this page' }));
   expect(await chat.service.list()).toEqual([]);
-  expect(screen.getByText('Review selected content')).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: 'Save to Chat' }));
-  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('Chat'));
-  const conversations = await chat.service.list();
-  expect((await chat.service.read(conversations[0].id)).turns[0]).toMatchObject({ status: 'queued', prompt: expect.stringContaining('Public selected text') });
+  expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('index them before asking'), 'info');
+  expect(mockNavigate).not.toHaveBeenCalled(); expect(await chat.service.list()).toEqual([]);
   expect(mockContext.requestConsent).not.toHaveBeenCalled();
 });
-it('shows Thanh original documents layout without injected picker or cloud panels even with native capability', async () => {
+it('preserves Thanh documents text layout without configured adapters', async () => {
   mockNative = { getCapabilities: () => ({ sdkInt: 36, ocr: true, pdfRender: true }) };
   await show(<IntegratedDocumentsScreen />);
   expect(screen.getByText('Import text')).toBeTruthy();
@@ -74,4 +72,10 @@ it('shows Thanh original documents layout without injected picker or cloud panel
   expect(screen.queryByRole('button', { name: 'Add file' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Process on device' })).toBeNull();
   expect(screen.queryByText('Cloud processing')).toBeNull();
+});
+it('mounts Thanh native import panel through root-supplied tools without uploading', async () => {
+  mockContext.integration = { native: { importTools: { pickFiles: jest.fn(async () => []), createController: () => ({ importAll: jest.fn(), resume: jest.fn(), cancel: jest.fn() }) } }, online: null };
+  await show(<IntegratedDocumentsScreen />);
+  expect(screen.getByRole('button', { name: 'Choose files' })).toBeTruthy();
+  expect(screen.getByText('Import text')).toBeTruthy(); expect(mockContext.requestConsent).not.toHaveBeenCalled();
 });

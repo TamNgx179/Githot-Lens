@@ -3,7 +3,7 @@ import { DocumentJobError, parseDocumentJobUpload, type CloudJobAction, type Doc
 type Response = { ok: boolean; status: number; json(): Promise<unknown> };
 export type CloudFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: unknown; signal: AbortSignal }) => Promise<Response>;
 export function createCloudJobApi(options: { baseUrl: string; current(): boolean; token(): Promise<string | null>;
-  fetch: CloudFetch; openInput(uri: string): Promise<unknown>; sha256?(text: string): Promise<string>; allowHttp?: boolean }): CloudJobAction & { capabilities(): Promise<{ available: boolean; mediaTypes: string[] }> } {
+  fetch: CloudFetch; openInput(uri: string): Promise<unknown>; sha256?(text: string): Promise<string>; allowHttp?: boolean; signal?(): AbortSignal }): CloudJobAction & { capabilities(): Promise<{ available: boolean; intakeAvailable?: boolean; mediaTypes: string[] }> } {
   const url = new URL(options.baseUrl);
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && options.allowHttp)) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error('INVALID_API_URL');
   const base = options.baseUrl.replace(/\/$/, '') + '/v1/document-jobs';
@@ -12,7 +12,11 @@ export function createCloudJobApi(options: { baseUrl: string; current(): boolean
     check(); const token = await options.token(); check();
     if (!token) throw new DocumentJobError('JOB_PERMISSION_REQUIRED');
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15_000);
+    const parent = options.signal?.(), abort = () => controller.abort();
+    parent?.addEventListener('abort', abort, { once: true });
+    if (parent?.aborted) controller.abort();
     try {
+      if (controller.signal.aborted) throw new DocumentJobError('JOB_CANCELLED');
       const response = await options.fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`,
         'Content-Type': binary ? 'application/octet-stream' : 'application/json' }, signal: controller.signal,
         ...(input !== undefined ? { body: binary ? input : JSON.stringify(input) } : {}) });
@@ -26,7 +30,7 @@ export function createCloudJobApi(options: { baseUrl: string; current(): boolean
           typeof retryAt === 'string' && Number.isFinite(Date.parse(retryAt)) ? retryAt : null);
       }
       return value;
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); parent?.removeEventListener('abort', abort); }
   };
   const segment = (id: string) => { if (!/^[a-f0-9-]{36}$/i.test(id)) throw new DocumentJobError('JOB_INPUT_INVALID'); return '/' + id; };
   const snapshot = (value: any): DocumentJobSnapshot => {
@@ -45,9 +49,16 @@ export function createCloudJobApi(options: { baseUrl: string; current(): boolean
     remove: async id => snapshot(await request(segment(id), 'DELETE')),
     result: async id => {
       const value = await request(segment(id) + '/result');
-      if (!value || value.mode !== 'remote' || value.version !== 1 || value.jobId !== id || value.output?.kind !== 'extracted-text' ||
-        typeof value.output.text !== 'string' || value.output.text.length > 50_000 || !Number.isSafeInteger(value.resultVersion) || value.resultVersion < 1 ||
-        !/^[a-f0-9]{64}$/.test(value.checksum) || !options.sha256 || await options.sha256(value.output.text) !== value.checksum) throw new DocumentJobError('JOB_UNAVAILABLE');
+      const output = value?.output;
+      const rag = output?.kind === 'rag-index' && typeof output.documentId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(output.documentId) &&
+        Number.isSafeInteger(output.version) && output.version > 0 && Number.isSafeInteger(output.chunkCount) && output.chunkCount > 0 && output.chunkCount <= 100 &&
+        Number.isSafeInteger(output.dimensions) && output.dimensions > 0 && output.dimensions <= 65_536 && typeof output.embeddingModel === 'string' &&
+        output.embeddingModel.length > 0 && output.embeddingModel.length <= 256 && Number.isFinite(Date.parse(output.expiresAt)) && typeof output.reused === 'boolean';
+      const text = output?.kind === 'extracted-text' && typeof output.text === 'string' && output.text.length <= 50_000;
+      if (!value || value.mode !== 'remote' || value.version !== 1 || value.jobId !== id || !(rag || text) ||
+        !Number.isSafeInteger(value.resultVersion) || value.resultVersion < 1 || !/^[a-f0-9]{64}$/.test(value.checksum) || !options.sha256 ||
+        await options.sha256(rag ? JSON.stringify({ kind: output.kind, documentId: output.documentId, version: output.version, chunkCount: output.chunkCount,
+          embeddingModel: output.embeddingModel, dimensions: output.dimensions, expiresAt: output.expiresAt, reused: output.reused }) : output.text) !== value.checksum) throw new DocumentJobError('JOB_UNAVAILABLE');
       check();
       return value as DocumentJobResult;
     },

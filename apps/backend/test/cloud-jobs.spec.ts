@@ -27,11 +27,13 @@ async function until(test: () => Promise<boolean>, ms = 15000) {
   while (!await test()) { if (Date.now() > deadline) throw new Error('Condition did not become true'); await sleep(20); }
 }
 const manifest = (text = 'synthetic public text', count = 1, purpose: JobManifest['purpose'] = 'extract-text'): JobManifest => {
-  const value: JobManifest = { version: 1, clientRequestId: randomUUID(), fingerprint: '', purpose, confirmed: true, consentVersion: 'synthetic-v1',
+  if (purpose === 'rag-index') text = ragText(text);
+  const value: JobManifest = { version: 1, clientRequestId: randomUUID(), fingerprint: '', purpose, confirmed: true, consentVersion: purpose === 'rag-index' ? 'rag-demo-v1' : 'synthetic-v1',
     referenceTime: new Date().toISOString(), timezone: 'UTC', files: Array.from({ length: count }, () => ({ fileId: randomUUID(), mediaType: 'text/plain',
       byteLength: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex') })) };
   value.fingerprint = manifestFingerprint(value); return value;
 };
+const ragText = (text: string) => JSON.stringify({ documentId: 'synthetic-doc', version: 1, consentId: 'synthetic', chunks: [{ chunkId: 'chunk', page: 1, text, checksum: createHash('sha256').update(text).digest('hex') }] });
 
 describe('cloud admission + shared runtime with real Mongo replica set / isolated Redis', () => {
   let app: INestApplication, mongo: MongoMemoryReplSet, jobs: CloudJobsService, calendar: CalendarService, quota: CalendarQuota;
@@ -41,6 +43,7 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
   const config = Object.assign(new CalendarConfig(), { enabled: true, clientId: 'synthetic', clientSecret: 'synthetic',
     key: randomBytes(32).toString('hex'), redisUrl: process.env.CALENDAR_TEST_REDIS_URL || '', webhookUrl: '', projectPerMinute: 10000, connectionPerMinute: 1000 });
   beforeAll(async () => {
+    process.env.LENS_RAG_INDEX_ENABLED = 'true';
     if (process.env.CALENDAR_TEST_ISOLATED !== 'true' || !config.redisUrl) throw new Error('Use the isolated Redis backend test runner.');
     mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 }, binary: { version: '7.0.24' } });
     const auth = Object.assign(new Configuration(), { mongoUri: mongo.getUri('lens_cloud_test'), jwtSecret: randomBytes(48).toString('base64url') });
@@ -54,11 +57,13 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
     for (const kind of ['document.process', 'rag.index'] as const) handlers.register({ kind, version: 1,
       parse: input => input as { text: string }, parseResult: value => value as { kind: 'extracted-text'; text: string },
       async run(input, context) { handlerCalls++; await context.assertCurrent();
+        if (kind === 'rag.index') { const batch = JSON.parse(input.text); await sleep(100); return { kind: 'rag-index', documentId: batch.documentId,
+          version: batch.version, chunkCount: batch.chunks.length, embeddingModel: 'synthetic:test', dimensions: 2, reused: false, expiresAt: new Date(Date.now() + 60000).toISOString() } as any; }
         return hold ? hold(input, context) : (await sleep(100), { kind: 'extracted-text' as const, text: input.text }); }, async cleanup() { cleanupCalls++; } });
     const uri = new URL(config.redisUrl); const connection = { host: uri.hostname, port: Number(uri.port), db: 0 };
     queue = new Queue('lens-jobs', { connection }); events = new QueueEvents('lens-jobs', { connection }); await events.waitUntilReady();
   });
-  afterAll(async () => { await worker?.stop(); await events?.close(); await queue?.close(); await app?.close(); await mongo?.stop(); });
+  afterAll(async () => { delete process.env.LENS_RAG_INDEX_ENABLED; await worker?.stop(); await events?.close(); await queue?.close(); await app?.close(); await mongo?.stop(); });
   beforeEach(async () => {
     await worker?.stop(); worker = undefined; hold = undefined; handlerCalls = 0; calendarCalls = 0; Object.assign(config, { enabled: true });
     await queue.obliterate({ force: true }); // This queue is only in this invocation's disposable Redis container.
@@ -69,7 +74,7 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
     .send({ email: `cloud-${randomUUID()}@example.invalid`, password: 'Synthetic-cloud-password-2026!' }).expect(201)).body; }
   async function prepare(owner: string, input = manifest()) {
     const snapshot = await jobs.create(owner, input);
-    for (const file of input.files) await jobs.upload(owner, snapshot.jobId, file.fileId, Readable.from(['synthetic public text']));
+    for (const file of input.files) await jobs.upload(owner, snapshot.jobId, file.fileId, Readable.from([input.purpose === 'rag-index' ? ragText('synthetic public text') : 'synthetic public text']));
     return { snapshot, input };
   }
   const withoutHandlers = () => new CloudJobsService(jobs.connection, new DocumentJobHandlerRegistry());
