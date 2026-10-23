@@ -10,11 +10,14 @@ import { fileURLToPath } from 'node:url';
 
 const PRIVATE_SERVICES = ['mongo', 'mongo-init', 'redis'];
 /** Set by compose files themselves; anything else in backend/worker env must come from the prod env file. */
-const COMPOSE_SET_KEYS = new Set(['HOST', 'PORT', 'MONGODB_URI', 'REDIS_URL', 'NODE_ENV']);
+const COMPOSE_SET_KEYS = new Set(['HOST', 'PORT', 'MONGODB_URI', 'REDIS_URL', 'NODE_ENV', 'NODE_OPTIONS']);
 export const PREFLIGHT_MARKER = 'LENS_PREFLIGHT_MARKER';
 
-/** Checks the merged `docker compose config --format json` of compose.yaml + deploy/compose.prod.yaml. */
-export function composeIssues(config) {
+/**
+ * Checks the merged `docker compose config --format json` of compose.yaml + deploy/compose.prod.yaml.
+ * `edge: 'tunnel'` (deploy/compose.tunnel.yaml): no Caddy; backend may publish on loopback only.
+ */
+export function composeIssues(config, { edge = 'caddy' } = {}) {
   const issues = [];
   const services = config?.services ?? {};
   const networks = config?.networks ?? {};
@@ -29,7 +32,9 @@ export function composeIssues(config) {
   const backend = services.backend;
   if (!backend) issues.push('Thiếu service backend');
   else {
-    if (backend.ports?.length) issues.push('backend không publish port ra host; đi qua Caddy');
+    if (edge === 'tunnel') {
+      if ((backend.ports ?? []).some(p => p.host_ip !== '127.0.0.1')) issues.push('backend chỉ được publish trên 127.0.0.1 (SSH tunnel)');
+    } else if (backend.ports?.length) issues.push('backend không publish port ra host; đi qua Caddy');
     if (backend.environment?.NODE_ENV !== 'production') issues.push('backend cần NODE_ENV=production');
     if (!/^redis:\/\/:[^@]+@/.test(backend.environment?.REDIS_URL ?? '')) issues.push('backend REDIS_URL phải có mật khẩu');
   }
@@ -42,7 +47,9 @@ export function composeIssues(config) {
   }
   if (!JSON.stringify(services.redis?.command ?? '').includes('--requirepass')) issues.push('redis cần --requirepass');
   const caddy = services.caddy;
-  if (!caddy) issues.push('Thiếu service caddy (TLS)');
+  if (edge === 'tunnel') {
+    if (caddy) issues.push('Chế độ tunnel không chạy caddy (80/443 thuộc hệ thống khác)');
+  } else if (!caddy) issues.push('Thiếu service caddy (TLS)');
   else {
     const published = (caddy.ports ?? []).map(p => Number(p.published));
     if (published.some(p => p !== 80 && p !== 443) || !published.includes(443)) issues.push('caddy chỉ được publish 80/443');
@@ -74,9 +81,10 @@ export function parseEnv(text) {
  * Production backend env. `fs` is injectable for tests: { exists(path), mode(path) } where mode
  * returns permission bits or undefined when the platform has no POSIX modes.
  */
-export function backendEnvIssues(env, fs) {
+export function backendEnvIssues(env, fs, { edge = 'caddy' } = {}) {
   const issues = [];
-  const required = ['MONGODB_URI', 'JWT_ACCESS_SECRET', 'PUBLIC_AUTH_URL', 'WEB_ORIGINS', 'AI_PROVIDER'];
+  // Tunnel demo: compose sets MONGODB_URI, there is no public auth URL/web origin, AI may stay off.
+  const required = edge === 'tunnel' ? ['JWT_ACCESS_SECRET'] : ['MONGODB_URI', 'JWT_ACCESS_SECRET', 'PUBLIC_AUTH_URL', 'WEB_ORIGINS', 'AI_PROVIDER'];
   for (const name of required) if (!env[name]) issues.push(`Thiếu ${name}`);
   if (env.JWT_ACCESS_SECRET && env.JWT_ACCESS_SECRET.length < 32) issues.push('JWT_ACCESS_SECRET cần ≥32 ký tự');
   for (const name of ['PUBLIC_AUTH_URL', 'GOOGLE_OAUTH_REDIRECT_URI', 'CALENDAR_WEBHOOK_URL']) {
@@ -102,7 +110,7 @@ export function backendEnvIssues(env, fs) {
     if (env.AI_FALLBACK_PROVIDER !== 'groq' || provider === 'groq') issues.push('AI_FALLBACK_PROVIDER chỉ nhận groq khi provider chính là gemini/codex');
     else for (const name of ['GROQ_API_KEY', 'GROQ_MODEL']) if (!env[name]) issues.push(`AI_FALLBACK_PROVIDER=groq cần ${name}`);
   }
-  for (const name of ['AI_PROVIDER_CALLS_PER_DAY', 'AI_USER_CALLS_PER_DAY']) {
+  for (const name of provider ? ['AI_PROVIDER_CALLS_PER_DAY', 'AI_USER_CALLS_PER_DAY'] : []) {
     if (!env[name] || !(Number(env[name]) > 0)) issues.push(`${name} cần > 0 ở production (chặn vượt budget)`);
   }
   if (env.FCM_ENABLED === 'true') {
@@ -116,8 +124,11 @@ export function backendEnvIssues(env, fs) {
 /** Compose-level env (deploy/.env.prod) and host secret files. */
 export function composeEnvIssues(env, fs) {
   const issues = [];
-  if (!env.LENS_DOMAIN || env.LENS_DOMAIN.includes('.example')) issues.push('LENS_DOMAIN phải là domain thật');
-  if (!env.LENS_ACME_EMAIL || env.LENS_ACME_EMAIL.includes('.example')) issues.push('LENS_ACME_EMAIL phải là email thật');
+  if (env.LENS_EDGE && !['caddy', 'tunnel'].includes(env.LENS_EDGE)) issues.push('LENS_EDGE chỉ nhận caddy/tunnel');
+  if (env.LENS_EDGE !== 'tunnel') {
+    if (!env.LENS_DOMAIN || env.LENS_DOMAIN.includes('.example')) issues.push('LENS_DOMAIN phải là domain thật');
+    if (!env.LENS_ACME_EMAIL || env.LENS_ACME_EMAIL.includes('.example')) issues.push('LENS_ACME_EMAIL phải là email thật');
+  }
   if (!env.REDIS_PASSWORD || env.REDIS_PASSWORD.length < 32) issues.push('REDIS_PASSWORD cần ≥32 ký tự');
   const backendEnv = env.LENS_BACKEND_ENV_FILE;
   if (!backendEnv || !isAbsolute(backendEnv)) issues.push('LENS_BACKEND_ENV_FILE phải là đường dẫn tuyệt đối');
@@ -155,7 +166,8 @@ function run(root) {
     if (lent) copyFileSync(resolve(root, 'apps/backend/.env.example'), devEnv);
     let result;
     try {
-      result = spawnSync('docker', ['compose', '-f', 'compose.yaml', '-f', 'deploy/compose.prod.yaml', '-f', 'deploy/compose.candidate.yaml',
+      const tunnel = process.argv.includes('--tunnel') ? ['-f', 'deploy/compose.tunnel.yaml'] : [];
+      result = spawnSync('docker', ['compose', '-f', 'compose.yaml', '-f', 'deploy/compose.prod.yaml', ...tunnel, '-f', 'deploy/compose.candidate.yaml',
         '--profile', 'calendar', '--profile', 'candidate', 'config', '--format', 'json'], {
       cwd: root, encoding: 'utf8', windowsHide: true,
       env: { ...process.env, REDIS_PASSWORD: 'x'.repeat(32), LENS_DOMAIN: 'ci.invalid', LENS_ACME_EMAIL: 'ci@ci.invalid',
@@ -166,15 +178,15 @@ function run(root) {
       rmSync(prodEnv, { force: true });
     }
     if (result.status !== 0) issues.push('docker compose config lỗi: ' + (result.stderr || '').split('\n')[0]);
-    else issues.push(...composeIssues(JSON.parse(result.stdout)));
+    else issues.push(...composeIssues(JSON.parse(result.stdout), { edge: process.argv.includes('--tunnel') ? 'tunnel' : 'caddy' }));
   }
   const backendEnv = argument('--env');
   if (backendEnv) {
     const env = parseEnv(readFileSync(backendEnv, 'utf8'));
-    issues.push(...backendEnvIssues(env, realFs));
     const composeEnvPath = argument('--compose-env');
+    const composeEnv = composeEnvPath ? parseEnv(readFileSync(composeEnvPath, 'utf8')) : {};
+    issues.push(...backendEnvIssues(env, realFs, { edge: composeEnv.LENS_EDGE }));
     if (composeEnvPath) {
-      const composeEnv = parseEnv(readFileSync(composeEnvPath, 'utf8'));
       issues.push(...composeEnvIssues(composeEnv, realFs));
       if (env.AI_PROVIDER === 'codex') issues.push(...codexFileIssues(resolve(composeEnv.CODEX_AUTH_DIR || '/opt/githot-lens/secrets/codex', 'auth.json'), realFs));
     }

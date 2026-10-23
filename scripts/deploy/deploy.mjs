@@ -11,6 +11,11 @@ import { fileURLToPath } from 'node:url';
 import { parseEnv } from './preflight.mjs';
 
 export const COMPOSE_FILES = ['-f', 'compose.yaml', '-f', 'deploy/compose.prod.yaml', '-f', 'deploy/compose.candidate.yaml'];
+
+/** LENS_EDGE=tunnel adds the shared-VPS overlay (no Caddy, loopback-only backend). */
+export function composeFiles(composeEnv) {
+  return composeEnv.LENS_EDGE === 'tunnel' ? [...COMPOSE_FILES, '-f', 'deploy/compose.tunnel.yaml'] : COMPOSE_FILES;
+}
 /** Pinned reference only: a moving tag cannot be rolled back to reliably. */
 const IMAGE = /^[a-z0-9][a-z0-9._/-]{0,200}(:[A-Za-z0-9._-]{1,128})?(@sha256:[a-f0-9]{64})?$/;
 const READINESS = 'fetch("http://127.0.0.1:3000/v1/health/readiness").then(r=>r.json()).then(j=>process.exit(j.status==="ready"?0:1)).catch(()=>process.exit(1))';
@@ -45,7 +50,8 @@ export async function deploy({ image, composeEnv, io }) {
   if (issue) return { outcome: 'invalid_image', message: issue };
   const previous = composeEnv.LENS_BACKEND_IMAGE;
   if (previous === image) return { outcome: 'unchanged', active: image };
-  const compose = (args, env = {}) => io.docker(['compose', ...COMPOSE_FILES, '--env-file', io.composeEnvPath, ...args], env);
+  const files = composeFiles(composeEnv);
+  const compose = (args, env = {}) => io.docker(['compose', ...files, '--env-file', io.composeEnvPath, ...args], env);
   const candidateEnv = { LENS_CANDIDATE_IMAGE: image };
 
   if (io.docker(['image', 'inspect', image]).status !== 0) {

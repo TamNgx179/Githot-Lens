@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendRelease, deploy, imageIssue, memAvailableMb, megabytes, withActiveImage } from '../deploy.mjs';
+import { appendRelease, composeFiles, deploy, imageIssue, memAvailableMb, megabytes, withActiveImage } from '../deploy.mjs';
 
 const NEW = 'ghcr.io/team/githot-lens-backend:new-sha';
 const OLD = 'ghcr.io/team/githot-lens-backend:old-sha';
@@ -12,7 +12,7 @@ function harness({ fail = () => false, memory = 1024, worker = true, local = tru
   const io = {
     composeEnvPath: 'deploy/.env.prod',
     docker(args, env = {}) {
-      const call = { args, env, line: args.filter((a) => !['-f', 'compose.yaml', 'deploy/compose.prod.yaml', 'deploy/compose.candidate.yaml', '--env-file', 'deploy/.env.prod'].includes(a)).join(' ') };
+      const call = { args, env, line: args.filter((a) => !['-f', 'compose.yaml', 'deploy/compose.prod.yaml', 'deploy/compose.candidate.yaml', 'deploy/compose.tunnel.yaml', '--env-file', 'deploy/.env.prod'].includes(a)).join(' ') };
       calls.push(call);
       if (call.line.startsWith('image inspect')) return { status: local ? 0 : 1 };
       if (call.line.includes('ps --status running -q worker')) return { status: 0, stdout: worker ? 'abc\n' : '' };
@@ -103,4 +103,13 @@ test('helpers: meminfo, sizes, env rewrite keeps secrets, release catalog ≤5',
   let releases = [];
   for (let i = 0; i < 7; i++) releases = appendRelease(releases, { image: `i${i}` });
   assert.deepEqual(releases.map((r) => r.image), ['i6', 'i5', 'i4', 'i3', 'i2']);
+});
+
+test('LENS_EDGE=tunnel adds the loopback-only overlay to every compose call', async () => {
+  assert.ok(!composeFiles({}).includes('deploy/compose.tunnel.yaml'));
+  assert.ok(composeFiles({ LENS_EDGE: 'tunnel' }).includes('deploy/compose.tunnel.yaml'));
+  const h = harness();
+  await run(h, NEW, { LENS_BACKEND_IMAGE: OLD, LENS_EDGE: 'tunnel' });
+  const composeCalls = h.calls.filter((c) => c.args[0] === 'compose');
+  assert.ok(composeCalls.length > 0 && composeCalls.every((c) => c.args.includes('deploy/compose.tunnel.yaml')));
 });

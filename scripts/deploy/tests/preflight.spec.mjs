@@ -83,3 +83,22 @@ test('backend env: groq as provider or opt-in fallback needs its own key/model',
   assert.match(backendEnvIssues({ ...goodEnv, AI_PROVIDER: 'groq' }).join(), /AI_PROVIDER=groq cần GROQ_MODEL/);
   assert.match(backendEnvIssues({ ...goodEnv, AI_PROVIDER: 'groq', GROQ_API_KEY: 'k', GROQ_MODEL: 'm', AI_FALLBACK_PROVIDER: 'groq' }).join(), /chỉ nhận groq khi provider chính/);
 });
+
+test('tunnel edge: no caddy, backend only on loopback, relaxed public URL/AI requirements', () => {
+  const config = prodCompose();
+  delete config.services.caddy;
+  config.services.backend.ports = [{ host_ip: '127.0.0.1', published: '3100', target: 3000 }];
+  assert.deepEqual(composeIssues(config, { edge: 'tunnel' }), []);
+  config.services.backend.ports = [{ host_ip: '0.0.0.0', published: '3100', target: 3000 }];
+  assert.match(composeIssues(config, { edge: 'tunnel' }).join(), /127\.0\.0\.1/);
+  config.services.backend.ports = [];
+  config.services.caddy = { ports: [{ published: '443' }] };
+  assert.match(composeIssues(config, { edge: 'tunnel' }).join(), /không chạy caddy/);
+  assert.match(composeIssues(prodCompose(), { edge: 'tunnel' }).join(), /không chạy caddy/);
+  assert.deepEqual(backendEnvIssues({ JWT_ACCESS_SECRET: 's'.repeat(32) }, undefined, { edge: 'tunnel' }), []);
+  assert.match(backendEnvIssues({ JWT_ACCESS_SECRET: 's'.repeat(32) }).join(), /PUBLIC_AUTH_URL/);
+  assert.match(backendEnvIssues({ JWT_ACCESS_SECRET: 's'.repeat(32), AI_PROVIDER: 'gemini' }, undefined, { edge: 'tunnel' }).join(), /GEMINI_API_KEY/);
+  const fs = { exists: () => true, mode: () => 0o600 };
+  assert.deepEqual(composeEnvIssues({ LENS_EDGE: 'tunnel', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/backend.env' }, fs), []);
+  assert.match(composeEnvIssues({ LENS_EDGE: 'public', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs).join(), /LENS_EDGE/);
+});
