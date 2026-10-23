@@ -98,3 +98,18 @@ Giống tunnel về compose, nhưng proxy của host phục vụ `LENS_DOMAIN` q
 chung một hạn mức rate limit `/v1/auth` (1 người spam chặn đăng nhập của tất cả). Không đặt `TRUST_PROXY_HOPS` khi
 cổng API truy cập thẳng được, vì client có thể giả `X-Forwarded-For`. Proxy phải giữ SSE không buffer (`flush_interval -1`),
 HSTS, và không log query string, giống `deploy/Caddyfile`.
+
+### Codex với Docker rootless
+
+Đăng nhập một phiên riêng cho Lens (không chép `auth.json` của tiến trình khác: refresh token xoay vòng sẽ đăng xuất một bên):
+
+```bash
+CODEX_HOME=<secrets>/codex codex login --device-auth      # người giữ tài khoản xác nhận mã trên trình duyệt
+# Container chạy bằng user node (uid 1000) → trên host là một subuid; chuyển quyền bằng container tạm:
+docker run --rm -v <secrets>/codex:/d --user 0 <backend-image> sh -c 'chown -R 1000:1000 /d && chmod 711 /d && chmod 600 /d/auth.json'
+```
+
+711 cho phép preflight kiểm file tồn tại/quyền 600 mà không liệt kê được thư mục. Backend env: `AI_PROVIDER=codex`,
+`CODEX_MODEL`, `CODEX_REASONING_EFFORT` (chat dùng `low`), `CODEX_AUTH_FILE=/run/secrets/codex/auth.json`,
+`AI_USER_CALLS_PER_DAY`/`AI_PROVIDER_CALLS_PER_DAY` > 0. Đổi env không đổi image thì recreate:
+`docker compose … up -d --no-deps --force-recreate backend worker`.
