@@ -57,17 +57,31 @@ node scripts/deploy/deploy.mjs --image ghcr.io/<owner>/githot-lens-backend:<sha>
 
 ### Workflow GitHub (`.github/workflows/deploy.yml`)
 
-Chạy tay (`workflow_dispatch`) với SHA đã nằm trên main; job deploy dùng môi trường `production` (bật Required
-reviewers trên GitHub). Cần chủ repo cấu hình **secrets** — chưa cấu hình, chưa chạy lần nào:
+Tự chạy khi workflow **Verify code and store rules** đạt trên `main` (push của chính repo, không từ fork/PR), hoặc chạy tay
+(`workflow_dispatch`) với SHA đã nằm trên main. Job `image` build và đẩy `ghcr.io/<owner>/githot-lens-backend:<sha>`;
+job `deploy` (môi trường `production`) gửi code đúng commit và chạy candidate deploy trên VPS, rồi smoke test URL công khai.
 
-| Secret | Nội dung |
-| --- | --- |
-| `VPS_HOST`, `VPS_USER` | Host/user SSH dành riêng cho deploy (trong nhóm `docker`) |
-| `VPS_SSH_KEY` | Private key riêng cho deploy, không dùng lại key cá nhân |
-| `VPS_KNOWN_HOSTS` | Dòng `ssh-keyscan` của VPS, kiểm fingerprint bằng tay trước khi lưu |
+Deploy key bị khóa bằng forced command `deploy/ci-deploy.sh` (cài ngoài cây code, vd `/srv/githot-lens/bin/ci-deploy`):
 
-Trên VPS cần clone repo tại `/opt/githot-lens/app` (deploy key read-only) để có compose/script đúng commit.
-Token GHCR chỉ sống trong job, truyền qua stdin rồi `docker logout`.
+```
+command="/srv/githot-lens/bin/ci-deploy",restrict ssh-ed25519 AAAA... githot-lens-ci
+```
+
+Key chỉ chạy được `repo <sha>` (nhận `git archive` qua stdin, thay cây code nguyên khối), `login <actor>` (token GHCR qua
+stdin), `deploy <image của repo này đúng sha của cây code>`, `logout`. Không shell, không port forwarding; lộ secret cũng
+không chạy được lệnh tùy ý hay image lạ.
+
+Chủ repo cấu hình (chỉ owner/admin làm được):
+
+| Loại | Tên | Giá trị |
+| --- | --- | --- |
+| Environment | `production` | Bật *Required reviewers* nếu muốn duyệt tay từng lần deploy |
+| Secret | `VPS_HOST`, `VPS_USER` | Host và user deploy (Docker rootless) |
+| Secret | `VPS_SSH_KEY` | Private key của deploy key ở trên |
+| Secret | `VPS_KNOWN_HOSTS` | Dòng known_hosts của VPS (kiểm fingerprint trước khi lưu) |
+| Variable | `LENS_PUBLIC_URL` | Vd `https://api.lens.githot.io.vn` cho smoke test |
+
+Nếu image GHCR để private, token của job deploy (packages: read) được truyền qua stdin để VPS pull rồi `docker logout`.
 
 Rollback thủ công/catalog đầy đủ và diễn tập là việc tuần 5.
 
