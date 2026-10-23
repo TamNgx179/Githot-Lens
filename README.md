@@ -13,9 +13,9 @@
 
 Calendar có source cấp quyền Android riêng, chọn lịch sở hữu, đọc cache, tạo/sửa sự kiện thường có xác nhận và worker Redis/BullMQ chạy riêng. Google sign-in vẫn chỉ xác thực Lens. Kết nối Google thật cần cấu hình và kiểm thử sau cấp quyền, test giả lập không thay nghiệm thu provider.
 
-Chat và Tài liệu được nối vào navigation và SQLite theo owner/phiên đăng nhập; hỗ trợ lưu câu hỏi local, nhập text và xem/sửa nội dung. Các file AI của Phát và Chat/Tài liệu của Thanh đã được trả về bản trước lượt tích hợp. Root hiện không mount ChatModule hoặc tự chạy queue gửi AI; Chat API/consent/provider safety chờ chủ feature bàn giao, không vá thay bên trong feature. Tài liệu hiển thị UI gốc Thanh; panel picker/OCR/cloud bổ sung không được mount, mã integration tại root vẫn được giữ.
+Chat và Tài liệu dùng UI gốc của Thanh, SQLite theo owner/phiên đăng nhập. Composition root của Tâm nối picker/OCR, trạng thái thiết bị, gửi trang đã kiểm vào cloud và SSE chat có disclosure/consent. Chat backend mặc định tắt bằng `LENS_CHAT_ENABLED`; thiếu cấu hình online vẫn dùng được local. Không sửa thay thuật toán/UI bên trong feature của Thanh/Phát.
 
-Worker chung có admission/quota/outbox cho job cloud và tổng concurrency tối đa 3 cho Calendar/tài liệu/RAG. Backend nhận text đã kiểm tra dù chưa có processor: lưu `waiting_handler` bền vững tối đa 24 giờ từ create, chỉ dispatch sang Redis khi có handler đúng loại. Không có kết quả giả hay gọi AI tự động; PDF/ảnh chưa có inspector vẫn bị từ chối. App chưa có màn submit cloud. RAG thật, processor tuần 3, provider/device benchmark và release vẫn chưa hoàn tất. Xem [bàn giao tích hợp tuần 2](docs/week2-integration.md).
+Worker chung có admission/quota/outbox và tổng concurrency tối đa 3 cho Calendar/tài liệu/RAG. Thiếu processor thì intake text lưu `waiting_handler` tối đa 24 giờ, không giả thành công. RAG demo có typed JSON/result và đăng ký handler vào worker hiện có khi bật cấu hình; hỏi đáp vẫn khóa mặc định chờ kiểm định relevance của Phát. Raw PDF/ảnh cloud, processor tài liệu thật, benchmark và release chưa được nghiệm thu. Xem [bàn giao tích hợp mới](docs/tam-feature-integration-handoff.md); [bàn giao intake trước đó](docs/week2-integration.md) ghi phạm vi lịch sử.
 
 Project chưa được nghiệm thu bản release hoặc sẵn sàng phát hành Google Play.
 

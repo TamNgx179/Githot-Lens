@@ -1,5 +1,7 @@
 # Bàn giao phần Tâm — tích hợp tuần 2
 
+> Phạm vi lịch sử trước lượt nối feature mới. Trạng thái composition/UI adapters và cổng cấu hình hiện tại xem [bàn giao tích hợp mới](tam-feature-integration-handoff.md). Các câu “chưa mount/chưa có màn submit” bên dưới mô tả bản intake cũ, không phải kết luận cho bản tích hợp mới.
+
 ## Phạm vi và trạng thái
 
 Cập nhật phạm vi intake ngày 20/10/2026. Tài liệu này bàn giao phần của **Tâm**, không xác nhận hoàn thành UI/OCR của Thanh hay AI/CI/CD của Phát.
