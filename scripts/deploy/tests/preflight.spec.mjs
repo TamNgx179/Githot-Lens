@@ -117,5 +117,6 @@ test('host-proxy edge: public domain, HTTPS auth URL on that domain and one trus
   const fs = { exists: () => true, mode: () => 0o600 };
   assert.match(composeEnvIssues({ LENS_EDGE: 'host-proxy', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs).join(), /LENS_DOMAIN/);
   assert.deepEqual(publicUrlIssues(env, { LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'api.lens.vn' }), []);
+  assert.deepEqual(composeEnvIssues({ LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'api.lens.vn', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs), []);
   assert.match(publicUrlIssues(env, { LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'other.lens.vn' }).join(), /LENS_DOMAIN/);
 });

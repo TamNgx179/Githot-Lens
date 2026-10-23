@@ -134,7 +134,8 @@ export function composeEnvIssues(env, fs) {
   if (env.LENS_EDGE && !['caddy', 'tunnel', 'host-proxy'].includes(env.LENS_EDGE)) issues.push('LENS_EDGE chỉ nhận caddy/tunnel/host-proxy');
   if (env.LENS_EDGE !== 'tunnel') {
     if (!env.LENS_DOMAIN || env.LENS_DOMAIN.includes('.example')) issues.push('LENS_DOMAIN phải là domain thật');
-    if (!env.LENS_ACME_EMAIL || env.LENS_ACME_EMAIL.includes('.example')) issues.push('LENS_ACME_EMAIL phải là email thật');
+    // host-proxy: the host's proxy owns certificates, so only compose Caddy needs an ACME email.
+    if (env.LENS_EDGE !== 'host-proxy' && (!env.LENS_ACME_EMAIL || env.LENS_ACME_EMAIL.includes('.example'))) issues.push('LENS_ACME_EMAIL phải là email thật');
   }
   if (!env.REDIS_PASSWORD || env.REDIS_PASSWORD.length < 32) issues.push('REDIS_PASSWORD cần ≥32 ký tự');
   const backendEnv = env.LENS_BACKEND_ENV_FILE;
