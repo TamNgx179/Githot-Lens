@@ -107,6 +107,12 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 | BR-45 | Provider chọn bằng cấu hình server (`AI_PROVIDER` = `gemini` hoặc `codex`), không do mobile gửi lên; đổi provider không đổi contract chat/job/RAG. Credential Codex (token đăng nhập ChatGPT kiểu Hermes) chỉ nằm trên server demo, không commit/log/queue/mobile/ảnh MR; hết hạn thì thành viên phụ trách đăng nhập lại. |
 | BR-46 | Codex chỉ dùng như model provider qua AiProvider interface: không chạy Codex agent shell/tools/sandbox hay worker thứ hai trên server; tool-call vẫn theo allowlist/schema Lens và user confirm. Hết lượt plan (429) thì pause/báo lỗi, không retry vòng lặp; có thể chủ động chuyển `AI_PROVIDER` sang Gemini cho phần demo còn lại. |
 
+### Bổ sung worker recovery — 23/10/2026
+
+[Đặc tả worker recovery và kế hoạch tuần 3](worker-recovery-spec.md) bổ sung BR-11/14/27/43/44 và AC-08/09/10: durable retry budget, checkpoint resume, unknown-commit reconciliation, worker health, bounded shutdown/replacement và process fault tests. Đây là yêu cầu cần triển khai, không xác nhận các mục đã đạt.
+
+Với **cloud document/RAG**, giới hạn là tối đa **3 executions tổng cộng gồm lần đầu**, tính chung retry/fallback; diễn đạt “retry ≤3” ở AC-10 không cho phép lần gọi thứ tư. Calendar giữ retry/cycle và unknown-write policy riêng ở BR-34, không bị thay bởi giới hạn cloud này. Restart/queue reconstruction/manual retry không được reset budget để né giới hạn. Bản intake 24h/execution 10 phút hiện tại phải được đối chiếu và chuyển đổi theo giới hạn job 15 phút/provider ≤90 giây trong spec, không coi hiện trạng là yêu cầu mới.
+
 ## 5. Tình huống biên (Edge cases)
 
 | Mã | Tình huống | Xử lý |

@@ -180,12 +180,14 @@ RAG: Thanh có chunking/provenance tests; Phát có POC embedding/truy xuất tr
 
 | Người | Công việc | Đầu ra |
 | --- | --- | --- |
-| Tâm | Confirm/journal/lịch đích/timezone; processor cloud/lease/retry/deadline/result | Draft lưu native; job dài hoàn tất, tests restart/stale writer/retry ≤3 |
+| Tâm | Confirm/journal/lịch đích/timezone; hoàn thiện cloud durable budget/due time, lease/fencing, checkpoint resume, deadline/result; ghép processor đúng owner; worker health và bounded shutdown/recovery | Draft lưu native; job thật hoàn tất; tests kill/restart/Redis loss/unknown commit/stale writer; cloud tổng ≤3 executions gồm lần đầu, shared active ≤3 |
 | Thanh | PDF chữ/quét/render/OCR, edit content; queue mobile và xử lý file/RAM lỗi | Bộ PDF lỗi/đúng, tiến độ/hủy/release tài nguyên; chat nhận SelectedContent |
 | Phát | CD candidate/mount/start/readiness, provider safety; push FE/BE binding/quyền/token | Candidate fail giữ active; Notifications tests và UI denied/unconfigured |
 | Nam | Lập data inventory/data flow; soạn Privacy Policy và Terms bản đầu; tạo manifest ca mẫu và validator offline nhỏ | Bảng local/server/provider/TTL/xóa có chủ feature xác nhận; policy Draft có nguồn/ngày và unknown; validator + tests ID trùng/thiếu trường, không tự gọi AI |
 
 RAG: Thanh có UI tài liệu/indexing/citation + chat caller; Phát có index idempotent/retrieval/allowlist và cleanup hooks; Tâm ghép handler thật. Đầu ra: tests độc lập và kiểm không vượt tổng 3 active.
+
+Bổ sung ngày 23/10: theo [worker recovery spec](worker-recovery-spec.md), ưu tiên retry/resume → health/stop có giới hạn → processor thật → fault/E2E evidence. PR #16 đã merge phần nối, không đồng nghĩa tuần 3 đã nghiệm thu. Ở baseline main32a2e81, document job hết lease chuyển failed và processor còn thiếu; nhánh tuần3 bổ sung phần này, bằng chứng/giới hạn trong [bàn giao](tam-week3-worker-handoff.md). Tâm tự chốt hợp đồng và làm orchestration text -> bản nháp lịch, dùng exports OCR/SelectedContent và AiGateway đã có, không chờ Thanh/Phát chốt lại hoặc tự viết lại module hai bạn. Phát giữ Compose/CD, Thanh/Phát nghiệm thu phần sở hữu; không đổi deadline hai bạn. Không copy concurrency/budget5 của Listing. WR-AC-01–09 là checklist bổ sung, chưa tự đánh dấu live đạt.
 
 ## Tuần 4 — Demo end-to-end
 
