@@ -1,5 +1,6 @@
 import { DocumentError, type DocumentStore, type LocalDocument } from '../types/document.types';
 import { validatePages } from '../services/text-ingestion';
+import { validateEditorDrafts } from '../services/document-editor-draft';
 
 /** Compatible subset of expo-sqlite; root owns connection and migration registration. */
 export interface FeatureSqliteConnection {
@@ -108,6 +109,7 @@ export class DocumentSqliteStore implements DocumentStore {
       !Array.isArray(document.pages)) throw new DocumentError('INVALID_DOCUMENT');
     if (document.pages.length) validatePages(document.pages);
     if (document.pages.some((page) => page.page > document.pageCount || typeof page.text !== 'string')) throw new DocumentError('INVALID_DOCUMENT');
+    if (document.editorDrafts !== undefined) validateEditorDrafts(document.editorDrafts, document.pages.map((page) => page.page), document.version);
     if (document.sourceChecksum !== undefined && !/^[a-f0-9]{64}$/.test(document.sourceChecksum)) throw new DocumentError('INVALID_CHECKSUM');
     if (document.status === 'ready' && (document.pages.length !== document.pageCount || document.nextPage !== document.pageCount + 1)) {
       throw new DocumentError('INCOMPLETE_DOCUMENT');

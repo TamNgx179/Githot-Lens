@@ -27,6 +27,7 @@ export interface RagIndexClient {
 }
 
 export type RagIndexPhase = 'not_indexed' | 'preparing' | 'indexing' | 'ready' | 'failed' | 'stale' | 'cleanup_pending';
+type CleanupResult = 'removed' | 'cleanup_pending' | 'nothing_to_remove';
 
 export interface RagIndexState {
   documentId: string;
@@ -35,6 +36,8 @@ export interface RagIndexState {
   chunkCount?: number;
   expiresAt?: number;
   errorCode?: string;
+  /** Exact original pages included in this index; changing selection requires new consent. */
+  pages?: number[];
 }
 
 export interface RagIndexServiceOptions {
@@ -55,6 +58,8 @@ export class RagIndexService {
   private readonly states = new Map<string, RagIndexState>();
   private readonly active = new Map<string, AbortController>();
   private readonly listeners = new Set<() => void>();
+  private epoch = 0;
+  private readonly removals = new Map<string, Promise<CleanupResult>>();
 
   constructor(private readonly options: RagIndexServiceOptions) {}
 
@@ -67,29 +72,33 @@ export class RagIndexService {
   async state(documentId: string): Promise<RagIndexState> {
     this.check();
     const document = await this.options.documents.read(documentId);
-    const saved = this.states.get(documentId);
+    const stored = this.states.get(documentId);
+    const saved = stored ? { ...stored, ...(stored.pages ? { pages: [...stored.pages] } : {}) } : undefined;
     if (!saved) return { documentId, version: document.version, phase: 'not_indexed' };
-    if (saved.version !== document.version) return { ...saved, version: document.version, phase: 'stale' };
+    if (saved.version !== document.version) return { ...saved, version: document.version, phase: saved.phase === 'cleanup_pending' ? 'cleanup_pending' : 'stale' };
     if (saved.phase === 'ready' && saved.expiresAt !== undefined && saved.expiresAt <= this.options.now()) {
       return { ...saved, phase: 'stale', errorCode: 'INDEX_EXPIRED' };
     }
-    return { ...saved };
+    return { ...saved, ...(saved.pages ? { pages: [...saved.pages] } : {}) };
   }
 
   /** True only when a question may be asked against this exact version right now. */
-  async canAsk(documentId: string, version: number): Promise<boolean> {
+  async canAsk(documentId: string, version: number, pages?: readonly number[]): Promise<boolean> {
     const state = await this.state(documentId);
-    return state.phase === 'ready' && state.version === version;
+    return state.phase === 'ready' && state.version === version &&
+      (!pages || (!!state.pages && pages.length === state.pages.length &&
+        new Set(pages).size === pages.length && pages.every((page) => state.pages!.includes(page))));
   }
 
   async index(consent: RagIndexConsent): Promise<RagIndexState> {
     this.check();
+    consent = { ...consent, pages: [...consent.pages] };
     const { documentId, version } = consent;
-    if (this.active.has(documentId)) throw new DocumentError('INDEX_BUSY');
+    if (this.active.has(documentId) || this.removals.has(documentId)) throw new DocumentError('INDEX_BUSY');
     this.validateConsent(consent);
     const controller = new AbortController();
     this.active.set(documentId, controller);
-    this.set({ documentId, version, phase: 'preparing' });
+    this.set({ documentId, version, pages: [...consent.pages], phase: 'preparing' });
     try {
       const content = await this.options.documents.select(documentId, version, consent.pages);
       this.ensureCurrent(controller.signal, consent);
@@ -97,23 +106,24 @@ export class RagIndexService {
         ownerId: this.options.session.ownerId, consentId: consent.id, sha256: this.options.sha256, signal: controller.signal,
       });
       this.ensureCurrent(controller.signal, consent);
-      this.set({ documentId, version, phase: 'indexing', chunkCount: batch.chunks.length });
+      this.set({ documentId, version, pages: [...consent.pages], phase: 'indexing', chunkCount: batch.chunks.length });
       const result = await this.options.client.submit(batch, controller.signal);
       this.ensureCurrent(controller.signal, consent);
       await this.ensureLatestVersion(documentId, version);
+      this.ensureCurrent(controller.signal, consent);
       return this.set({
-        documentId, version, chunkCount: batch.chunks.length,
+        documentId, version, pages: [...consent.pages], chunkCount: batch.chunks.length,
         phase: result.status === 'ready' ? 'ready' : 'indexing',
         ...(result.expiresAt !== undefined ? { expiresAt: result.expiresAt } : {}),
       });
     } catch (error) {
       const code = controller.signal.aborted ? 'CANCELLED' : error instanceof DocumentError ? error.code : 'INDEX_FAILED';
-      if (this.options.session.isCurrent()) {
-        this.set({ documentId, version, phase: code === 'DOCUMENT_CHANGED' ? 'stale' : 'failed', errorCode: code });
+      if (this.options.session.isCurrent() && this.active.get(documentId) === controller) {
+        this.set({ documentId, version, pages: [...consent.pages], phase: code === 'DOCUMENT_CHANGED' ? 'stale' : 'failed', errorCode: code });
       }
       throw new DocumentError(code);
     } finally {
-      this.active.delete(documentId);
+      if (this.active.get(documentId) === controller) this.active.delete(documentId);
     }
   }
 
@@ -127,6 +137,8 @@ export class RagIndexService {
     const controller = new AbortController();
     const remote = await this.options.client.status({ documentId, version: saved.version }, controller.signal);
     this.check();
+    await this.ensureLatestVersion(documentId, saved.version);
+    if (this.states.get(documentId) !== saved) return this.state(documentId);
     if (remote.status === 'missing') return this.set({ ...saved, phase: 'not_indexed', errorCode: 'INDEX_MISSING' });
     if (remote.status === 'failed') return this.set({ ...saved, phase: 'failed', errorCode: remote.errorCode ?? 'INDEX_FAILED' });
     return this.set({ ...saved, phase: remote.status, ...(remote.expiresAt !== undefined ? { expiresAt: remote.expiresAt } : {}) });
@@ -140,8 +152,21 @@ export class RagIndexService {
    * Call after a document is edited or deleted locally. Local state is dropped first so no new
    * question can use the old index; remote removal is acknowledged separately.
    */
-  async forget(documentId: string): Promise<'removed' | 'cleanup_pending' | 'nothing_to_remove'> {
+  async forget(documentId: string): Promise<CleanupResult> {
+    this.check();
+    const pending = this.removals.get(documentId);
+    if (pending) return pending;
+    // Reserve cleanup before notifying observers, which may try to start a replacement.
+    const operation = Promise.resolve().then(() => this.removeIndex(documentId));
+    this.removals.set(documentId, operation);
+    try { return await operation; }
+    finally { if (this.removals.get(documentId) === operation) this.removals.delete(documentId); }
+  }
+
+  private async removeIndex(documentId: string): Promise<CleanupResult> {
+    const epoch = this.epoch;
     this.cancel(documentId);
+    this.active.delete(documentId);
     const saved = this.states.get(documentId);
     this.states.delete(documentId);
     this.emit();
@@ -150,13 +175,14 @@ export class RagIndexService {
       await this.options.client.remove({ documentId }, new AbortController().signal);
       return 'removed';
     } catch {
-      if (this.options.session.isCurrent()) this.set({ ...saved, phase: 'cleanup_pending', errorCode: 'REMOTE_DELETE_PENDING' });
+      if (this.options.session.isCurrent() && this.epoch === epoch && !this.states.has(documentId)) this.set({ ...saved, phase: 'cleanup_pending', errorCode: 'REMOTE_DELETE_PENDING' });
       return 'cleanup_pending';
     }
   }
 
   /** Logout/owner switch: cancel everything and forget all local index state. */
   reset(): void {
+    this.epoch += 1;
     for (const controller of this.active.values()) controller.abort();
     this.active.clear();
     this.states.clear();
@@ -189,9 +215,9 @@ export class RagIndexService {
   }
 
   private set(state: RagIndexState): RagIndexState {
-    this.states.set(state.documentId, { ...state });
+    this.states.set(state.documentId, { ...state, ...(state.pages ? { pages: [...state.pages] } : {}) });
     this.emit();
-    return { ...state };
+    return { ...state, ...(state.pages ? { pages: [...state.pages] } : {}) };
   }
 
   private emit(): void {

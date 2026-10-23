@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { describe, it, expect } from '@jest/globals';
 import { HttpException } from '@nestjs/common';
 import { AiGateway } from '../src/features/ai/ai-gateway.service.js';
+import { readBudgetPolicy } from '../src/features/ai/ai-budget.js';
 import { AiProviderError } from '../src/features/ai/ai-provider.error.js';
 import { DEFAULT_TIMEOUTS, type AiConfig } from '../src/features/ai/ai.config.js';
 import type { AiEvent, AiProvider, AiRequest, AiToolDefinition } from '../src/features/ai/ai.types.js';
@@ -14,6 +15,8 @@ import { CHAT_LIMITS, type ChatEnvelope } from '../src/features/chat/chat.contra
 import { buildRagMessages, escapeSourceText, extractCitations, RAG_INSTRUCTIONS } from '../src/features/chat/chat-prompt.js';
 import { formatSseFrame } from '../src/features/chat/chat-sse.js';
 import { ChatService } from '../src/features/chat/chat.service.js';
+import { CALENDAR_DRAFT_TOOL, toolDateContext } from '../src/features/chat/chat-tools.js';
+import { assertToolDefinitions } from '../src/features/ai/tool-calls.js';
 import type { ChatRagRetriever } from '../src/features/chat/chat.ports.js';
 import type { ChatStreamDto } from '../src/features/chat/dto/chat-stream.dto.js';
 
@@ -22,6 +25,7 @@ const config: AiConfig = {
   provider: 'fake', timeouts: DEFAULT_TIMEOUTS,
   gemini: { apiKey: '', model: '', embeddingModel: '', baseUrl: '' },
   codex: { authFile: '', model: '', baseUrl: '', tokenUrl: '', clientId: '' },
+  budget: readBudgetPolicy({}), redisUrl: '',
 };
 
 class ScriptedProvider implements AiProvider {
@@ -91,6 +95,8 @@ describe('chat stream envelope', () => {
     expect(provider.requests[0].messages).toEqual([{ role: 'user', text: 'Xin chào' }]);
     expect(provider.requests[0].instructions).not.toContain('Xin chào');
     expect(provider.requests[0].tools).toBeUndefined();
+    // Per-user AI budget is keyed by the session owner, never by client payload.
+    expect(provider.requests[0].ownerId).toBe(principal.userId);
   });
 
   it('SSE frame is single-line JSON with event and id fields', () => {
@@ -135,6 +141,17 @@ describe('chat stream envelope', () => {
     expect(frames.map((f) => f.type)).toEqual(['accepted', 'delta', 'tool_call', 'complete']);
     expect(frames[2]).toMatchObject({ callId: 'call-1', name: 'propose_calendar_draft', arguments: { title: 'Họp nhóm' } });
     expect(provider.requests[0].tools).toEqual([TOOL]);
+    // Tools get an absolute date so relative phrases resolve to the right year; plain chat does not.
+    expect(provider.requests[0].instructions).toMatch(/Hôm nay là \w+, \d{4}-\d{2}-\d{2}/);
+  });
+
+  it('calendar draft tool is a valid definition whose arguments match the mobile draft fields', async () => {
+    expect(() => assertToolDefinitions([CALENDAR_DRAFT_TOOL])).not.toThrow();
+    expect(Object.keys(CALENDAR_DRAFT_TOOL.parameters.properties).sort()).toEqual(['allDay', 'date', 'end', 'endDate', 'start', 'title']);
+    expect(toolDateContext(new Date('2026-10-23T18:30:00Z'))).toBe('Hôm nay là Saturday, 2026-10-24 (múi giờ Asia/Ho_Chi_Minh).');
+    const plain = setup();
+    await collect(plain.service);
+    expect(plain.provider.requests[0].instructions).not.toContain('Hôm nay là');
   });
 
   it('tool proposals from a failing stream are dropped; unknown tools fail the answer', async () => {

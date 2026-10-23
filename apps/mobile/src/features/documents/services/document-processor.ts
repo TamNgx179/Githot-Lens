@@ -72,6 +72,9 @@ export class DocumentProcessor {
         this.check(controller.signal);
       }
       document = await this.commit(document, { status: 'processing', errorCode: undefined });
+      // Publish the durable document ID before OCR starts, so cancel/failure on the first
+      // page can resume this record instead of inserting a second document.
+      this.options.onProgress?.(cloneDocument(document));
       for (let page = document.nextPage; page <= document.pageCount; page += 1) {
         this.check(controller.signal);
         const state = await this.options.sampleDevice();

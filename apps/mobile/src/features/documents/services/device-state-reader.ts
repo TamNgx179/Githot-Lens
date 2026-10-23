@@ -1,6 +1,21 @@
 import type { DeviceState, ThermalStatus } from './device-policy';
 import type { LensDocumentsBinding } from './native-binding';
 
+/** Connectivity class only. null fields mean the reading is unavailable, not offline. */
+export interface NetworkState {
+  connected: boolean | null;
+  transport: 'wifi' | 'cellular' | 'ethernet' | 'other' | 'none' | null;
+  metered: boolean | null;
+}
+
+/** One local reading for warnings; it never authorizes upload or changes processing limits. */
+export interface DeviceStatusSnapshot {
+  state: DeviceState;
+  availableStorageBytes: number | null;
+  network: NetworkState;
+}
+
+const TRANSPORTS: readonly NonNullable<NetworkState['transport']>[] = ['wifi', 'cellular', 'ethernet', 'other', 'none'];
 const THERMAL: readonly ThermalStatus[] = ['none', 'light', 'moderate', 'severe', 'critical', 'emergency', 'shutdown'];
 
 function finitePositive(value: unknown): number | null {
@@ -43,4 +58,28 @@ export function createDeviceSampler(options: DeviceStateReaderOptions): () => Pr
 /** Free bytes in app cache, or null when unknown. Unknown is treated as "not enough" by callers. */
 export function readAvailableStorage(binding: LensDocumentsBinding | null): number | null {
   try { return finitePositive(binding?.getAvailableStorageBytes()); } catch { return null; }
+}
+
+/** Missing method (older build), throwing binder or malformed values all read as unknown. */
+export function readNetworkState(binding: LensDocumentsBinding | null): NetworkState {
+  let raw: unknown = null;
+  try { raw = binding?.getNetworkState?.() ?? null; } catch { raw = null; }
+  const value = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  const transport = typeof value.transport === 'string' && TRANSPORTS.includes(value.transport as NetworkState['transport'] & string)
+    ? value.transport as NetworkState['transport'] : null;
+  return {
+    connected: typeof value.connected === 'boolean' ? value.connected : null,
+    transport,
+    metered: typeof value.metered === 'boolean' ? value.metered : null,
+  };
+}
+
+/** `readStatus` for DeviceStatusBanner: device, free storage and connectivity in one local sample. */
+export function createDeviceStatusReader(options: DeviceStateReaderOptions): () => Promise<DeviceStatusSnapshot> {
+  const sample = createDeviceSampler(options);
+  return async () => ({
+    state: await sample(),
+    availableStorageBytes: readAvailableStorage(options.binding),
+    network: readNetworkState(options.binding),
+  });
 }

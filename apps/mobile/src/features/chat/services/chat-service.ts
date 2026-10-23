@@ -93,11 +93,32 @@ export class ChatService {
     return cloneConversation(conversation);
   }
 
+  /** Saving a composer never grants consent, creates a request ID or calls a provider. */
+  async saveDraft(conversationId: string, text: string, rag?: ChatRagSelection & { name?: string }, expectedRevision?: number): Promise<Conversation> {
+    rag = rag ? { ...rag } : undefined;
+    validatePrompt(text);
+    validateRagSelection(rag);
+    if (rag?.name !== undefined && (typeof rag.name !== 'string' || rag.name.length > 200)) throw new ChatError('INVALID_DRAFT');
+    const conversation = await this.read(conversationId);
+    if (expectedRevision !== undefined && conversation.revision !== expectedRevision) throw new ChatError('CONVERSATION_CHANGED');
+    if (conversation.turns.some((turn) => turn.status === 'streaming')) throw new ChatError('CHAT_BUSY');
+    return this.commit(conversation, { composerDraft: { text, ...(rag ? { rag: { ...rag } } : {}), savedAt: this.options.now() }, title: conversation.title || text.trim().slice(0, 80) });
+  }
+
+  async discardDraft(conversationId: string, expectedRevision?: number): Promise<void> {
+    const conversation = await this.read(conversationId);
+    if (expectedRevision !== undefined && conversation.revision !== expectedRevision) throw new ChatError('CONVERSATION_CHANGED');
+    if (conversation.turns.some((turn) => turn.status === 'streaming')) throw new ChatError('CHAT_BUSY');
+    if (conversation.composerDraft) await this.commit(conversation, { composerDraft: undefined });
+  }
+
   /** `rag` binds the question to one local document version; it is fixed for the life of the turn. */
-  async queue(conversationId: string, prompt: string, rag?: ChatRagSelection): Promise<ChatTurn> {
+  async queue(conversationId: string, prompt: string, rag?: ChatRagSelection, expectedRevision?: number): Promise<ChatTurn> {
+    rag = rag ? { ...rag } : undefined;
     validatePrompt(prompt);
     validateRagSelection(rag);
     const conversation = await this.read(conversationId);
+    if (expectedRevision !== undefined && conversation.revision !== expectedRevision) throw new ChatError('CONVERSATION_CHANGED');
     if (conversation.turns.length >= CHAT_LIMITS.turnsPerConversation) throw new ChatError('HISTORY_LIMIT');
     if (conversation.turns.some((turn) => turn.status === 'queued' || turn.status === 'streaming')) throw new ChatError('PENDING_TURN');
     const turn: ChatTurn = {
@@ -107,7 +128,7 @@ export class ChatService {
     };
     if (!turn.id || !turn.requestId) throw new ChatError('INVALID_REQUEST_ID');
     await this.commit(conversation, {
-      turns: [...conversation.turns, turn], title: conversation.title || prompt.trim().slice(0, 80),
+      turns: [...conversation.turns, turn], title: conversation.title || prompt.trim().slice(0, 80), composerDraft: undefined,
     });
     return cloneConversation({ ...conversation, turns: [turn] }).turns[0];
   }

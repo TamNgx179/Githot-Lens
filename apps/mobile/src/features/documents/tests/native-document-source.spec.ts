@@ -1,5 +1,5 @@
 import { selectDevicePolicy, type DeviceState } from '../services/device-policy';
-import { createDeviceSampler, readAvailableStorage, toDeviceState } from '../services/device-state-reader';
+import { createDeviceSampler, createDeviceStatusReader, readAvailableStorage, readNetworkState, toDeviceState } from '../services/device-state-reader';
 import { DocumentProcessor } from '../services/document-processor';
 import { readCapabilities, type LensDocumentsBinding } from '../services/native-binding';
 import { createNativeDocumentSource } from '../services/native-document-source';
@@ -141,5 +141,17 @@ describe('device state reader', () => {
     expect(readCapabilities(fakeBinding().binding)).toEqual({ sdkInt: 34, pdfRender: true, pdfTextLayer: false, ocr: true, thermalStatus: true });
     expect(readCapabilities(null)).toMatchObject({ pdfRender: false, ocr: false });
     expect(readCapabilities(fakeBinding({ getCapabilities: () => ({ ocr: 'true' }) }).binding).ocr).toBe(false);
+  });
+
+  it('reads connectivity class defensively, including builds without the native method', async () => {
+    expect(readNetworkState(fakeBinding({ getNetworkState: () => ({ connected: true, transport: 'cellular', metered: true }) }).binding))
+      .toEqual({ connected: true, transport: 'cellular', metered: true });
+    const unknown = { connected: null, transport: null, metered: null };
+    expect(readNetworkState(fakeBinding().binding)).toEqual(unknown);
+    expect(readNetworkState(null)).toEqual(unknown);
+    expect(readNetworkState(fakeBinding({ getNetworkState: () => { throw new Error('binder died'); } }).binding)).toEqual(unknown);
+    expect(readNetworkState(fakeBinding({ getNetworkState: () => ({ connected: 'yes', transport: 'satellite', metered: 1 }) }).binding)).toEqual(unknown);
+    const status = await createDeviceStatusReader({ binding: fakeBinding({ getNetworkState: () => ({ connected: false, transport: 'none', metered: null }) }).binding, isForeground: () => true })();
+    expect(status).toEqual({ state: { ...standard }, availableStorageBytes: 5e9, network: { connected: false, transport: 'none', metered: null } });
   });
 });

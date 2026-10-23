@@ -8,6 +8,7 @@ import {
   type SelectedContent,
 } from '../types/document.types';
 import { ingestText, normalizeDocumentText, selectPages, validatePages, validateDocumentText } from './text-ingestion';
+import { validateEditorDrafts } from './document-editor-draft';
 
 export interface DocumentServiceOptions {
   store: DocumentStore;
@@ -52,9 +53,34 @@ export class DocumentService {
     return cloneDocument(document);
   }
 
-  async editPage(id: string, version: number, number: number, text: string): Promise<LocalDocument> {
+  async saveEditorDraft(id: string, version: number, page: number, text: string, expectedRevision?: number): Promise<LocalDocument> {
     const document = await this.read(id);
     if (document.version !== version) throw new DocumentError('DOCUMENT_VERSION_CHANGED');
+    if (expectedRevision !== undefined && document.revision !== expectedRevision) throw new DocumentError('DOCUMENT_CHANGED');
+    if (document.status === 'processing') throw new DocumentError('DOCUMENT_BUSY');
+    if (!document.pages.some((item) => item.page === page)) throw new DocumentError('PAGE_NOT_READY');
+    const editorDrafts = [...(document.editorDrafts ?? []).filter((draft) => draft.page !== page),
+      { page, baseVersion: version, text, savedAt: this.options.now() }].sort((a, b) => a.page - b.page);
+    validateEditorDrafts(editorDrafts, document.pages.map((item) => item.page), version);
+    return this.replace(document, { editorDrafts });
+  }
+
+  async discardEditorDraft(id: string, page: number, expectedRevision?: number): Promise<LocalDocument> {
+    const document = await this.read(id);
+    if (expectedRevision !== undefined && document.revision !== expectedRevision) throw new DocumentError('DOCUMENT_CHANGED');
+    if (document.status === 'processing') throw new DocumentError('DOCUMENT_BUSY');
+    const drafts = (document.editorDrafts ?? []).filter((draft) => draft.page !== page);
+    if (drafts.length === (document.editorDrafts?.length ?? 0)) return document;
+    return this.replace(document, { editorDrafts: drafts.length ? drafts : undefined });
+  }
+
+  async editPage(id: string, version: number, number: number, text: string,
+    options?: { expectedRevision?: number; consumeEditorDraft?: boolean }): Promise<LocalDocument> {
+    options = options ? { ...options } : undefined;
+    const document = await this.read(id);
+    if (document.version !== version) throw new DocumentError('DOCUMENT_VERSION_CHANGED');
+    if (options?.consumeEditorDraft && (!Number.isSafeInteger(options.expectedRevision) || options.expectedRevision! < 1)) throw new DocumentError('INVALID_REVISION');
+    if (options?.expectedRevision !== undefined && document.revision !== options.expectedRevision) throw new DocumentError('DOCUMENT_CHANGED');
     if (document.status === 'processing') throw new DocumentError('DOCUMENT_BUSY');
     const index = document.pages.findIndex((page) => page.page === number);
     if (index < 0) throw new DocumentError('PAGE_NOT_READY');
@@ -62,7 +88,12 @@ export class DocumentService {
     // Empty pages are allowed when correcting OCR; selected content must remain nonempty.
     const pages = document.pages.map((page, offset) => offset === index ? { ...page, text: normalized, method: 'edited' as const } : page);
     validatePages(pages);
-    const next = { ...document, pages, version: version + 1, revision: document.revision + 1, updatedAt: this.options.now() };
+    const drafts = options?.consumeEditorDraft ? (document.editorDrafts ?? []).filter((draft) => draft.page !== number) : document.editorDrafts ?? [];
+    return this.replace(document, { pages, version: version + 1, editorDrafts: drafts.length ? drafts : undefined });
+  }
+
+  private async replace(document: LocalDocument, changes: Partial<LocalDocument>): Promise<LocalDocument> {
+    const next = { ...document, ...changes, revision: document.revision + 1, updatedAt: this.options.now() };
     this.check();
     if (!await this.options.store.replace(next, document.revision)) throw new DocumentError('DOCUMENT_CHANGED');
     this.check();

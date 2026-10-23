@@ -7,6 +7,13 @@ export interface DocumentPage {
   method: 'text' | 'ocr' | 'edited';
 }
 
+export interface DocumentEditorDraft {
+  page: number;
+  baseVersion: number;
+  text: string;
+  savedAt: number;
+}
+
 export interface LocalDocument {
   id: string;
   ownerId: string;
@@ -22,6 +29,8 @@ export interface LocalDocument {
   updatedAt: number;
   errorCode?: string;
   sourceChecksum?: string;
+  /** Local-only corrections; never included in selected content until explicitly applied. */
+  editorDrafts?: DocumentEditorDraft[];
 }
 
 export interface DocumentStore {
@@ -59,5 +68,6 @@ export function requireDocumentSession(session: DocumentSession): void {
 }
 
 export function cloneDocument(document: LocalDocument): LocalDocument {
-  return { ...document, pages: document.pages.map((page) => ({ ...page })) };
+  return { ...document, pages: document.pages.map((page) => ({ ...page })),
+    ...(document.editorDrafts ? { editorDrafts: document.editorDrafts.map((draft) => ({ ...draft })) } : {}) };
 }

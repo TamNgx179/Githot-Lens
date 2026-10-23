@@ -6,6 +6,8 @@ export interface LensDocumentsBinding {
   getCapabilities(): unknown;
   getDeviceState(): unknown;
   getAvailableStorageBytes(): unknown;
+  /** Optional: older development builds lack it and read as unknown connectivity. */
+  getNetworkState?(): unknown;
   inspect(uri: string, taskId: string): Promise<unknown>;
   extractPage(taskId: string, page: number, maxLongEdge: number, maxPixels: number): Promise<unknown>;
   cancel(taskId: string): void;
