@@ -70,3 +70,23 @@ Trên VPS cần clone repo tại `/opt/githot-lens/app` (deploy key read-only) �
 Token GHCR chỉ sống trong job, truyền qua stdin rồi `docker logout`.
 
 Rollback thủ công/catalog đầy đủ và diễn tập là việc tuần 5.
+
+
+## Chế độ tunnel cho VPS dùng chung (`LENS_EDGE=tunnel`)
+
+Dùng khi máy đã có dịch vụ khác giữ 80/443. `deploy/.env.prod` đặt `LENS_EDGE=tunnel`; `deploy.mjs` tự thêm
+`deploy/compose.tunnel.yaml`: Caddy chỉ chạy với `--profile edge` (mặc định tắt), backend publish
+`127.0.0.1:${LENS_TUNNEL_PORT:-3100}`, giới hạn RAM chặt (mongo 450m, redis 160m, backend 400m, worker 320m).
+Preflight bỏ yêu cầu domain/PUBLIC_AUTH_URL/WEB_ORIGINS; AI chỉ kiểm khi `AI_PROVIDER` được đặt.
+
+Nên chạy **Docker rootless** dưới một user riêng không thuộc nhóm `docker`/`sudo` (nhóm `docker` tương đương root).
+Image build ở máy khác rồi `docker save | gzip | ssh … docker load`; không build trên VPS dùng chung.
+
+```bash
+# Lần đầu (chưa có bản active):
+docker compose -f compose.yaml -f deploy/compose.prod.yaml -f deploy/compose.candidate.yaml -f deploy/compose.tunnel.yaml   --env-file <compose.env> --profile calendar up -d --wait mongo mongo-init redis backend worker
+# Các lần sau:
+node scripts/deploy/deploy.mjs --image githot-lens-backend:<sha> --env <backend.env> --compose-env <compose.env>
+# Truy cập từ máy quản trị:
+ssh -N -L 3100:127.0.0.1:3100 <user>@<vps>
+```

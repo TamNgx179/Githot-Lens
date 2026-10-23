@@ -4,7 +4,7 @@ Nhánh `feat/phat-week3` (từ main `7f1be4b`, 23/10/2026). Phạm vi theo [kế
 
 | Đầu việc | Trạng thái | Bằng chứng |
 | --- | --- | --- |
-| CD: kiểm bản mới trước khi thay bản đang chạy | Implemented, **chưa chạy trên VPS thật** (chờ chủ repo cấp secrets/VPS) | `scripts/deploy/deploy.mjs`, `deploy/compose.candidate.yaml`, `.github/workflows/deploy.yml`; 7 test quyết định (candidate lỗi giữ active, thiếu RAM dừng, lỗi sau khi thay tự quay về) |
+| CD: kiểm bản mới trước khi thay bản đang chạy | Implemented; đã chạy thật trên VPS demo chế độ tunnel (Docker rootless), workflow GitHub chưa cấu hình secrets | `scripts/deploy/deploy.mjs`, `deploy/compose.candidate.yaml`, `.github/workflows/deploy.yml`; 7 test quyết định (candidate lỗi giữ active, thiếu RAM dừng, lỗi sau khi thay tự quay về) |
 | Push FE: xin quyền, bật/tắt, đăng ký thiết bị | Implemented, chưa kiểm trên thiết bị thật/FCM thật | `notifications/services/push-controller.ts` + 10 test; trạng thái denied/blocked/unconfigured/unsupported có thông báo EN/VN |
 | RAG: lập chỉ mục idempotent, cleanup hook, retrieval/allowlist | Implemented ở mức handler/store/API; **chưa ghép vào worker** (việc của Tâm) | `rag/rag-index.handler.ts`, `rag-index.store.ts`, `rag-retriever.ts`, `rag.module.ts`; test memory store và Mongo thật đều đạt |
 | Groq | Implemented: adapter + fallback opt-in đúng BR-44; mặc định tắt | `ai/adapters/groq.adapter.ts`, `ai-gateway.service.ts`; 11 test |
@@ -61,4 +61,12 @@ registry.register(createRagIndexHandler(embeddingProvider, app.get(RagIndexRepos
 | `npm run rules:check`, `npm run dev:check` | Đạt |
 | `node scripts/deploy/preflight.mjs --compose` (gồm `compose.candidate.yaml`) | PASS |
 
-Chưa có: deploy VPS thật, FCM/thiết bị thật, provider Groq thật.
+### VPS demo (23/10/2026, Docker rootless, chế độ tunnel)
+
+- Stack mongo 7.0.24 + redis + backend + worker chạy dưới user riêng, backend chỉ ở `127.0.0.1:3100`; truy cập qua SSH tunnel. Từ Internet tới cổng 3100: không kết nối được.
+- `deploy.mjs` thật: `2e4633b → 39258f9` kết quả `switched` (candidate ready → thay backend+worker → ghi image active + release catalog).
+- Image cố tình hỏng (thoát sau 3 s): kết quả `candidate_failed`, exit 1, bản `39258f9` vẫn chạy, readiness 200.
+- Tìm ra và sửa lỗi: `compose.candidate.yaml` bắt buộc `LENS_CANDIDATE_IMAGE` làm các lệnh compose khác (bước thay bản) lỗi; test giả lập không bắt được, CI preflight nay không bơm biến này nữa.
+- RAM thực tế: mongo ~232MiB, backend ~73MiB, worker ~73MiB, redis ~5MiB.
+
+Chưa có: FCM/thiết bị thật, provider Groq thật.
