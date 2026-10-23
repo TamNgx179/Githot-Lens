@@ -1,5 +1,6 @@
 import { isAbsolute } from 'node:path';
 import type { AiProviderId } from './ai.types.js';
+import type { CodexReasoningEffort } from './adapters/codex/codex.adapter.js';
 import { type AiBudgetPolicy, readBudgetPolicy } from './ai-budget.js';
 
 /** Timeouts from spec §2 Chat: first data 30 s, whole response 90 s, stream idle 20 s. */
@@ -16,7 +17,7 @@ export interface AiConfig {
   /** Shared budget counters; empty only for local/test (in-memory, single process). */
   redisUrl: string;
   gemini: { apiKey: string; model: string; embeddingModel: string; baseUrl: string };
-  codex: { authFile: string; model: string; baseUrl: string; tokenUrl: string; clientId: string };
+  codex: { authFile: string; model: string; baseUrl: string; tokenUrl: string; clientId: string; reasoningEffort?: CodexReasoningEffort };
   groq: { apiKey: string; model: string; baseUrl: string; maxInputChars: number };
   /** Opt-in backup (BR-44): only `groq`, only with per-request consent; null = never switch. */
   fallbackProvider: 'groq' | null;
@@ -25,6 +26,7 @@ export interface AiConfig {
 export const DEFAULT_TIMEOUTS: AiTimeouts = { firstEventMs: 30_000, totalMs: 90_000, idleMs: 20_000 };
 
 const PROVIDERS: readonly AiProviderId[] = ['gemini', 'codex', 'groq', 'fake'];
+const REASONING_EFFORTS: readonly CodexReasoningEffort[] = ['minimal', 'low', 'medium', 'high'];
 
 /**
  * Reads AI settings from env. Unknown provider or missing credential/model fails closed at
@@ -52,6 +54,7 @@ export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
       tokenUrl: 'https://auth.openai.com/oauth/token',
       // Public OAuth client of the Codex CLI, same one Hermes Agent uses for refresh.
       clientId: 'app_EMoamEEZ73f0CkXaXp7hrann',
+      ...(env.CODEX_REASONING_EFFORT ? { reasoningEffort: env.CODEX_REASONING_EFFORT.trim() as CodexReasoningEffort } : {}),
     },
     groq: {
       apiKey: env.GROQ_API_KEY || '',
@@ -76,6 +79,9 @@ export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
   }
   if (provider === 'codex') {
     if (!config.codex.model) throw new Error('AI_PROVIDER=codex cần CODEX_MODEL.');
+    if (config.codex.reasoningEffort && !REASONING_EFFORTS.includes(config.codex.reasoningEffort)) {
+      throw new Error(`CODEX_REASONING_EFFORT phải là ${REASONING_EFFORTS.join('/')} hoặc để trống.`);
+    }
     if (!config.codex.authFile || !isAbsolute(config.codex.authFile)) {
       throw new Error('AI_PROVIDER=codex cần CODEX_AUTH_FILE là đường dẫn tuyệt đối ngoài repo.');
     }

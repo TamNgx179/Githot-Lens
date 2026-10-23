@@ -161,6 +161,19 @@ describe('CodexAdapter (Hermes-style ChatGPT OAuth)', () => {
     expect(body.max_output_tokens).toBeUndefined();
   });
 
+  it('sends reasoning effort only when configured, and config rejects unknown levels', async () => {
+    await writeAuth(fresh);
+    const fetchFn: FetchMock = jest.fn(async () => sse([{ type: 'response.output_text.delta', delta: 'ok' }, completed]));
+    await collect(adapter(fetchFn).stream(request(), signal()));
+    expect(JSON.parse(fetchFn.mock.calls[0][1].body as string).reasoning).toBeUndefined();
+    const low = new CodexAdapter({ model: 'gpt-test', baseUrl: 'https://codex.example', reasoningEffort: 'low' }, store(fetchFn), fetchFn);
+    await collect(low.stream(request(), signal()));
+    expect(JSON.parse(fetchFn.mock.calls[1][1].body as string).reasoning).toEqual({ effort: 'low' });
+    const env = { AI_PROVIDER: 'codex', CODEX_MODEL: 'm', CODEX_AUTH_FILE: authFile };
+    expect(readAiConfig({ ...env, CODEX_REASONING_EFFORT: 'low' }).codex.reasoningEffort).toBe('low');
+    expect(() => readAiConfig({ ...env, CODEX_REASONING_EFFORT: 'turbo' })).toThrow('CODEX_REASONING_EFFORT');
+  });
+
   it('refreshes an expired token, persists the rotated refresh token and calls once', async () => {
     await writeAuth(expired);
     const fetchFn: FetchMock = jest.fn(async (url) => url.startsWith('https://auth.example')
