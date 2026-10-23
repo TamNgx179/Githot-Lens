@@ -4,7 +4,7 @@ Nhánh `feat/phat-week3` (từ main `7f1be4b`, 23/10/2026). Phạm vi theo [kế
 
 | Đầu việc | Trạng thái | Bằng chứng |
 | --- | --- | --- |
-| CD: kiểm bản mới trước khi thay bản đang chạy | Implemented, **chưa chạy trên VPS thật** (chờ chủ repo cấp secrets/VPS) | `scripts/deploy/deploy.mjs`, `deploy/compose.candidate.yaml`, `.github/workflows/deploy.yml`; 7 test quyết định (candidate lỗi giữ active, thiếu RAM dừng, lỗi sau khi thay tự quay về) |
+| CD: kiểm bản mới trước khi thay bản đang chạy | Implemented; đã chạy thật trên VPS demo chế độ tunnel (Docker rootless), workflow GitHub chưa cấu hình secrets | `scripts/deploy/deploy.mjs`, `deploy/compose.candidate.yaml`, `.github/workflows/deploy.yml`; 7 test quyết định (candidate lỗi giữ active, thiếu RAM dừng, lỗi sau khi thay tự quay về) |
 | Push FE: xin quyền, bật/tắt, đăng ký thiết bị | Implemented, chưa kiểm trên thiết bị thật/FCM thật | `notifications/services/push-controller.ts` + 10 test; trạng thái denied/blocked/unconfigured/unsupported có thông báo EN/VN |
 | RAG: lập chỉ mục idempotent, cleanup hook, retrieval/allowlist | Implemented ở mức handler/store/API; **chưa ghép vào worker** (việc của Tâm) | `rag/rag-index.handler.ts`, `rag-index.store.ts`, `rag-retriever.ts`, `rag.module.ts`; test memory store và Mongo thật đều đạt |
 | Groq | Implemented: adapter + fallback opt-in đúng BR-44; mặc định tắt | `ai/adapters/groq.adapter.ts`, `ai-gateway.service.ts`; 11 test |
@@ -61,4 +61,20 @@ registry.register(createRagIndexHandler(embeddingProvider, app.get(RagIndexRepos
 | `npm run rules:check`, `npm run dev:check` | Đạt |
 | `node scripts/deploy/preflight.mjs --compose` (gồm `compose.candidate.yaml`) | PASS |
 
-Chưa có: deploy VPS thật, FCM/thiết bị thật, provider Groq thật.
+### VPS demo (23/10/2026, Docker rootless, chế độ tunnel)
+
+- Stack mongo 7.0.24 + redis + backend + worker chạy dưới user riêng, backend chỉ ở `127.0.0.1:3100`; truy cập qua SSH tunnel. Từ Internet tới cổng 3100: không kết nối được.
+- `deploy.mjs` thật: `2e4633b → 39258f9` kết quả `switched` (candidate ready → thay backend+worker → ghi image active + release catalog).
+- Image cố tình hỏng (thoát sau 3 s): kết quả `candidate_failed`, exit 1, bản `39258f9` vẫn chạy, readiness 200.
+- Tìm ra và sửa lỗi: `compose.candidate.yaml` bắt buộc `LENS_CANDIDATE_IMAGE` làm các lệnh compose khác (bước thay bản) lỗi; test giả lập không bắt được, CI preflight nay không bơm biến này nữa.
+- RAM thực tế: mongo ~232MiB, backend ~73MiB, worker ~73MiB, redis ~5MiB.
+- Công khai qua Caddy hệ thống (`LENS_EDGE=host-proxy`): `https://api.lens.githot.io.vn`, cert Let's Encrypt (hết hạn 21/01/2027), HSTS + nosniff, route cần đăng nhập trả 401, cổng 3100 không truy cập thẳng từ Internet. Deploy `39258f9 → f487a68` switched.
+- Rate limit `/v1/auth` sau proxy: header `RateLimit` cho thấy partition key theo IP client thật (máy kiểm thử ra Internet bằng 2 IP nhà mạng → 2 key riêng), không còn chung một key của proxy.
+- Codex: phiên `codex login --device-auth` riêng cho Lens trên cùng tài khoản ChatGPT với Hermes (không chép auth.json của Hermes vì refresh token xoay vòng). File ở thư mục secret, chown cho uid `node` của container rootless, mount rw để adapter tự refresh. Probe thật qua `CodexAdapter`: `gpt-6.1-sol` + `CODEX_REASONING_EFFORT=low` trả lời đúng, đầu tiên ~3.3 s, xong ~5.4 s. `AI_PROVIDER` chưa bật (chờ chốt budget; Chat/AiModule chưa mount ở AppModule).
+- Gemini (key dùng chung với Hermes, chưa xác nhận gói billing → coi là Free: chỉ tài liệu mẫu/tổng hợp): `gemini-embedding-001`, 3072 chiều. Codex bật `AI_PROVIDER=codex`, budget 30/người/ngày, 300/ngày.
+- Sửa lỗi: embedding provider báo model chat (`GEMINI_MODEL`) thay vì model embedding, làm nhãn model của index sai.
+- RAG đầu-cuối thật trong container (owner giả, đã xóa): index 3 đoạn 711 ms, nhãn `gemini:gemini-embedding-001`; chạy lại cùng nội dung → reused (không gọi embedding); hỏi "Thi cuối kỳ ở phòng nào?" → đúng đoạn, cosine 0.762, 395 ms; citation giả bị loại; owner khác → missing; cleanup xóa 1 index.
+- **Chưa đạt:** câu hỏi không liên quan ("phở bò") vẫn trả `ok` với cosine 0.560 vì ngưỡng `minScore` mặc định 0.3 chỉ hợp với embedder giả. Phải hiệu chỉnh ngưỡng cho `gemini-embedding-001` bằng bộ câu hỏi AC-16 trước khi bật hỏi đáp; không đoán ngưỡng từ 2 mẫu.
+- Lỗi tìm ra khi chạy thật: bỏ `LENS_ACME_EMAIL` khỏi compose env làm mọi lệnh compose lỗi (compose.prod.yaml vẫn nội suy biến của Caddy) → candidate_failed, bản active giữ nguyên; preflight nay bắt buộc giá trị giữ chỗ.
+
+Chưa có: FCM/thiết bị thật, provider Groq thật.

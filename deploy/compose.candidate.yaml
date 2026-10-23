@@ -4,7 +4,8 @@
 services:
   backend-candidate:
     profiles: [candidate]
-    image: ${LENS_CANDIDATE_IMAGE:?LENS_CANDIDATE_IMAGE bắt buộc}
+    # deploy.mjs luôn đặt LENS_CANDIDATE_IMAGE; mặc định chỉ để các lệnh compose khác (ps/up backend) parse được.
+    image: ${LENS_CANDIDATE_IMAGE:-${LENS_BACKEND_IMAGE:-githot-lens-backend:unset}}
     env_file:
       - ${LENS_BACKEND_ENV_FILE:?LENS_BACKEND_ENV_FILE bắt buộc}
     environment:

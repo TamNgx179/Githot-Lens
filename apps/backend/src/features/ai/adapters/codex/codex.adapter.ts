@@ -5,9 +5,13 @@ import { MAX_TOOL_CALLS_PER_RESPONSE, validateToolCall } from '../../tool-calls.
 import { bodyChunks, type FetchLike, genericStatusCode, networkError, readErrorBody, retryAfterMs, statusError } from '../http-errors.js';
 import type { CodexAccess, CodexCredentialStore } from './codex-credentials.js';
 
+export type CodexReasoningEffort = 'minimal' | 'low' | 'medium' | 'high';
+
 export interface CodexSettings {
   model: string;
   baseUrl: string;
+  /** Omitted = the model's default effort. */
+  reasoningEffort?: CodexReasoningEffort;
 }
 
 interface CodexStreamEvent {
@@ -54,6 +58,7 @@ export class CodexAdapter implements AiProvider {
         tool_choice: 'auto',
         parallel_tool_calls: true,
       } : {}),
+      ...(this.settings.reasoningEffort ? { reasoning: { effort: this.settings.reasoningEffort } } : {}),
       // The Codex backend rejects max_output_tokens (Hermes omits it too); Lens caps by timeout/budget.
       store: false,
       stream: true,
