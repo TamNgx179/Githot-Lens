@@ -149,6 +149,9 @@ describe('Groq configuration', () => {
   it('AI_PROVIDER=groq keeps embeddings on Gemini (never silently changes index model)', () => {
     const cfg = readAiConfig({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'k', GROQ_MODEL: 'llama', GEMINI_API_KEY: 'g', GEMINI_EMBEDDING_MODEL: 'emb' });
     expect(createEmbeddingProvider(cfg)?.id).toBe('gemini');
+    // The index records this label; it must be the embedding model, not the chat model.
+    expect(createEmbeddingProvider(cfg)?.model).toBe('emb');
+    expect(createEmbeddingProvider(readAiConfig({ GEMINI_API_KEY: 'g', GEMINI_MODEL: 'chat-model', GEMINI_EMBEDDING_MODEL: 'emb' }))?.model).toBe('emb');
     expect(createEmbeddingProvider(readAiConfig({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'k', GROQ_MODEL: 'llama' }))).toBeNull();
   });
 });

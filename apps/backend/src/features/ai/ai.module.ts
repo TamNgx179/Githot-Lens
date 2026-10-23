@@ -36,7 +36,10 @@ export function createFallbackProvider(config: AiConfig): AiProvider | null {
  */
 export function createEmbeddingProvider(config: AiConfig, budget: AiBudget = new AiBudget(config.budget)): EmbeddingProvider | null {
   if (config.provider === 'fake') return new BudgetedEmbeddingProvider(new FakeAiAdapter(), budget);
-  if (config.gemini.apiKey && config.gemini.embeddingModel) return new BudgetedEmbeddingProvider(new GeminiAdapter(config.gemini), budget);
+  // `model` must name the embedding model: it is stored with every index and checked on retrieval.
+  if (config.gemini.apiKey && config.gemini.embeddingModel) {
+    return new BudgetedEmbeddingProvider(new GeminiAdapter({ ...config.gemini, model: config.gemini.embeddingModel }), budget);
+  }
   return null;
 }
 
