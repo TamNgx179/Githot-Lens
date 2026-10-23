@@ -20,8 +20,11 @@ export interface ChatScreenProps {
   onClearRagSelection?: () => void;
   /** Opens the cited page through Documents; the source must come from this turn's citations. */
   onOpenCitation?: (selection: ChatRagSelection, source: ChatSourceRef) => void;
-  /** Hands a proposal to its owning feature (e.g. Calendar draft) for review; chat never executes it. */
-  onReviewToolProposal?: (proposal: ChatToolProposal) => void;
+  /**
+   * Hands a proposal to its owning feature (e.g. Calendar draft) for review; chat never executes it.
+   * A rejection is shown to the user, e.g. from `createToolProposalReviewer`.
+   */
+  onReviewToolProposal?: (proposal: ChatToolProposal) => void | Promise<void>;
   /** Resolves only after the platform clipboard has accepted the plain text. */
   copyText?: (text: string) => Promise<void>;
   /** Recheck the selected document version/index before queuing or sending a document question. */
@@ -186,6 +189,15 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
     await service.approve(selected.id, turn.id, consent);
   };
 
+  const reviewProposal = (proposal: ChatToolProposal) => void run(async () => {
+    if (!onReviewToolProposal) return;
+    const generation = lifecycle.current;
+    try { await onReviewToolProposal({ ...proposal, arguments: { ...proposal.arguments } }); }
+    catch (cause) {
+      if (alive.current && lifecycle.current === generation && currentService.current === service) setError(proposalErrorLabel(cause, t));
+    }
+  });
+
   const confirmDelete = () => {
     if (!selected || busy) return;
     const id = selected.id;
@@ -286,7 +298,7 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
         {!!turn.toolProposals?.length && <View style={{ gap: 8 }}>
           <Text variant="labelLarge">{t('Suggested actions · nothing has been changed', 'Đề xuất · chưa thay đổi gì')}</Text>
           {turn.toolProposals.map((proposal) => <Button key={proposal.callId} mode="contained-tonal" contentStyle={{ minHeight: 48 }}
-            disabled={busy || !onReviewToolProposal} onPress={() => onReviewToolProposal?.({ ...proposal, arguments: { ...proposal.arguments } })}>
+            disabled={busy || !onReviewToolProposal} onPress={() => reviewProposal(proposal)}>
             {proposalLabel(proposal.name, t)}
           </Button>)}
         </View>}
@@ -350,6 +362,13 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
 function proposalLabel(name: string, t: (...copy: readonly string[]) => string): string {
   if (name === 'propose_calendar_draft') return t('Review calendar draft', 'Xem bản nháp lịch');
   return t('Review suggestion', 'Xem đề xuất');
+}
+
+function proposalErrorLabel(cause: unknown, t: (...copy: readonly string[]) => string): string {
+  const code = cause && typeof cause === 'object' ? (cause as { code?: unknown }).code : undefined;
+  if (code === 'CALENDAR_DRAFT_INVALID') return t('The suggested event is missing a valid title, date or time. Ask again with those details.', 'Đề xuất lịch thiếu tiêu đề, ngày hoặc giờ hợp lệ. Hãy hỏi lại kèm đủ thông tin.');
+  if (code === 'CALENDAR_SESSION_CHANGED') return t('Your session changed. Open the suggestion again.', 'Phiên đăng nhập đã thay đổi. Hãy mở lại đề xuất.');
+  return t('This suggestion cannot be reviewed in this version.', 'Phiên bản này chưa xem được đề xuất này.');
 }
 
 function statusLabel(status: ChatTurn['status'], t: (...copy: readonly string[]) => string): string {

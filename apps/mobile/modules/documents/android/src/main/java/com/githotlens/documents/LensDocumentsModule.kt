@@ -7,6 +7,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -43,7 +45,8 @@ private data class SourceTask(val file: File, val kind: String, val pageCount: I
  *   page read uses the exact bytes that were checksummed (no TOCTOU on the picker URI).
  * - extractPage() renders one PDF page or decodes one image within the pixel budget from
  *   DevicePolicy, runs on-device ML Kit OCR and recycles every bitmap before returning.
- * - Nothing here touches the network; readings are never sent to AI or used as identity.
+ * - Nothing here sends data over the network; device and connectivity readings stay local and are
+ *   never sent to AI or used as identity.
  */
 class LensDocumentsModule : Module() {
   private val tasks = ConcurrentHashMap<String, SourceTask>()
@@ -66,6 +69,8 @@ class LensDocumentsModule : Module() {
     }
 
     Function("getDeviceState") { deviceState() }
+
+    Function("getNetworkState") { networkState() }
 
     Function("getAvailableStorageBytes") { StatFs(context.cacheDir.path).availableBytes.toDouble() }
 
@@ -109,6 +114,30 @@ class LensDocumentsModule : Module() {
       "batteryPercent" to if (capacity == null || capacity == Int.MIN_VALUE || capacity !in 0..100) null else capacity,
       "batterySaver" to power?.isPowerSaveMode,
       "thermal" to thermal,
+    )
+  }
+
+  /** Connectivity class only: no SSID, operator, IP or other identifying details. */
+  private fun networkState(): Map<String, Any?> {
+    val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager?
+      ?: return mapOf("connected" to null, "transport" to null, "metered" to null)
+    val capabilities = try {
+      connectivity.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
+    } catch (_: SecurityException) {
+      return mapOf("connected" to null, "transport" to null, "metered" to null)
+    }
+    if (capabilities == null) return mapOf("connected" to false, "transport" to "none", "metered" to null)
+    val transport = when {
+      capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+      capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+      capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+      else -> "other"
+    }
+    return mapOf(
+      // VALIDATED means Android reached the internet, not merely joined a captive portal.
+      "connected" to capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+      "transport" to transport,
+      "metered" to !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
     )
   }
 

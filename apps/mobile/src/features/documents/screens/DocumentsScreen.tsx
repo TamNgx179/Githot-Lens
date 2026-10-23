@@ -7,6 +7,9 @@ import type { DocumentService } from '../services/document-service';
 import type { LocalDocument, SelectedContent } from '../types/document.types';
 import { DocumentImportPanel, type DocumentImportTools } from '../components/DocumentImportPanel';
 import { DocumentRagPanel, type DocumentRagTools, type ReadyDocumentSelection } from '../components/DocumentRagPanel';
+import { DeviceStatusBanner } from '../components/DeviceStatusBanner';
+import { CloudSubmitPanel, type CloudSubmitTools } from '../components/CloudSubmitPanel';
+import type { DeviceStatusSnapshot } from '../services/device-state-reader';
 
 export interface DocumentsScreenProps {
   service: DocumentService;
@@ -15,10 +18,14 @@ export interface DocumentsScreenProps {
   ragTools?: DocumentRagTools;
   onAskDocument?: (selection: ReadyDocumentSelection) => void;
   openPage?: { documentId: string; version: number; page: number } | null;
+  /** Stable local reader for heat/battery/storage/connectivity warnings; omitted means no banner. */
+  readDeviceStatus?: () => Promise<DeviceStatusSnapshot>;
+  /** Enables explicit, reviewed upload of checked pages to the cloud job runtime. */
+  cloudTools?: CloudSubmitTools;
 }
 
 /** Text import works through the local service; native picker/OCR is a separate integration. */
-export function DocumentsScreen({ service, onSelectedContent, importTools, ragTools, onAskDocument, openPage }: DocumentsScreenProps) {
+export function DocumentsScreen({ service, onSelectedContent, importTools, ragTools, onAskDocument, openPage, readDeviceStatus, cloudTools }: DocumentsScreenProps) {
   const { t } = usePreferences();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -121,6 +128,7 @@ export function DocumentsScreen({ service, onSelectedContent, importTools, ragTo
   return <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingLeft: 16 + insets.left, paddingRight: 16 + insets.right, paddingBottom: 24 + insets.bottom, gap: 16, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
       <Text variant="headlineMedium">{t('Local documents', 'Tài liệu local')}</Text>
+      {readDeviceStatus && <DeviceStatusBanner readStatus={readDeviceStatus} />}
       <Text>{t('Paste TXT/Markdown text to preview and edit. Nothing is uploaded automatically.', 'Dán nội dung TXT/Markdown để xem và sửa. Nội dung không tự tải lên cloud.')}</Text>
       {importTools ? <DocumentImportPanel tools={importTools} scope={service}
         resumeDocument={selected && selected.status !== 'ready' && selected.status !== 'processing' ? { documentId: selected.id, version: selected.version, name: selected.name, pagesDone: selected.pages.length, pageCount: selected.pageCount } : null}
@@ -169,6 +177,8 @@ export function DocumentsScreen({ service, onSelectedContent, importTools, ragTo
         })}>{t('Use selected pages', 'Dùng các trang đã chọn')}</Button>
         {ragTools && <DocumentRagPanel documents={service} tools={ragTools} documentId={selected.id} version={selected.version} name={selected.name}
           pages={chosenPages} disabled={busy || !!edit || selected.status === 'processing'} onAsk={onAskDocument} />}
+        {cloudTools && <CloudSubmitPanel documents={service} tools={cloudTools} documentId={selected.id} version={selected.version}
+          pages={chosenPages} disabled={busy || !!edit || selected.status === 'processing'} />}
         {page && <>
           {edit ? <TextInput accessibilityLabel={t('Page text', 'Nội dung trang')} mode="outlined" label={t('Page text', 'Nội dung trang')} value={edit.text} multiline error={editInvalid} disabled={busy} onChangeText={(text) => setEditing({ ...edit, text })} /> : <Text selectable>{page.text || t('No text on this page.', 'Trang này chưa có chữ.')}</Text>}
           {edit ? <>

@@ -13,7 +13,7 @@ checks the request, calls Phát's `AiGateway` and normalises the provider stream
 }
 ```
 
-Owner always comes from the access token; extra fields are rejected by the global ValidationPipe.
+Owner always comes from the access token (also passed as `AiRequest.ownerId` for Phát's per-user budget); extra fields are rejected by the global ValidationPipe.
 
 ## Refusals before streaming (plain HTTP JSON `{ code }`)
 
@@ -42,6 +42,7 @@ Each frame: `event: <type>`, `id: <seq>`, `data: <JSON>`; `seq` starts at 0 with
 ## Wiring (not done here)
 
 - Tâm: add `ChatModule` to `AppModule` (it imports `AiModule`).
+- Tool owner (Tâm): bind `CHAT_TOOLS` to `[CALENDAR_DRAFT_TOOL]` (`chat-tools.ts`). Arguments match the mobile CalendarDraft fields; tool requests get today's Asia/Ho_Chi_Minh date in the instructions.
 - Phát: bind `CHAT_RAG_RETRIEVER` to rag-core retrieval (owner/document/version scoped). Tool owners bind `CHAT_TOOLS`.
 - Env: `CHAT_PRIVATE_DATA_PROVIDERS` (comma list, default empty). Leave empty for Gemini Free; set `codex` only for the demo server after the team confirms the plan terms.
 - `ChatAdmission` is in-memory per process; move to Redis before running more than one API instance.
