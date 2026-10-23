@@ -70,6 +70,7 @@ registry.register(createRagIndexHandler(embeddingProvider, app.get(RagIndexRepos
 - RAM thực tế: mongo ~232MiB, backend ~73MiB, worker ~73MiB, redis ~5MiB.
 - Công khai qua Caddy hệ thống (`LENS_EDGE=host-proxy`): `https://api.lens.githot.io.vn`, cert Let's Encrypt (hết hạn 21/01/2027), HSTS + nosniff, route cần đăng nhập trả 401, cổng 3100 không truy cập thẳng từ Internet. Deploy `39258f9 → f487a68` switched.
 - Rate limit `/v1/auth` sau proxy: header `RateLimit` cho thấy partition key theo IP client thật (máy kiểm thử ra Internet bằng 2 IP nhà mạng → 2 key riêng), không còn chung một key của proxy.
+- Codex: phiên `codex login --device-auth` riêng cho Lens trên cùng tài khoản ChatGPT với Hermes (không chép auth.json của Hermes vì refresh token xoay vòng). File ở thư mục secret, chown cho uid `node` của container rootless, mount rw để adapter tự refresh. Probe thật qua `CodexAdapter`: `gpt-6.1-sol` + `CODEX_REASONING_EFFORT=low` trả lời đúng, đầu tiên ~3.3 s, xong ~5.4 s. `AI_PROVIDER` chưa bật (chờ chốt budget; Chat/AiModule chưa mount ở AppModule).
 - Lỗi tìm ra khi chạy thật: bỏ `LENS_ACME_EMAIL` khỏi compose env làm mọi lệnh compose lỗi (compose.prod.yaml vẫn nội suy biến của Caddy) → candidate_failed, bản active giữ nguyên; preflight nay bắt buộc giá trị giữ chỗ.
 
 Chưa có: FCM/thiết bị thật, provider Groq thật.
