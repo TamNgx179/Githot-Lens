@@ -90,3 +90,11 @@ node scripts/deploy/deploy.mjs --image githot-lens-backend:<sha> --env <backend.
 # Truy cập từ máy quản trị:
 ssh -N -L 3100:127.0.0.1:3100 <user>@<vps>
 ```
+
+### Công khai qua reverse proxy của máy (`LENS_EDGE=host-proxy`)
+
+Giống tunnel về compose, nhưng proxy của host phục vụ `LENS_DOMAIN` qua HTTPS tới `127.0.0.1:3100`. Backend env cần
+`PUBLIC_AUTH_URL=https://<LENS_DOMAIN>/v1/auth/action` và `TRUST_PROXY_HOPS=1`; nếu thiếu, mọi client sau proxy dùng
+chung một hạn mức rate limit `/v1/auth` (1 người spam chặn đăng nhập của tất cả). Không đặt `TRUST_PROXY_HOPS` khi
+cổng API truy cập thẳng được, vì client có thể giả `X-Forwarded-For`. Proxy phải giữ SSE không buffer (`flush_interval -1`),
+HSTS, và không log query string, giống `deploy/Caddyfile`.

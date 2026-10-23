@@ -19,7 +19,13 @@ export class Configuration {
   readonly googleCallbackUrl = process.env.GOOGLE_OAUTH_REDIRECT_URI || 'https://api.githotlens.example/v1/auth/google/callback';
   readonly mobileCallbackUrl = 'githotlens://auth/google';
   readonly mobileActionUrl = 'githotlens://auth/action';
+  /**
+   * Reverse proxies in front of the API (0 = direct). Only set when the API port is reachable solely
+   * through those proxies; otherwise a client could forge X-Forwarded-For and dodge the auth limiter.
+   */
+  readonly trustProxyHops = Number(process.env.TRUST_PROXY_HOPS || 0);
   validate() {
+    if (!Number.isSafeInteger(this.trustProxyHops) || this.trustProxyHops < 0 || this.trustProxyHops > 3) throw new Error('TRUST_PROXY_HOPS phải là số nguyên 0..3.');
     if (!this.mongoUri || Buffer.byteLength(this.jwtSecret) < 32) throw new Error('Cần MONGODB_URI và JWT_ACCESS_SECRET ngẫu nhiên ít nhất 32 byte.');
     // Credentials Google/SMTP có thể bổ sung sau; endpoint fail closed, không giả đã gửi email.
     if (this.publicAuthUrl && (!this.publicAuthUrl.startsWith('https://') || new URL(this.publicAuthUrl).username || new URL(this.publicAuthUrl).password || new URL(this.publicAuthUrl).search || new URL(this.publicAuthUrl).hash)) throw new Error('PUBLIC_AUTH_URL phải là HTTPS URI cố định.');

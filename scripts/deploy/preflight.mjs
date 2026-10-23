@@ -15,10 +15,12 @@ export const PREFLIGHT_MARKER = 'LENS_PREFLIGHT_MARKER';
 
 /**
  * Checks the merged `docker compose config --format json` of compose.yaml + deploy/compose.prod.yaml.
- * `edge: 'tunnel'` (deploy/compose.tunnel.yaml): no Caddy; backend may publish on loopback only.
+ * `edge: 'tunnel'` / `'host-proxy'` (deploy/compose.tunnel.yaml): no Caddy in compose; backend may publish on
+ * loopback only. host-proxy = the host's own reverse proxy serves the public domain to that loopback port.
  */
 export function composeIssues(config, { edge = 'caddy' } = {}) {
   const issues = [];
+  const loopback = edge === 'tunnel' || edge === 'host-proxy';
   const services = config?.services ?? {};
   const networks = config?.networks ?? {};
   for (const name of PRIVATE_SERVICES) {
@@ -32,7 +34,7 @@ export function composeIssues(config, { edge = 'caddy' } = {}) {
   const backend = services.backend;
   if (!backend) issues.push('Thiếu service backend');
   else {
-    if (edge === 'tunnel') {
+    if (loopback) {
       if ((backend.ports ?? []).some(p => p.host_ip !== '127.0.0.1')) issues.push('backend chỉ được publish trên 127.0.0.1 (SSH tunnel)');
     } else if (backend.ports?.length) issues.push('backend không publish port ra host; đi qua Caddy');
     if (backend.environment?.NODE_ENV !== 'production') issues.push('backend cần NODE_ENV=production');
@@ -47,7 +49,7 @@ export function composeIssues(config, { edge = 'caddy' } = {}) {
   }
   if (!JSON.stringify(services.redis?.command ?? '').includes('--requirepass')) issues.push('redis cần --requirepass');
   const caddy = services.caddy;
-  if (edge === 'tunnel') {
+  if (loopback) {
     if (caddy) issues.push('Chế độ tunnel không chạy caddy (80/443 thuộc hệ thống khác)');
   } else if (!caddy) issues.push('Thiếu service caddy (TLS)');
   else {
@@ -84,7 +86,12 @@ export function parseEnv(text) {
 export function backendEnvIssues(env, fs, { edge = 'caddy' } = {}) {
   const issues = [];
   // Tunnel demo: compose sets MONGODB_URI, there is no public auth URL/web origin, AI may stay off.
-  const required = edge === 'tunnel' ? ['JWT_ACCESS_SECRET'] : ['MONGODB_URI', 'JWT_ACCESS_SECRET', 'PUBLIC_AUTH_URL', 'WEB_ORIGINS', 'AI_PROVIDER'];
+  // host-proxy is public (store build): auth links need the real HTTPS URL and the limiter needs the proxy hop.
+  const required = edge === 'tunnel' ? ['JWT_ACCESS_SECRET']
+    : edge === 'host-proxy' ? ['JWT_ACCESS_SECRET', 'PUBLIC_AUTH_URL']
+    : ['MONGODB_URI', 'JWT_ACCESS_SECRET', 'PUBLIC_AUTH_URL', 'WEB_ORIGINS', 'AI_PROVIDER'];
+  if (edge !== 'tunnel' && env.TRUST_PROXY_HOPS !== '1') issues.push(`${edge} cần TRUST_PROXY_HOPS=1 (rate limit theo IP thật sau proxy)`);
+  if (edge !== 'host-proxy' && edge !== 'caddy' && env.TRUST_PROXY_HOPS && env.TRUST_PROXY_HOPS !== '0') issues.push('TRUST_PROXY_HOPS chỉ đặt khi có reverse proxy phía trước');
   for (const name of required) if (!env[name]) issues.push(`Thiếu ${name}`);
   if (env.JWT_ACCESS_SECRET && env.JWT_ACCESS_SECRET.length < 32) issues.push('JWT_ACCESS_SECRET cần ≥32 ký tự');
   for (const name of ['PUBLIC_AUTH_URL', 'GOOGLE_OAUTH_REDIRECT_URI', 'CALENDAR_WEBHOOK_URL']) {
@@ -124,7 +131,7 @@ export function backendEnvIssues(env, fs, { edge = 'caddy' } = {}) {
 /** Compose-level env (deploy/.env.prod) and host secret files. */
 export function composeEnvIssues(env, fs) {
   const issues = [];
-  if (env.LENS_EDGE && !['caddy', 'tunnel'].includes(env.LENS_EDGE)) issues.push('LENS_EDGE chỉ nhận caddy/tunnel');
+  if (env.LENS_EDGE && !['caddy', 'tunnel', 'host-proxy'].includes(env.LENS_EDGE)) issues.push('LENS_EDGE chỉ nhận caddy/tunnel/host-proxy');
   if (env.LENS_EDGE !== 'tunnel') {
     if (!env.LENS_DOMAIN || env.LENS_DOMAIN.includes('.example')) issues.push('LENS_DOMAIN phải là domain thật');
     if (!env.LENS_ACME_EMAIL || env.LENS_ACME_EMAIL.includes('.example')) issues.push('LENS_ACME_EMAIL phải là email thật');
@@ -137,6 +144,14 @@ export function composeEnvIssues(env, fs) {
     else if ((fs.mode(backendEnv) ?? 0) & 0o077) issues.push('LENS_BACKEND_ENV_FILE phải chmod 600');
   }
   return issues;
+}
+
+/** Public auth links must point at the domain the proxy actually serves. */
+export function publicUrlIssues(backendEnv, composeEnv) {
+  if (composeEnv.LENS_EDGE === 'tunnel' || !backendEnv.PUBLIC_AUTH_URL || !composeEnv.LENS_DOMAIN) return [];
+  try {
+    return new URL(backendEnv.PUBLIC_AUTH_URL).hostname === composeEnv.LENS_DOMAIN ? [] : ['PUBLIC_AUTH_URL phải nằm trên LENS_DOMAIN'];
+  } catch { return ['PUBLIC_AUTH_URL không hợp lệ']; }
 }
 
 export function codexFileIssues(path, fs) {
@@ -185,7 +200,7 @@ function run(root) {
     const env = parseEnv(readFileSync(backendEnv, 'utf8'));
     const composeEnvPath = argument('--compose-env');
     const composeEnv = composeEnvPath ? parseEnv(readFileSync(composeEnvPath, 'utf8')) : {};
-    issues.push(...backendEnvIssues(env, realFs, { edge: composeEnv.LENS_EDGE }));
+    issues.push(...backendEnvIssues(env, realFs, { edge: composeEnv.LENS_EDGE }), ...publicUrlIssues(env, composeEnv));
     if (composeEnvPath) {
       issues.push(...composeEnvIssues(composeEnv, realFs));
       if (env.AI_PROVIDER === 'codex') issues.push(...codexFileIssues(resolve(composeEnv.CODEX_AUTH_DIR || '/opt/githot-lens/secrets/codex', 'auth.json'), realFs));

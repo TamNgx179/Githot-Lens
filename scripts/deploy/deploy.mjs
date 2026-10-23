@@ -12,9 +12,9 @@ import { parseEnv } from './preflight.mjs';
 
 export const COMPOSE_FILES = ['-f', 'compose.yaml', '-f', 'deploy/compose.prod.yaml', '-f', 'deploy/compose.candidate.yaml'];
 
-/** LENS_EDGE=tunnel adds the shared-VPS overlay (no Caddy, loopback-only backend). */
+/** LENS_EDGE=tunnel|host-proxy adds the shared-VPS overlay (no Caddy in compose, loopback-only backend). */
 export function composeFiles(composeEnv) {
-  return composeEnv.LENS_EDGE === 'tunnel' ? [...COMPOSE_FILES, '-f', 'deploy/compose.tunnel.yaml'] : COMPOSE_FILES;
+  return ['tunnel', 'host-proxy'].includes(composeEnv.LENS_EDGE) ? [...COMPOSE_FILES, '-f', 'deploy/compose.tunnel.yaml'] : COMPOSE_FILES;
 }
 /** Pinned reference only: a moving tag cannot be rolled back to reliably. */
 const IMAGE = /^[a-z0-9][a-z0-9._/-]{0,200}(:[A-Za-z0-9._-]{1,128})?(@sha256:[a-f0-9]{64})?$/;

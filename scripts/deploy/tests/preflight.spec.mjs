@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backendEnvIssues, codexFileIssues, composeEnvIssues, composeIssues, parseEnv } from '../preflight.mjs';
+import { backendEnvIssues, codexFileIssues, composeEnvIssues, composeIssues, parseEnv, publicUrlIssues } from '../preflight.mjs';
 
 const prodCompose = () => ({
   networks: { private: { internal: true }, outbound: {}, edge: {} },
@@ -44,6 +44,7 @@ const goodEnv = {
   MONGODB_URI: 'mongodb://mongo:27017/githot_lens?replicaSet=rs0', JWT_ACCESS_SECRET: 's'.repeat(32),
   PUBLIC_AUTH_URL: 'https://api.lens.vn/v1/auth/action', WEB_ORIGINS: 'https://lens.vn', AI_PROVIDER: 'codex',
   CODEX_MODEL: 'm', CODEX_AUTH_FILE: '/run/secrets/codex/auth.json', AI_PROVIDER_CALLS_PER_DAY: '500', AI_USER_CALLS_PER_DAY: '40',
+  TRUST_PROXY_HOPS: '1',
 };
 
 test('backend env: valid codex config passes, unsafe values fail without printing secrets', () => {
@@ -101,4 +102,20 @@ test('tunnel edge: no caddy, backend only on loopback, relaxed public URL/AI req
   const fs = { exists: () => true, mode: () => 0o600 };
   assert.deepEqual(composeEnvIssues({ LENS_EDGE: 'tunnel', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/backend.env' }, fs), []);
   assert.match(composeEnvIssues({ LENS_EDGE: 'public', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs).join(), /LENS_EDGE/);
+});
+
+test('host-proxy edge: public domain, HTTPS auth URL on that domain and one trusted proxy hop', () => {
+  const config = prodCompose();
+  delete config.services.caddy;
+  config.services.backend.ports = [{ host_ip: '127.0.0.1', published: '3100', target: 3000 }];
+  assert.deepEqual(composeIssues(config, { edge: 'host-proxy' }), []);
+  const env = { JWT_ACCESS_SECRET: 's'.repeat(32), PUBLIC_AUTH_URL: 'https://api.lens.vn/v1/auth/action', TRUST_PROXY_HOPS: '1' };
+  assert.deepEqual(backendEnvIssues(env, undefined, { edge: 'host-proxy' }), []);
+  assert.match(backendEnvIssues({ ...env, TRUST_PROXY_HOPS: undefined }, undefined, { edge: 'host-proxy' }).join(), /TRUST_PROXY_HOPS=1/);
+  assert.match(backendEnvIssues({ ...env, PUBLIC_AUTH_URL: undefined }, undefined, { edge: 'host-proxy' }).join(), /PUBLIC_AUTH_URL/);
+  assert.match(backendEnvIssues({ ...env, TRUST_PROXY_HOPS: '1' }, undefined, { edge: 'tunnel' }).join(), /chỉ đặt khi có reverse proxy/);
+  const fs = { exists: () => true, mode: () => 0o600 };
+  assert.match(composeEnvIssues({ LENS_EDGE: 'host-proxy', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs).join(), /LENS_DOMAIN/);
+  assert.deepEqual(publicUrlIssues(env, { LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'api.lens.vn' }), []);
+  assert.match(publicUrlIssues(env, { LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'other.lens.vn' }).join(), /LENS_DOMAIN/);
 });
