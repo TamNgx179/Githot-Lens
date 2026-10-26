@@ -5,6 +5,8 @@ import { Configuration } from './infrastructure/config/configuration.module.js';
 import { json } from 'express';
 export function configureApp(app: INestApplication, config: Configuration) {
   app.setGlobalPrefix('v1');
+  // Behind Caddy the socket peer is the proxy; without this every client shares one auth rate-limit bucket.
+  if (config.trustProxyHops) (app.getHttpAdapter().getInstance() as { set(key: string, value: unknown): void }).set('trust proxy', config.trustProxyHops);
   app.use(json({ limit: '256kb' }));
   app.use(cookieParser());
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));

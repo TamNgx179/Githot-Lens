@@ -10,5 +10,7 @@ import { NotificationsModule } from './features/notifications/notifications.modu
 import { CalendarModule } from './features/calendar/calendar.module.js';
 import { DocumentJobsModule } from './features/document-jobs/document-jobs.module.js';
 import { CloudJobsModule } from './features/document-jobs/cloud-jobs.module.js';
-@Module({ imports: [ConfigurationModule, DatabaseModule, AuthModule, UsersModule, RbacModule, HealthModule, NotificationsModule, CalendarModule, DocumentJobsModule, CloudJobsModule], providers: [AuthIndexesService] })
+import { RagModule } from './features/rag/rag.module.js';
+import { FeatureIntegrationModule } from './feature-integration.module.js';
+@Module({ imports: [ConfigurationModule, DatabaseModule, AuthModule, UsersModule, RbacModule, HealthModule, NotificationsModule, CalendarModule, DocumentJobsModule, CloudJobsModule, RagModule, FeatureIntegrationModule.register()], providers: [AuthIndexesService] })
 export class AppModule {}

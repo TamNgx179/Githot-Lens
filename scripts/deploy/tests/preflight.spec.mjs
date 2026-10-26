@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backendEnvIssues, codexFileIssues, composeEnvIssues, composeIssues, parseEnv } from '../preflight.mjs';
+import { backendEnvIssues, codexFileIssues, composeEnvIssues, composeIssues, parseEnv, publicUrlIssues } from '../preflight.mjs';
 
 const prodCompose = () => ({
   networks: { private: { internal: true }, outbound: {}, edge: {} },
@@ -44,6 +44,7 @@ const goodEnv = {
   MONGODB_URI: 'mongodb://mongo:27017/githot_lens?replicaSet=rs0', JWT_ACCESS_SECRET: 's'.repeat(32),
   PUBLIC_AUTH_URL: 'https://api.lens.vn/v1/auth/action', WEB_ORIGINS: 'https://lens.vn', AI_PROVIDER: 'codex',
   CODEX_MODEL: 'm', CODEX_AUTH_FILE: '/run/secrets/codex/auth.json', AI_PROVIDER_CALLS_PER_DAY: '500', AI_USER_CALLS_PER_DAY: '40',
+  TRUST_PROXY_HOPS: '1',
 };
 
 test('backend env: valid codex config passes, unsafe values fail without printing secrets', () => {
@@ -65,4 +66,62 @@ test('compose env and secret files: permissions and placeholders', () => {
 
 test('parseEnv ignores comments and strips quotes', () => {
   assert.deepEqual(parseEnv('# A=1\nB="two"\nC = three\n'), { B: 'two', C: 'three' });
+});
+
+test('candidate service must stay off the edge network, unpublished and memory-limited', () => {
+  const config = prodCompose();
+  config.services['backend-candidate'] = { environment: { LENS_PREFLIGHT_MARKER: '1' }, networks: { private: null, outbound: null }, mem_limit: '256m' };
+  assert.deepEqual(composeIssues(config), []);
+  config.services['backend-candidate'] = { environment: {}, networks: { edge: null }, ports: [{ published: '3001' }] };
+  const issues = composeIssues(config).join('\n');
+  for (const expected of ['backend-candidate không được publish', 'mạng edge', 'mem_limit', 'LENS_BACKEND_ENV_FILE']) assert.match(issues, new RegExp(expected));
+});
+
+test('backend env: groq as provider or opt-in fallback needs its own key/model', () => {
+  const gemini = { ...goodEnv, AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'k', GEMINI_MODEL: 'm' };
+  assert.deepEqual(backendEnvIssues({ ...gemini, AI_FALLBACK_PROVIDER: 'groq', GROQ_API_KEY: 'k', GROQ_MODEL: 'm' }), []);
+  assert.match(backendEnvIssues({ ...gemini, AI_FALLBACK_PROVIDER: 'groq' }).join(), /AI_FALLBACK_PROVIDER=groq cần GROQ_API_KEY/);
+  assert.match(backendEnvIssues({ ...goodEnv, AI_PROVIDER: 'groq' }).join(), /AI_PROVIDER=groq cần GROQ_MODEL/);
+  assert.match(backendEnvIssues({ ...goodEnv, AI_PROVIDER: 'groq', GROQ_API_KEY: 'k', GROQ_MODEL: 'm', AI_FALLBACK_PROVIDER: 'groq' }).join(), /chỉ nhận groq khi provider chính/);
+});
+
+test('tunnel edge: no caddy, backend only on loopback, relaxed public URL/AI requirements', () => {
+  const config = prodCompose();
+  delete config.services.caddy;
+  config.services.backend.ports = [{ host_ip: '127.0.0.1', published: '3100', target: 3000 }];
+  assert.deepEqual(composeIssues(config, { edge: 'tunnel' }), []);
+  config.services.backend.ports = [{ host_ip: '0.0.0.0', published: '3100', target: 3000 }];
+  assert.match(composeIssues(config, { edge: 'tunnel' }).join(), /127\.0\.0\.1/);
+  config.services.backend.ports = [];
+  config.services.caddy = { ports: [{ published: '443' }] };
+  assert.match(composeIssues(config, { edge: 'tunnel' }).join(), /không chạy caddy/);
+  assert.match(composeIssues(prodCompose(), { edge: 'tunnel' }).join(), /không chạy caddy/);
+  assert.deepEqual(backendEnvIssues({ JWT_ACCESS_SECRET: 's'.repeat(32) }, undefined, { edge: 'tunnel' }), []);
+  assert.match(backendEnvIssues({ JWT_ACCESS_SECRET: 's'.repeat(32) }).join(), /PUBLIC_AUTH_URL/);
+  assert.match(backendEnvIssues({ JWT_ACCESS_SECRET: 's'.repeat(32), AI_PROVIDER: 'gemini' }, undefined, { edge: 'tunnel' }).join(), /GEMINI_API_KEY/);
+  const fs = { exists: () => true, mode: () => 0o600 };
+  assert.deepEqual(composeEnvIssues({ LENS_EDGE: 'tunnel', LENS_DOMAIN: 'tunnel.invalid', LENS_ACME_EMAIL: 'x@tunnel.invalid', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/backend.env' }, fs), []);
+  assert.match(composeEnvIssues({ LENS_EDGE: 'public', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs).join(), /LENS_EDGE/);
+});
+
+test('host-proxy edge: public domain, HTTPS auth URL on that domain and one trusted proxy hop', () => {
+  const config = prodCompose();
+  delete config.services.caddy;
+  config.services.backend.ports = [{ host_ip: '127.0.0.1', published: '3100', target: 3000 }];
+  assert.deepEqual(composeIssues(config, { edge: 'host-proxy' }), []);
+  const env = { JWT_ACCESS_SECRET: 's'.repeat(32), PUBLIC_AUTH_URL: 'https://api.lens.vn/v1/auth/action', TRUST_PROXY_HOPS: '1' };
+  assert.deepEqual(backendEnvIssues(env, undefined, { edge: 'host-proxy' }), []);
+  assert.match(backendEnvIssues({ ...env, TRUST_PROXY_HOPS: undefined }, undefined, { edge: 'host-proxy' }).join(), /TRUST_PROXY_HOPS=1/);
+  assert.match(backendEnvIssues({ ...env, PUBLIC_AUTH_URL: undefined }, undefined, { edge: 'host-proxy' }).join(), /PUBLIC_AUTH_URL/);
+  assert.match(backendEnvIssues({ ...env, TRUST_PROXY_HOPS: '1' }, undefined, { edge: 'tunnel' }).join(), /chỉ đặt khi có reverse proxy/);
+  const fs = { exists: () => true, mode: () => 0o600 };
+  assert.match(composeEnvIssues({ LENS_EDGE: 'host-proxy', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs).join(), /LENS_DOMAIN/);
+  assert.deepEqual(publicUrlIssues(env, { LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'api.lens.vn' }), []);
+  assert.deepEqual(composeEnvIssues({ LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'api.lens.vn', LENS_ACME_EMAIL: 'unused@host-proxy.invalid', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs), []);
+  assert.match(publicUrlIssues(env, { LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'other.lens.vn' }).join(), /LENS_DOMAIN/);
+});
+
+test('compose placeholders are required in every edge mode', () => {
+  const fs = { exists: () => true, mode: () => 0o600 };
+  assert.match(composeEnvIssues({ LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'api.lens.vn', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs).join(), /Thiếu LENS_ACME_EMAIL/);
 });

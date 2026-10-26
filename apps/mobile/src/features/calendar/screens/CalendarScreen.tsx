@@ -25,8 +25,9 @@ import { useCalendarSource } from '../hooks/useCalendarSource';
 import type { DeviceCalendar } from '../services/device-calendar';
 import { dateKey, navigateWeek, parseDate, validateDraft, weekColumns, weekDates, type CalendarDraft, type DraftErrors } from '../model/calendar-model';
 import type { CalendarDelete, CalendarItem } from '../services/calendar-api';
+import { parseCalendarDraftRequest, type CalendarDraftReview } from '../contracts';
 
-export function CalendarScreen() {
+export function CalendarScreen({ externalReview, onReviewConsumed }: { externalReview?: CalendarDraftReview | null; onReviewConsumed?: () => void } = {}) {
   const feedback = useFeedback();
   const theme = useTheme(), { t, language } = usePreferences(), { width, fontScale } = useWindowDimensions();
   const [today] = useState(() => dateKey(new Date())), [selected, setSelected] = useState(today);
@@ -96,6 +97,14 @@ export function CalendarScreen() {
   const catalogScope = `${requestId}:${device.ownerKey || ''}`;
   const catalogReady = catalogFor === catalogScope;
   useEffect(() => { setPane(null); setCreateTargets({}); setCreateOptions([]); setCatalogFor(''); saveRef.current = null; setSave(null); deleteInput.current = null; }, [device.ownerKey, calendar.ownerKey]);
+  useEffect(() => {
+    if (!externalReview || save || batchWriting) return;
+    // Apply after owner-reset effects, including first mount. Prefill only; save remains explicit.
+    const request = parseCalendarDraftRequest({ version: externalReview.version, requestId: externalReview.requestId, draft: externalReview.draft });
+    setEditing(null); setDraftCalendar(null); setCreateTargets({}); setErrors({}); setRequestId(request.requestId);
+    setSelected(request.draft.date); setDraft({ ...request.draft }); explicitColor.current = false; setPane('form');
+    onReviewConsumed?.();
+  }, [externalReview, save, batchWriting, onReviewConsumed]);
   useEffect(() => {
     if (!formActive || !creating || source !== 'device') return;
     let active = true; setCatalogFor(''); setCatalogLoading(true); setCatalogError(false); setCreateOptions([]);

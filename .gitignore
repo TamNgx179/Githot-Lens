@@ -13,3 +13,4 @@ apps/mobile/modules/*/android/.gradle/
 coverage/
 **/google-services.json
 **/*firebase-adminsdk*.json
+deploy/.releases.json

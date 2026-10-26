@@ -1,0 +1,99 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import { Button, Checkbox, Text } from 'react-native-paper';
+import { fetch as expoFetch } from 'expo/fetch';
+import { File } from 'expo-file-system';
+import { randomUUID, digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto';
+import { useAuth } from '../features/auth/context/AuthProvider';
+import type { ChatConsent, ChatTurn, ChatRagSelection } from '../features/chat/types/chat.types';
+import { RagIndexService, type RagIndexConsent } from '../features/documents/services/rag-index-service';
+import type { SelectedContent } from '../features/documents/types/document.types';
+import type { ReadyDocumentSelection } from '../features/documents/components/DocumentRagPanel';
+import { createCloudJobApi, type CloudFetch } from '../features/document-jobs/cloud-job-api';
+import { CloudJobRuntime } from '../features/document-jobs/cloud-job-runtime';
+import type { CalendarDraftReview } from '../features/calendar/contracts';
+import { usePreferences } from '../shared/preferences/PreferencesProvider';
+import { useFeedback } from '../shared/feedback/FeedbackProvider';
+import { KeyboardSafeDialog } from '../shared/components/KeyboardSafeDialog';
+import { localFeatures } from './local-storage';
+import type { LocalFeatures } from './local-feature-runtime';
+import { nativeFeatureTools } from './native-feature-tools';
+import { createRagJobClient, createTextJobUploader, featureRequests, parseFeatureCapabilities } from './feature-integration';
+
+const sha256 = (text: string) => digestStringAsync(CryptoDigestAlgorithm.SHA256, text);
+type Disclosure = { title: string; text: string; demoRequired: boolean; resolve(accepted: boolean): void };
+
+/** Root-only composition: shared status/upload runtime and explicit per-request consent. */
+export function useFeatureIntegration(features: LocalFeatures | null) {
+  const { manager } = useAuth(), { t } = usePreferences(), feedback = useFeedback();
+  const [ragSelection, setRagSelection] = useState<ReadyDocumentSelection | null>(null);
+  const [openPage, setOpenPage] = useState<(ChatRagSelection & { page: number }) | null>(null);
+  const [calendarReview, setCalendarReview] = useState<CalendarDraftReview | null>(null);
+  const [disclosure, setDisclosure] = useState<Disclosure | null>(null), [demo, setDemo] = useState(false);
+  const pending = useRef<Disclosure | null>(null);
+  const settle = useCallback((accepted: boolean) => { const old = pending.current; pending.current = null; setDisclosure(null); old?.resolve(accepted); }, []);
+  const integration = useMemo(() => {
+    if (!features) return null;
+    const native = nativeFeatureTools(features);
+    try {
+      const baseUrl = process.env.EXPO_PUBLIC_API_URL;
+      if (!baseUrl) return { native, online: null };
+      const token = () => manager.authorized(async accessToken => accessToken);
+      const network = { controller: new AbortController() };
+      const request = featureRequests({ baseUrl, token, current: features.isCurrent, fetch: expoFetch as unknown as CloudFetch, allowHttp: __DEV__ });
+      const capabilities = async () => parseFeatureCapabilities(await request('integrations/features'));
+      const api = createCloudJobApi({ baseUrl, current: features.isCurrent, token, fetch: expoFetch as unknown as CloudFetch, allowHttp: __DEV__, sha256, signal: () => network.controller.signal,
+        openInput: async uri => { const file = new File(uri); if (!file.exists || file.size > 2 * 1024 * 1024) throw new Error('JOB_INPUT_INVALID'); return file; } });
+      const runtime = new CloudJobRuntime(api, localFeatures.references(features), features.isCurrent, () => AppState.currentState === 'active');
+      const upload = createTextJobUploader({ runtime, current: () => features.isCurrent() && AppState.currentState === 'active', id: randomUUID, sha256, writeText: native.writeText, deleteFile: native.deleteFile });
+      const rag = new RagIndexService({ documents: features.documents, session: features, now: Date.now, sha256,
+        client: createRagJobClient({ request, capabilities, upload, runtime }) });
+      return { native, online: { api, runtime, rag, capabilities, upload, network } };
+    } catch { return { native, online: null }; }
+  }, [features, manager]);
+  useEffect(() => {
+    settle(false); setRagSelection(null); setOpenPage(null); setCalendarReview(null);
+    const stop = features?.onStop(() => { integration?.online?.network.controller.abort(); integration?.online?.rag.reset(); integration?.native.dispose(); settle(false); });
+    const sub = AppState.addEventListener('change', state => {
+      if (state !== 'active') { settle(false); features?.chat.cancel(); integration?.online?.network.controller.abort(); }
+      else if (integration?.online) integration.online.network.controller = new AbortController();
+    });
+    return () => { settle(false); stop?.(); sub.remove(); integration?.online?.network.controller.abort(); integration?.online?.rag.reset(); integration?.native.dispose(); };
+  }, [features, integration]);
+  const ask = useCallback((value: Omit<Disclosure, 'resolve'>) => new Promise<boolean>(resolve => {
+    if (pending.current || !features?.isCurrent() || AppState.currentState !== 'active') return resolve(false);
+    const next = { ...value, resolve }; pending.current = next; setDemo(false); setDisclosure(next);
+  }), [features]);
+  const unavailable = useCallback(() => feedback.show(t('Online feature is not configured or eligible. Local work is still available.', 'Tính năng online chưa được cấu hình hoặc chưa đủ điều kiện. Bạn vẫn dùng được local.'), 'info'), [feedback, t]);
+  const requestConsent = useCallback(async (conversationId: string, turn: ChatTurn): Promise<ChatConsent | null> => {
+    try {
+      const online = integration?.online;
+      if (!features || !online) { unavailable(); return null; }
+      const cap = await online.capabilities();
+      if (!features.isCurrent() || !cap.chat || !cap.provider || cap.provider.blocked || turn.rag && (!cap.ragAnswer || !await online.rag.canAsk(turn.rag.documentId, turn.rag.version))) { unavailable(); return null; }
+      const accepted = await ask({ title: t('Review sending to AI', 'Xem lại trước khi gửi AI'),
+        text: `${cap.provider.id} · ${cap.provider.model}\n${t('Prompt and this conversation’s previous turns will be sent. No calendar event is created automatically.', 'Câu hỏi và các lượt trước trong cuộc trò chuyện này sẽ được gửi. Không tự tạo sự kiện lịch.')}\n${turn.rag ? `${turn.rag.documentId} · v${turn.rag.version}\n` : ''}${turn.prompt}`,
+        demoRequired: !cap.privateChat || !!turn.rag });
+      if (!accepted || !features.isCurrent()) return null;
+      return { id: randomUUID(), ownerId: features.ownerId, conversationId, requestId: turn.requestId, prompt: turn.prompt,
+        expiresAt: Date.now() + 60_000, ...(turn.rag ? { rag: turn.rag } : {}), disclosureVersion: cap.disclosureVersion,
+        dataClass: !cap.privateChat || turn.rag ? 'demo' : 'private' };
+    } catch { if (features?.isCurrent()) unavailable(); return null; }
+  }, [features, integration, ask, unavailable, t]);
+  const requestIndexConsent = useCallback(async (content: SelectedContent): Promise<RagIndexConsent | null> => {
+    try {
+      if (!features || !integration?.online || !(await integration.online.capabilities()).ragIndex) { unavailable(); return null; }
+      const accepted = await ask({ title: t('Index demo document', 'Lập chỉ mục tài liệu mẫu'), demoRequired: true,
+        text: `${t('Only public/synthetic content. Selected pages go to Lens and the configured embedding provider for a temporary index (at most 24 hours). Uses one cloud job. Answering stays disabled until quality approval.', 'Chỉ dùng dữ liệu công khai/giả lập. Trang đã chọn được gửi tới Lens và nhà cung cấp embedding đã cấu hình để lập chỉ mục tạm (tối đa 24 giờ). Dùng một lượt cloud. Hỏi đáp vẫn khóa cho đến khi duyệt chất lượng.')}\n${content.text}` });
+      if (!accepted || !features.isCurrent()) return null;
+      return { id: randomUUID(), ownerId: features.ownerId, documentId: content.documentId, version: content.version, pages: content.pages.map(page => page.page), expiresAt: Date.now() + 60_000 };
+    } catch { if (features?.isCurrent()) unavailable(); return null; }
+  }, [features, integration, ask, unavailable, t]);
+  const consentDialog = <KeyboardSafeDialog visible={!!disclosure} busy={false} onClose={() => settle(false)} actions={<>
+    <Button onPress={() => settle(false)}>{t('Cancel', 'Hủy')}</Button>
+    <Button mode="contained" disabled={!!disclosure?.demoRequired && !demo} onPress={() => settle(true)}>{t('Agree and send', 'Đồng ý và gửi')}</Button>
+  </>}><Text variant="titleLarge">{disclosure?.title}</Text><Text selectable>{disclosure?.text}</Text>
+    {disclosure?.demoRequired && <Checkbox.Item label={t('All content/history is public or synthetic; no private data', 'Toàn bộ nội dung/lịch sử là công khai hoặc giả lập, không có dữ liệu riêng tư')} status={demo ? 'checked' : 'unchecked'} onPress={() => setDemo(!demo)} />}
+  </KeyboardSafeDialog>;
+  return { integration, requestConsent, requestIndexConsent, ragSelection, setRagSelection, openPage, setOpenPage, calendarReview, setCalendarReview, consentDialog };
+}

@@ -24,7 +24,8 @@ export type DocumentJobSnapshot = Readonly<{
 }>;
 export type DocumentJobResult = Readonly<{
   version: 1; mode: 'remote' | 'fixture'; jobId: string; resultVersion: number; checksum: string;
-  output: Readonly<{ kind: 'extracted-text'; text: string }>;
+  output: Readonly<{ kind: 'extracted-text'; text: string } | { kind: 'rag-index'; documentId: string; version: number;
+    chunkCount: number; embeddingModel: string; dimensions: number; expiresAt: string; reused: boolean }>;
 }>;
 /** Local URI is opened only by a future mobile uploader, never forwarded as a server path/URL.
  * Validation of declared bytes/hash does not prove actual file contents; the server must stream/verify them. */

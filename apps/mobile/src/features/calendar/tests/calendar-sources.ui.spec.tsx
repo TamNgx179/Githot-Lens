@@ -26,6 +26,15 @@ const mockGoogle: any = { status: { status: 'connected', calendarId: 'google-1',
 const mockDevice: any = { binding: null, options: [], events: [], busy: false, error: null, updatedAt: null, restored: true,
   refresh: jest.fn(), showCalendars: jest.fn(), select: jest.fn(), disconnect: jest.fn(), submit: jest.fn() };
 const show = (dark = false) => render(<PaperProvider theme={dark ? MD3DarkTheme : undefined} settings={{ icon: () => null }}><CalendarScreen /></PaperProvider>);
+it('opens a chatbot proposal as editable calendar review without creating an event', async () => {
+  const consumed = jest.fn();
+  await render(<PaperProvider settings={{ icon: () => null }}><CalendarScreen externalReview={{ version: 2,
+    requestId: '8ff68d83-3448-412b-8cb8-d1a01bbfc2ad', requiresConfirmation: true,
+    draft: { title: 'Synthetic proposed meeting', date: '2026-10-23', endDate: '2026-10-23', allDay: false, start: '09:00', end: '10:00' } }} onReviewConsumed={consumed} /></PaperProvider>);
+  expect(screen.getByLabelText('Title')).toHaveDisplayValue('Synthetic proposed meeting');
+  expect(screen.getByRole('button', { name: 'Confirm and create' })).toBeTruthy(); expect(consumed).toHaveBeenCalled();
+  expect(mockGoogle.submit).not.toHaveBeenCalled(); expect(mockDevice.submit).not.toHaveBeenCalled();
+});
 it('keeps returning-account decisions compact with X instead of duplicate email, settings and footer Close', async () => {
   mockInitialSource = 'device'; mockDevice.binding = accountOne;
   await show(); await fireEvent.press(screen.getByRole('button', { name: 'Device calendar' }));

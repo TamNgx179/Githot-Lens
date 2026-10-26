@@ -28,5 +28,102 @@ docker compose -f compose.yaml -f deploy/compose.prod.yaml --env-file deploy/.en
 curl -fsS https://$LENS_DOMAIN/v1/health/readiness
 ```
 
-CI (`.github/workflows/verify.yml`) chạy `npm run verify`, preflight topology và build image trên mỗi PR/push main.
-CD candidate/rollback là việc tuần 3/5.
+CI (`.github/workflows/verify.yml`) chạy `npm run verify`, preflight topology (gồm candidate) và build image trên mỗi PR/push main.
+
+## Cập nhật bản mới: candidate → readiness → thay (tuần 3)
+
+Không build image trên VPS (RAM trống chỉ ~400 MB; `npm ci` + `tsc` dễ OOM/swap). Image build trên GitHub, đẩy GHCR
+với tag = commit SHA, VPS chỉ pull.
+
+`scripts/deploy/deploy.mjs` (chạy trên VPS):
+
+1. Preflight env/compose; image phải pin tag/digest (cấm `latest`).
+2. Pull image nếu chưa có.
+3. Đọc `MemAvailable`; cần ≥ `LENS_CANDIDATE_MEM` (mặc định 256m) + 64 MiB. Thiếu thì **dừng, giữ bản đang chạy**;
+   không bao giờ tắt bản active để lấy chỗ.
+4. Chạy `backend-candidate` (`deploy/compose.candidate.yaml`): cùng env file, mount Codex **read-only**, Mongo/Redis
+   private; không ở mạng edge, không publish port nên không nhận traffic. Heap Node giới hạn `LENS_CANDIDATE_HEAP_MB`.
+5. Chờ healthcheck + gọi `/v1/health/readiness` trong container. Lỗi → xóa candidate, bản active giữ nguyên, exit 1.
+6. Xóa candidate (giải phóng RAM) rồi recreate `backend` (+ `worker` nếu đang chạy) với image mới; kiểm readiness lần nữa.
+   Lỗi → tự quay về image trước (exit 1); quay về cũng lỗi → exit 2, cần xử lý tay.
+7. Thành công → ghi `LENS_BACKEND_IMAGE` vào `deploy/.env.prod` (atomic) và thêm vào `deploy/.releases.json` (giữ 5 bản gần nhất).
+
+Có một khoảng gián đoạn ngắn khi recreate backend (một instance duy nhất, không đủ RAM chạy song song lâu dài).
+Readiness hiện chỉ chứng minh API + Mongo; không chứng minh provider AI/FCM/Calendar.
+
+```bash
+node scripts/deploy/deploy.mjs --image ghcr.io/<owner>/githot-lens-backend:<sha>   --env /opt/githot-lens/secrets/backend.env --compose-env deploy/.env.prod
+```
+
+### Workflow GitHub (`.github/workflows/deploy.yml`)
+
+Tự chạy khi workflow **Verify code and store rules** đạt trên `main` (push của chính repo, không từ fork/PR), hoặc chạy tay
+(`workflow_dispatch`) với SHA đã nằm trên main. Job `image` build và đẩy `ghcr.io/<owner>/githot-lens-backend:<sha>`;
+job `deploy` (môi trường `production`) gửi code đúng commit và chạy candidate deploy trên VPS, rồi smoke test URL công khai.
+
+Deploy key bị khóa bằng forced command `deploy/ci-deploy.sh` (cài ngoài cây code, vd `/srv/githot-lens/bin/ci-deploy`):
+
+```
+command="/srv/githot-lens/bin/ci-deploy",restrict ssh-ed25519 AAAA... githot-lens-ci
+```
+
+Key chỉ chạy được `repo <sha>` (nhận `git archive` qua stdin, thay cây code nguyên khối), `login <actor>` (token GHCR qua
+stdin), `deploy <image của repo này đúng sha của cây code>`, `logout`. Không shell, không port forwarding; lộ secret cũng
+không chạy được lệnh tùy ý hay image lạ.
+
+Chủ repo cấu hình (chỉ owner/admin làm được):
+
+| Loại | Tên | Giá trị |
+| --- | --- | --- |
+| Environment | `production` | Bật *Required reviewers* nếu muốn duyệt tay từng lần deploy |
+| Secret | `VPS_HOST`, `VPS_USER` | Host và user deploy (Docker rootless) |
+| Secret | `VPS_SSH_KEY` | Private key của deploy key ở trên |
+| Secret | `VPS_KNOWN_HOSTS` | Dòng known_hosts của VPS (kiểm fingerprint trước khi lưu) |
+| Variable | `LENS_PUBLIC_URL` | Vd `https://api.lens.githot.io.vn` cho smoke test |
+
+Nếu image GHCR để private, token của job deploy (packages: read) được truyền qua stdin để VPS pull rồi `docker logout`.
+
+Rollback thủ công/catalog đầy đủ và diễn tập là việc tuần 5.
+
+
+## Chế độ tunnel cho VPS dùng chung (`LENS_EDGE=tunnel`)
+
+Dùng khi máy đã có dịch vụ khác giữ 80/443. `deploy/.env.prod` đặt `LENS_EDGE=tunnel`; `deploy.mjs` tự thêm
+`deploy/compose.tunnel.yaml`: Caddy chỉ chạy với `--profile edge` (mặc định tắt), backend publish
+`127.0.0.1:${LENS_TUNNEL_PORT:-3100}`, giới hạn RAM chặt (mongo 450m, redis 160m, backend 400m, worker 320m).
+Preflight bỏ yêu cầu domain/PUBLIC_AUTH_URL/WEB_ORIGINS; AI chỉ kiểm khi `AI_PROVIDER` được đặt.
+
+Nên chạy **Docker rootless** dưới một user riêng không thuộc nhóm `docker`/`sudo` (nhóm `docker` tương đương root).
+Image build ở máy khác rồi `docker save | gzip | ssh … docker load`; không build trên VPS dùng chung.
+
+```bash
+# Lần đầu (chưa có bản active):
+docker compose -f compose.yaml -f deploy/compose.prod.yaml -f deploy/compose.candidate.yaml -f deploy/compose.tunnel.yaml   --env-file <compose.env> --profile calendar up -d --wait mongo mongo-init redis backend worker
+# Các lần sau:
+node scripts/deploy/deploy.mjs --image githot-lens-backend:<sha> --env <backend.env> --compose-env <compose.env>
+# Truy cập từ máy quản trị:
+ssh -N -L 3100:127.0.0.1:3100 <user>@<vps>
+```
+
+### Công khai qua reverse proxy của máy (`LENS_EDGE=host-proxy`)
+
+Giống tunnel về compose, nhưng proxy của host phục vụ `LENS_DOMAIN` qua HTTPS tới `127.0.0.1:3100`. Backend env cần
+`PUBLIC_AUTH_URL=https://<LENS_DOMAIN>/v1/auth/action` và `TRUST_PROXY_HOPS=1`; nếu thiếu, mọi client sau proxy dùng
+chung một hạn mức rate limit `/v1/auth` (1 người spam chặn đăng nhập của tất cả). Không đặt `TRUST_PROXY_HOPS` khi
+cổng API truy cập thẳng được, vì client có thể giả `X-Forwarded-For`. Proxy phải giữ SSE không buffer (`flush_interval -1`),
+HSTS, và không log query string, giống `deploy/Caddyfile`.
+
+### Codex với Docker rootless
+
+Đăng nhập một phiên riêng cho Lens (không chép `auth.json` của tiến trình khác: refresh token xoay vòng sẽ đăng xuất một bên):
+
+```bash
+CODEX_HOME=<secrets>/codex codex login --device-auth      # người giữ tài khoản xác nhận mã trên trình duyệt
+# Container chạy bằng user node (uid 1000) → trên host là một subuid; chuyển quyền bằng container tạm:
+docker run --rm -v <secrets>/codex:/d --user 0 <backend-image> sh -c 'chown -R 1000:1000 /d && chmod 711 /d && chmod 600 /d/auth.json'
+```
+
+711 cho phép preflight kiểm file tồn tại/quyền 600 mà không liệt kê được thư mục. Backend env: `AI_PROVIDER=codex`,
+`CODEX_MODEL`, `CODEX_REASONING_EFFORT` (chat dùng `low`), `CODEX_AUTH_FILE=/run/secrets/codex/auth.json`,
+`AI_USER_CALLS_PER_DAY`/`AI_PROVIDER_CALLS_PER_DAY` > 0. Đổi env không đổi image thì recreate:
+`docker compose … up -d --no-deps --force-recreate backend worker`.

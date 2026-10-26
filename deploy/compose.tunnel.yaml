@@ -1,0 +1,23 @@
+# VPS dùng chung, truy cập chỉ qua SSH tunnel (owner: Phát). Dùng thêm sau compose.prod.yaml khi
+# deploy/.env.prod có LENS_EDGE=tunnel; scripts/deploy/deploy.mjs tự thêm file này.
+# Máy khác đã giữ 80/443 nên Caddy không chạy; backend chỉ publish 127.0.0.1 (rootless Docker: socket
+# thuộc user deploy, vẫn sau ufw). Mở từ máy quản trị: ssh -N -L 3100:127.0.0.1:3100 <user>@<vps>.
+# RAM chặt vì máy dùng chung đang có swap cao.
+services:
+  mongo:
+    command: [mongod, --replSet, rs0, --bind_ip_all, --wiredTigerCacheSizeGB, '0.25']
+    mem_limit: 450m
+  redis:
+    mem_limit: 160m
+  backend:
+    ports: !override ['127.0.0.1:${LENS_TUNNEL_PORT:-3100}:3000']
+    environment:
+      NODE_OPTIONS: --max-old-space-size=256
+    mem_limit: 400m
+  worker:
+    environment:
+      NODE_OPTIONS: --max-old-space-size=192
+    mem_limit: 320m
+  caddy:
+    # Chỉ chạy khi gọi --profile edge; mặc định không chiếm 80/443 của hệ thống khác.
+    profiles: [edge]

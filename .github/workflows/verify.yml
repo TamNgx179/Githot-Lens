@@ -36,6 +36,8 @@ jobs:
         run: node --test scripts/deploy/tests/*.spec.mjs
       - name: Production compose topology (private DB/Redis, TLS edge only)
         run: node scripts/deploy/preflight.mjs --compose
+      - name: Shared-VPS tunnel topology (no Caddy, loopback-only backend)
+        run: node scripts/deploy/preflight.mjs --compose --tunnel
   backend-image:
     runs-on: ubuntu-latest
     timeout-minutes: 15

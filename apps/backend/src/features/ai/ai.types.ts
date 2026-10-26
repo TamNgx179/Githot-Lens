@@ -4,7 +4,7 @@
  */
 export const AI_PROVIDER = Symbol('AI_PROVIDER');
 
-export type AiProviderId = 'gemini' | 'codex' | 'fake';
+export type AiProviderId = 'gemini' | 'codex' | 'groq' | 'fake';
 
 export interface AiMessage {
   role: 'user' | 'assistant';
@@ -34,6 +34,11 @@ export interface AiRequest {
   messages: AiMessage[];
   tools?: AiToolDefinition[];
   maxOutputTokens?: number;
+  /**
+   * Providers the user consented to for exactly this payload (BR-44). The gateway may switch to the
+   * configured backup provider only if it is listed here; omitted means primary provider only.
+   */
+  consentedProviders?: AiProviderId[];
 }
 
 export interface AiUsage {
