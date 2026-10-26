@@ -2,6 +2,7 @@ import type { CloudFetch } from '../features/document-jobs/cloud-job-api';
 import { DocumentJobError, type DocumentJobManifest, type DocumentPurpose } from '../features/document-jobs/contracts';
 import type { CloudJobRuntime } from '../features/document-jobs/cloud-job-runtime';
 import type { RagIndexClient } from '../features/documents/services/rag-index-service';
+import { appTimezone } from '../shared/preferences/timezone';
 
 export type FeatureCapabilities = { version: 1; chat: boolean; privateChat: boolean; ragIndex: boolean; ragAnswer: boolean; calendarDraft?: boolean;
   provider: { id: string; model: string; blocked: boolean } | null; disclosureVersion: string };
@@ -41,18 +42,23 @@ export type TextUploadPorts = { runtime: CloudJobRuntime; current(): boolean; id
 export function createTextJobUploader(ports: TextUploadPorts) {
   let busy = false;
   return async (text: string, purpose: DocumentPurpose, consentVersion: string, signal?: AbortSignal,
-    source?: { documentId: string; version: number }) => {
-    const check = () => { if (!ports.current() || signal?.aborted) throw new DocumentJobError('JOB_CANCELLED'); };
+    source?: { documentId: string; version: number }, expectedTimezone?: string) => {
+    const timezone = expectedTimezone ?? appTimezone();
+    const check = () => {
+      if (!ports.current() || signal?.aborted) throw new DocumentJobError('JOB_CANCELLED');
+      if (purpose === 'calendar-draft' && appTimezone() !== timezone) throw new Error('CALENDAR_TIMEZONE_CHANGED');
+    };
     if (busy) throw new DocumentJobError('JOB_CONFLICT');
     busy = true;
     try {
       check(); const byteLength = new TextEncoder().encode(text).length;
       if (!text.trim() || byteLength > 2 * 1024 * 1024 || purpose === 'extract-text' && text.length > 50_000) throw new DocumentJobError('JOB_INPUT_INVALID');
       const sha256 = await ports.sha256(text); check();
-      const existing = (await ports.runtime.list()).find(ref => !ref.deleteRequested && ref.manifest.purpose === purpose &&
+      const existing = (await ports.runtime.list()).find(ref => !ref.deleteRequested && ref.manifest.timezone === timezone && ref.manifest.purpose === purpose &&
+        (purpose !== 'calendar-draft' || !ref.snapshot || ['uploading', 'waiting_handler', 'dispatch_pending', 'queued', 'processing'].includes(ref.snapshot.state)) &&
         ref.manifest.consentVersion === consentVersion && ref.manifest.files.length === 1 && ref.manifest.files[0].sha256 === sha256);
       const unsigned = { version: 1 as const, clientRequestId: ports.id(), purpose, consentVersion, confirmed: true as const,
-        referenceTime: new Date().toISOString(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        referenceTime: new Date().toISOString(), timezone,
         files: [{ fileId: ports.id(), mediaType: 'text/plain' as const, byteLength, sha256 }] };
       const manifest: DocumentJobManifest = existing?.manifest ?? { ...unsigned, fingerprint: await ports.sha256(JSON.stringify(unsigned)) };
       check(); let snapshot = await ports.runtime.create(manifest, source); check();

@@ -6,7 +6,7 @@ export interface CalendarConnection {
   userId: string; generation: number; status: string; credentials?: string; quotaIdentity?: string;
   calendarId?: string; calendarName?: string; accountEmail?: string; timezone?: string;
   syncToken?: string; syncRevision?: string; viewRevision?: string;
-  viewWindow?: { startDate: string; endDate: string }; viewManual?: { startDate: string; endDate: string }; watchDueAt?: Date;
+  viewWindow?: { startDate: string; endDate: string; timezone?: string }; viewManual?: { startDate: string; endDate: string; timezone?: string }; watchDueAt?: Date;
   lastSeenAt?: Date; syncLastSyncedAt?: Date; viewLastSyncedAt?: Date;
   nextSyncAt?: Date; cooldownUntil?: Date; lease?: string; leaseUntil?: Date;
   lastSyncedAt?: Date; pauseUntil?: Date; error?: string; updatedAt?: Date; viewHintAt?: Date;

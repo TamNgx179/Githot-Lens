@@ -2,6 +2,7 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { PaperProvider } from 'react-native-paper';
 import { CalendarJobResult } from '../CalendarJobResult';
+import { setAppTimezonePreference } from '../../shared/preferences/timezone';
 jest.mock('../FeatureRuntimeProvider', () => ({ useLocalFeatures: () => mockRoot }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../../shared/preferences/PreferencesProvider', () => ({ usePreferences: () => ({ t: (en: string) => en }) }));
@@ -11,13 +12,32 @@ jest.mock('expo-crypto', () => ({ randomUUID: () => 'ec178889-53c2-4d51-b2e1-000
 const mockNavigate = jest.fn(), mockNotice = jest.fn();
 let mockRoot: any, output: any, action: any;
 beforeEach(() => {
+  setAppTimezonePreference('Asia/Ho_Chi_Minh');
   mockRoot = { features: { ownerId: 'owner', epoch: 1, isCurrent: () => true, documents: { select: jest.fn(async () => ({ documentId: 'doc', version: 1, text: 'Họp', pages: [{ page: 1, text: 'Họp' }] })) } }, setCalendarReview: jest.fn() };
   output = { kind: 'calendar-drafts', schemaVersion: 1, source: { documentId: 'doc', documentVersion: 1, contentSha256: 'a'.repeat(64), pages: [1] },
     timezone: 'Asia/Ho_Chi_Minh', provider: 'gemini', model: 'test', drafts: [{ draftId: 'one', title: 'Họp', date: '2026-10-24', start: '09:00', end: '10:00', endDate: '2026-10-24', allDay: false, status: 'ready_for_review', sourceRefs: [{ page: 1, quote: 'Họp', start: 0, end: 3 }] }], truncated: false };
   action = { result: jest.fn(async () => ({ output })) };
 });
-afterEach(() => { cleanup(); jest.clearAllMocks(); });
+afterEach(() => { cleanup(); jest.clearAllMocks(); setAppTimezonePreference('system'); });
 const show = () => render(<PaperProvider settings={{ icon: () => null }}><CalendarJobResult jobId="job" action={action} /></PaperProvider>);
+it('converts prior-zone results into current app review without changing the original result', async () => {
+  setAppTimezonePreference('America/New_York');
+  const original = JSON.stringify(output);
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Review extracted drafts' }));
+  await screen.findByText('Calendar proposals — not saved');
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit and review' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose calendar and confirm' }));
+  await waitFor(() => expect(mockRoot.setCalendarReview).toHaveBeenCalledWith(expect.objectContaining({ draft: expect.objectContaining({ date: '2026-10-23', start: '22:00' }) })));
+  expect(JSON.stringify(output)).toBe(original);
+});
+it('requires explicit new dates rather than guessing conversion of incomplete old-zone output', async () => {
+  setAppTimezonePreference('America/New_York'); output.drafts[0].endDate = null;
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Review extracted drafts' }));
+  await screen.findByText('Calendar proposals — not saved'); await fireEvent.press(screen.getByRole('button', { name: 'Edit and review' }));
+  expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('incomplete'), 'info');
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose calendar and confirm' }));
+  expect(mockRoot.setCalendarReview).not.toHaveBeenCalled();
+});
 it('reads result without navigation/write and only opens existing confirmation form after explicit review', async () => {
   await show(); expect(action.result).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Review extracted drafts' }));

@@ -1,5 +1,7 @@
 # Bàn giao worker tuần 3 — Tâm (chưa nghiệm thu live)
 
+Bổ sung26/10/2026: quy tắc giờ lịch đích trong mô tả baseline bên dưới đã được thay bằng [múi giờ app trong Settings](tam-week3-timezone-handoff.md). Theo thiết bị mặc định hoặc chọn IANA riêng, tạo theo appzone và xem theo appzone mỗi máy; không thay instant khi đổi zone. Kết quả kiểm23/10 bên dưới là lịch sử, không thay kết quả verification bản26/10. Nhánh/PR cũ không phải yêu cầu tạo PR mới; không tạo PR nếu chưa được yêu cầu rõ.
+
 Phạm vi từ main `32a2e81`, nhánh `feat/tam-week3-worker`. Code và kiểm tra local đã hoàn tất, CP2 được người dùng duyệt để xuất bản nhánh/PR; trạng thái xuất bản được ghi riêng trong PR. Không tự xác nhận đã deploy VPS hoặc hoàn thành nghiệm thu tuần 3.
 
 ## Luồng và trách nhiệm

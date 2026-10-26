@@ -26,11 +26,14 @@ import type { DeviceCalendar } from '../services/device-calendar';
 import { dateKey, navigateWeek, parseDate, validateDraft, weekColumns, weekDates, type CalendarDraft, type DraftErrors } from '../model/calendar-model';
 import type { CalendarDelete, CalendarItem } from '../services/calendar-api';
 import { parseCalendarDraftRequest, type CalendarDraftReview } from '../contracts';
+import { appTimezone, wallInstant, zonedParts } from '../../../shared/preferences/timezone';
+import { projectDraftZone } from '../model/draft-timezone';
 
 export function CalendarScreen({ externalReview, onReviewConsumed }: { externalReview?: CalendarDraftReview | null; onReviewConsumed?: () => void } = {}) {
   const feedback = useFeedback();
-  const theme = useTheme(), { t, language } = usePreferences(), { width, fontScale } = useWindowDimensions();
-  const [today] = useState(() => dateKey(new Date())), [selected, setSelected] = useState(today);
+  const theme = useTheme(), { t, language, effectiveTimezone } = usePreferences(), { width, fontScale } = useWindowDimensions();
+  const today = effectiveTimezone ? zonedParts(Date.now(), effectiveTimezone).date : dateKey(new Date());
+  const [selected, setSelected] = useState(today);
   const { source, setSource, sourceError } = useCalendarSource();
   const calendar = useCalendar(selected, source === 'google'), device = useDeviceCalendar(selected, source === 'device');
   const primary = theme.colors.primary, muted = theme.colors.onSurfaceVariant;
@@ -73,7 +76,16 @@ export function CalendarScreen({ externalReview, onReviewConsumed }: { externalR
   const locale = language === 'vi' ? 'vi-VN' : 'en-GB';
   const formatted = (date: string, options: Intl.DateTimeFormatOptions) => parseDate(date)?.toLocaleDateString(locale, options) || date;
   const activeName = source === 'device' ? device.binding?.name : calendar.status?.calendarName;
-  const activeZone = source === 'device' ? (formCalendar || originCalendar(detail) || device.binding)?.timezone : calendar.status?.timezone;
+  const activeZone = effectiveTimezone;
+  const scheduleZone = editing && mutationScope === 'series' && !draft.allDay ? editing.eventTimezone || activeZone : activeZone;
+  let ruleDraft = draft;
+  try { if (activeZone && scheduleZone) ruleDraft = projectDraftZone(draft, activeZone, scheduleZone); } catch { /* Inline validation owns incomplete inputs. */ }
+  const reviewZone = useRef(activeZone);
+  useEffect(() => {
+    if (reviewZone.current === activeZone) return;
+    reviewZone.current = activeZone;
+    if (!saveRef.current && !batchWritingRef.current) { setPane(null); setDetail(null); setEditing(null); setSelected(today); }
+  }, [activeZone]);
   const updatedAt = source === 'device' ? device.updatedAt : calendar.status?.lastSyncedAt;
   const busy = source === 'device' ? device.busy : calendar.busy;
   const activeError = source === 'device' ? device.error : calendar.actionError;
@@ -276,8 +288,14 @@ export function CalendarScreen({ externalReview, onReviewConsumed }: { externalR
   };
   const submit = async () => {
     if (saveRef.current || batchWritingRef.current) return;
+    try {
+      if (!activeZone || appTimezone() !== activeZone) throw new Error('CALENDAR_TIMEZONE_CHANGED');
+      if (!draft.allDay) { wallInstant(draft.date, draft.start, activeZone); wallInstant(draft.endDate || draft.date, draft.end, activeZone); }
+    } catch (cause) { feedback.show(message((cause as Error).message), 'error'); return; }
     if (!editing && !createColorReady) { setPane('color'); return; }
-    const invalid = validateDraft(draft); setErrors(invalid);
+    const invalid = validateDraft({ ...draft, recurrence: undefined });
+    if (!Object.keys(invalid).length) Object.assign(invalid, validateDraft(ruleDraft));
+    setErrors(invalid);
     const first = (['title', 'date', 'endDate', 'start', 'end'] as const).find(key => invalid[key]);
     if (first) { if (first === 'title') titleRef.current?.focus(); else choose(first); return; }
     if (Object.keys(invalid).length) return;
@@ -290,7 +308,8 @@ export function CalendarScreen({ externalReview, onReviewConsumed }: { externalR
     const calendarId = source === 'device' ? formCalendar?.id : calendar.status?.calendarId;
     if (!activeZone || !calendarId) return;
     Keyboard.dismiss();
-    const input = { ...draft, clientRequestId: requestId, confirmed: true as const, timezone: activeZone,
+    // A series retains its original rule zone even when viewed from another zone.
+    const input = { ...ruleDraft, clientRequestId: requestId, confirmed: true as const, timezone: scheduleZone || activeZone,
       calendarId, generation: source === 'device' ? 0 : calendar.status!.generation,
       ...(source === 'device' ? { deviceIdentity: formCalendar?.identity } : {}),
       ...(editing ? { eventId: source === 'device' ? editing.nativeId : editing.id, etag: editing.etag } : {}),
@@ -327,6 +346,8 @@ export function CalendarScreen({ externalReview, onReviewConsumed }: { externalR
     } catch { recoverSave('CALENDAR_UNKNOWN_RESULT'); }
   };
   const message = (code: string) => {
+    if (/DST_GAP|DST_AMBIGUOUS/.test(code)) return t('This local time is missing or repeated by daylight saving. Choose another time.', 'Giờ này không tồn tại hoặc bị lặp do đổi giờ mùa hè. Hãy chọn giờ khác.');
+    if (/TIMEZONE/.test(code)) return t('Time zone changed or unavailable. Check Settings and review again.', 'Múi giờ đã đổi hoặc không khả dụng. Kiểm tra Settings và xem lại lịch.');
     if (code.includes('DEVICE_CALENDAR')) {
       if (code.includes('STORAGE')) return t('Could not save recovery progress. Review the results before trying again.', 'Chưa lưu được tiến trình khôi phục. Kiểm tra kết quả trước khi thử lại.');
       if (code.includes('OPERATION_PENDING')) return t('Review the unfinished creation before starting another.', 'Kiểm tra lượt tạo chưa hoàn tất trước khi tạo thêm.');
@@ -558,7 +579,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed }: { externalR
           <Text>{formatted(detail.date, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}</Text>
           <Text style={{ color: primary, fontWeight: '600' }}>{detail.allDay ? t('All day', 'Cả ngày') : `${detail.start} – ${detail.end}`}</Text>
           {detail.recurrence && <Text>{repeatLabel(detail.recurrence, language === 'vi')}</Text>}
-          {(source === 'device' ? originCalendar(detail)?.timezone : activeZone) && <Text style={{ color: muted, fontSize: 12 }}>{source === 'device' ? originCalendar(detail)?.timezone : activeZone}</Text>}
+          {activeZone && <Text style={{ color: muted, fontSize: 12 }}>{activeZone}</Text>}
           {source === 'device' && originCalendar(detail) && <Text style={{ color: muted, fontSize: 12 }}>{calendarLabel(originCalendar(detail)!, bindings)}</Text>}
         </View>
         {Boolean(detail.location) && <Text>{detail.location}</Text>}{Boolean(detail.note) && <Text style={{ color: muted }}>{detail.note}</Text>}
@@ -606,6 +627,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed }: { externalR
       </>}
       {(pane === 'form' || pane === 'color') && <>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Text variant="titleLarge" style={{ flex: 1, fontWeight: '700' }}>{editing ? t('Edit event', 'Sửa sự kiện') : t('Create event', 'Tạo sự kiện')}</Text>{iconButton('close', t('Close', 'Đóng'), close, Boolean(save))}</View>
+        <Text style={{ color: muted, fontSize: 12 }}>{t('App time zone', 'Múi giờ app')}: {activeZone || t('Check Settings', 'Kiểm tra Settings')}{editing?.series && editing.eventTimezone !== activeZone ? ` · ${t('Series keeps', 'Chuỗi giữ')} ${editing.eventTimezone}` : ''}</Text>
         {source === 'device' && <View style={{ gap: 4 }}>
           <Text style={{ fontSize: 12, color: muted }}>{editing ? t('Event calendar', 'Lịch của sự kiện') : t('Save to calendar', 'Lưu vào lịch')}</Text>
           {editing ? <Text>{formCalendar ? calendarLabel(formCalendar, bindings) : t('Calendar unavailable', 'Lịch không còn khả dụng')}</Text> : <>
@@ -642,9 +664,12 @@ export function CalendarScreen({ externalReview, onReviewConsumed }: { externalR
           </Pressable>)}
         </View>}
         {(errors.start || errors.end) && <Text style={{ color: theme.colors.error }}>{fieldError(errors.start || errors.end)}</Text>}
-        {mutationScope !== 'instance' && <RepeatDropdown date={draft.date} value={draft.recurrence} disabled={Boolean(save)} onExpandedChange={setRepeatExpanded} onConfirm={(recurrence, date) => {
-          const offset = Math.round((Date.parse(date + 'T12:00:00Z') - Date.parse(draft.date + 'T12:00:00Z')) / 86400000);
-          setDraft(previous => ({ ...previous, recurrence, date, endDate: nextCalendarDate(previous.endDate || previous.date, offset) }));
+        {mutationScope !== 'instance' && <RepeatDropdown date={ruleDraft.date} value={draft.recurrence} disabled={Boolean(save)} onExpandedChange={setRepeatExpanded} onConfirm={(recurrence, date) => {
+          try {
+            const offset = Math.round((Date.parse(date + 'T12:00:00Z') - Date.parse(ruleDraft.date + 'T12:00:00Z')) / 86400000);
+            const changed = { ...ruleDraft, recurrence, date, endDate: nextCalendarDate(ruleDraft.endDate || ruleDraft.date, offset) };
+            setDraft(activeZone && scheduleZone ? projectDraftZone(changed, scheduleZone, activeZone) : changed);
+          } catch (cause) { feedback.show(message((cause as Error).message), 'error'); }
         }} />}
         {errors.recurrence && <Text style={{ color: theme.colors.error }}>{t('Review the repeat settings after changing the start date.', 'Kiểm tra lại quy tắc lặp sau khi đổi ngày bắt đầu.')}</Text>}
         {save?.phase === 'recover' && <View style={{ gap: 8, padding: 12, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>

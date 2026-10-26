@@ -3,6 +3,8 @@ import { CloudJobRuntime, type CloudReference } from '../../features/document-jo
 import type { CloudJobAction, DocumentJobManifest, DocumentJobSnapshot } from '../../features/document-jobs/contracts';
 import { createCloudJobApi } from '../../features/document-jobs/cloud-job-api';
 import { createTextJobUploader, createRagJobClient, featureRequests, parseFeatureCapabilities } from '../feature-integration';
+import { setAppTimezonePreference } from '../../shared/preferences/timezone';
+afterEach(() => setAppTimezonePreference('system'));
 
 const sha256 = async (text: string) => createHash('sha256').update(text).digest('hex');
 const cap = { version: 1 as const, chat: true, privateChat: false, ragIndex: true, ragAnswer: false,
@@ -26,6 +28,22 @@ function fixture() {
   return { runtime, action, upload, refs, files, stop: () => { current = false; }, loseResponse: () => { unknown = true; },
     counts: () => ({ creates, lookups, writes, uploads, submits }) };
 }
+it('freezes consent timezone across asynchronous hashing and rejects a changed app context before create', async () => {
+  setAppTimezonePreference('UTC'); const f = fixture();
+  const upload = createTextJobUploader({ runtime: f.runtime, current: () => true, id: randomUUID,
+    sha256: async text => { setAppTimezonePreference('America/New_York'); return sha256(text); },
+    writeText: async () => { throw new Error('must not upload'); }, deleteFile: async () => {} });
+  await expect(upload('sample', 'calendar-draft', 'calendar-draft-demo-v1', undefined, undefined, 'UTC')).rejects.toThrow('TIMEZONE_CHANGED');
+  expect(f.counts().creates).toBe(0);
+});
+it('resumes pending calendar intent but creates a fresh reference context after a terminal result', async () => {
+  setAppTimezonePreference('UTC'); const f = fixture();
+  const first = await f.upload('tomorrow at09', 'calendar-draft', 'calendar-draft-demo-v1');
+  await f.upload('tomorrow at09', 'calendar-draft', 'calendar-draft-demo-v1'); expect(f.counts().creates).toBe(1);
+  await f.runtime.record({ ...first, state: 'succeeded', stateVersion: 3 });
+  await f.upload('tomorrow at09', 'calendar-draft', 'calendar-draft-demo-v1'); expect(f.counts().creates).toBe(2);
+  expect([...f.refs.values()].every(ref => ref.manifest.timezone === 'UTC')).toBe(true);
+});
 it('uploads exact Unicode once, persists accepted waiting receipt, cleans only its temporary copy', async () => {
   const f = fixture(); const result = await f.upload('Tài liệu mẫu 🌿', 'extract-text', 'checked-text-v1');
   expect(result.state).toBe('waiting_handler'); expect([...f.refs.values()][0].snapshot).toEqual(result);

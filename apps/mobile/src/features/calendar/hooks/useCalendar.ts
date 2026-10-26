@@ -8,9 +8,12 @@ import { authorizeCalendar, type CalendarItem, type CalendarMutation, type Calen
 import { calendarRange, weekDates } from '../model/calendar-model';
 import type { CalendarColor } from '../model/calendar-options';
 import { refreshGate } from '../model/refresh-policy';
+import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
+import { appTimezone, zonedParts } from '../../../shared/preferences/timezone';
 
 export function useCalendar(selected: string, enabled = true) {
   const { manager, user } = useAuth(), focused = useIsFocused();
+  const { effectiveTimezone } = usePreferences();
   const [status, setStatus] = useState<CalendarStatus | null>(null), [events, setEvents] = useState<CalendarItem[]>([]);
   const [options, setOptions] = useState<CalendarOption[]>([]), [page, setPage] = useState<string | null>(null);
   const [colors, setColors] = useState<CalendarColor[]>([]), [colorError, setColorError] = useState(false), [colorsLoading, setColorsLoading] = useState(false);
@@ -27,7 +30,7 @@ export function useCalendar(selected: string, enabled = true) {
   const [connectionProgress, setConnectionProgress] = useState<{ scope: string; phase: 'starting' | 'choosing' | 'exchanging' | 'selecting' } | null>(null);
   const manualSync = useRef<{ scope: string; id: string; baseline: string | null } | null>(null);
   const currentDate = useRef(selected); currentDate.current = selected;
-  const scope = `${user?.id}:${selected}:${enabled}:${focused}`;
+  const scope = `${user?.id}:${selected}:${enabled}:${focused}:${effectiveTimezone}`;
   const epoch = useRef({ scope, value: 0 });
   if (epoch.current.scope !== scope) epoch.current = { scope, value: epoch.current.value + 1 };
   const ticketScope = `${scope}:${epoch.current.value}`;
@@ -177,6 +180,10 @@ export function useCalendar(selected: string, enabled = true) {
   });
   const acceptOperation = async (result: CalendarOperation, input: CalendarMutation, owner: string) => {
     if (!alive.current || owner !== activeActionScope.current || latestStatus.current?.generation !== input.generation || latestStatus.current?.calendarId !== input.calendarId) return;
+    if (result.event && !result.event.allDay && result.event.startInstant && result.event.endInstant) {
+      const start = zonedParts(result.event.startInstant, appTimezone()), end = zonedParts(result.event.endInstant, appTimezone());
+      result = { ...result, event: { ...result.event, date: start.date, start: start.time, endDate: end.date, end: end.time } };
+    }
     setOperation(result);
     if (result.state === 'done' && result.event && !result.event.series) {
       receipts.current.set(result.event.id, { event: result.event, owner: user!.id, calendarId: input.calendarId, generation: input.generation, at: Date.now() });
@@ -248,7 +255,7 @@ export function useCalendar(selected: string, enabled = true) {
     }
   });
   const week = weekDates(selected)[0];
-  useEffect(() => { if (focused && enabled) void refresh(false); }, [focused, enabled, week, user?.id]);
+  useEffect(() => { receipts.current.clear(); setEvents([]); cachedVersion.current = ''; if (focused && enabled) void refresh(false); }, [focused, enabled, week, user?.id, effectiveTimezone]);
   // Cache-only foreground refresh: this never requests a Google API sync per tick.
   useEffect(() => {
     if (!focused || !enabled) return;

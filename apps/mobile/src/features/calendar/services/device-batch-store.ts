@@ -1,6 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { randomUUID } from 'expo-crypto';
 import type { BatchStore, CreateBatch } from '../model/device-create-batch';
+import { canonicalTimezone } from '../../../shared/preferences/timezone';
 
 type Storage = Pick<typeof SecureStore, 'getItemAsync' | 'setItemAsync' | 'deleteItemAsync'>;
 /** Immutable, small encrypted chunks; publishing one pointer commits a complete snapshot. */
@@ -34,7 +35,7 @@ export function deviceBatchStore(owner: string, storage: Storage = SecureStore, 
       if (batch.version !== 1 || batch.owner !== owner || !batch.id || !Number.isFinite(batch.createdAt) || !Array.isArray(batch.children) || !batch.children.length || batch.children.length > 100 ||
         new Set(batch.children.map(child => child.input?.clientRequestId)).size !== batch.children.length || batch.children.some(child =>
           !child.calendar?.writable || child.input?.calendarId !== child.calendar.id || child.input?.deviceIdentity !== child.calendar.identity ||
-          child.input?.timezone !== child.calendar.timezone || child.input?.confirmed !== true || child.input?.eventId !== undefined ||
+          !canonicalTimezone(child.input?.timezone) || child.input?.confirmed !== true || child.input?.eventId !== undefined ||
           !/^[a-f\d-]{36}$/i.test(child.input?.clientRequestId) || !['pending', 'sending', 'done', 'failed', 'unknown'].includes(child.state))) throw new Error('DEVICE_CALENDAR_STORAGE_FAILED');
       return batch;
     },
