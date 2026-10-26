@@ -24,9 +24,9 @@ it('renders nothing while the device is healthy', async () => {
 
 it('shows heat, battery and offline warnings in both severities', async () => {
   await show(async () => ({ ...healthy, state: { ...healthy.state, thermal: 'severe', batteryPercent: 10 }, network: { connected: false, transport: 'none', metered: null } }));
-  expect(await screen.findByText('Device is too hot. Processing is paused until it cools down.')).toBeTruthy();
-  expect(screen.getByText('Battery is low. Processing is reduced to save power.')).toBeTruthy();
-  expect(screen.getByText('No connection. On-device processing still works; AI and cloud need a connection.')).toBeTruthy();
+  expect(await screen.findByText('Device too hot · paused.')).toBeTruthy();
+  expect(screen.getByText('Low battery · reduced processing.')).toBeTruthy();
+  expect(screen.getByText('Offline · AI and cloud unavailable.')).toBeTruthy();
 });
 
 it('refreshes on an interval and clears warnings once the device recovers', async () => {
@@ -35,9 +35,9 @@ it('refreshes on an interval and clears warnings once the device recovers', asyn
     .mockResolvedValueOnce({ ...healthy, availableStorageBytes: 1 })
     .mockResolvedValue(healthy);
   await show(read, 1_000);
-  expect(await screen.findByText('Storage is almost full. Free space before adding files.')).toBeTruthy();
+  expect(await screen.findByText('Storage almost full.')).toBeTruthy();
   await act(async () => { jest.advanceTimersByTime(1_000); });
-  await waitFor(() => expect(screen.queryByText('Storage is almost full. Free space before adding files.')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Storage almost full.')).toBeNull());
   expect(read).toHaveBeenCalledTimes(2);
 });
 
@@ -47,9 +47,9 @@ it('keeps the last warnings when a reading fails and stops sampling after unmoun
     .mockResolvedValueOnce({ ...healthy, state: { ...healthy.state, batterySaver: true } })
     .mockRejectedValue(new Error('binder died'));
   const view = await show(read, 1_000);
-  expect(await screen.findByText('Battery saver is on. Processing is reduced.')).toBeTruthy();
+  expect(await screen.findByText('Battery saver on · reduced processing.')).toBeTruthy();
   await act(async () => { jest.advanceTimersByTime(1_000); });
-  expect(screen.getByText('Battery saver is on. Processing is reduced.')).toBeTruthy();
+  expect(screen.getByText('Battery saver on · reduced processing.')).toBeTruthy();
   await view.unmount();
   const calls = read.mock.calls.length;
   await act(async () => { jest.advanceTimersByTime(5_000); });

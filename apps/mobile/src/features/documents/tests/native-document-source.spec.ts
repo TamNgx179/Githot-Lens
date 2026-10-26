@@ -136,6 +136,8 @@ describe('device state reader', () => {
 
   it('storage and capabilities fail closed', () => {
     expect(readAvailableStorage(fakeBinding().binding)).toBe(5e9);
+    expect(readAvailableStorage(fakeBinding({ getAvailableStorageBytes: () => 0 }).binding)).toBe(0);
+    expect(readAvailableStorage(fakeBinding({ getAvailableStorageBytes: () => -1 }).binding)).toBeNull();
     expect(readAvailableStorage(null)).toBeNull();
     expect(readAvailableStorage(fakeBinding({ getAvailableStorageBytes: () => Number.NaN }).binding)).toBeNull();
     expect(readCapabilities(fakeBinding().binding)).toEqual({ sdkInt: 34, pdfRender: true, pdfTextLayer: false, ocr: true, thermalStatus: true });

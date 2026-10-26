@@ -24,6 +24,7 @@ describe('device warnings', () => {
   it('uses the same storage floor as native inspection', () => {
     expect(codes(snapshot({}, { availableStorageBytes: LOW_STORAGE_BYTES }))).toEqual([]);
     expect(deviceWarnings(snapshot({}, { availableStorageBytes: LOW_STORAGE_BYTES - 1 }))).toEqual([{ code: 'low-storage', severity: 'blocking' }]);
+    expect(deviceWarnings(snapshot({}, { availableStorageBytes: 0 }))).toEqual([{ code: 'low-storage', severity: 'blocking' }]);
   });
 
   it('warns on battery below 20 percent, battery saver and low memory', () => {

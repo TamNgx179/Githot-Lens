@@ -18,7 +18,7 @@ function show(submit = jest.fn(async (_content: SelectedContent) => receipt), pa
     <CloudSubmitPanel documents={documents} tools={{ submit }} documentId="doc-1" version={3} pages={pages} />
   </PaperProvider>) };
 }
-const review = () => fireEvent.press(screen.getByRole('button', { name: 'Review sending selected pages to cloud' }));
+const review = () => fireEvent.press(screen.getByRole('button', { name: 'Review before sending' }));
 
 it('shows the exact text before sending and uploads nothing until the user agrees', async () => {
   const { submit, documents, view } = show(); await view;
@@ -28,7 +28,7 @@ it('shows the exact text before sending and uploads nothing until the user agree
   expect(submit).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Agree and send' }));
   await waitFor(() => expect(submit).toHaveBeenCalledWith(selected));
-  expect(await screen.findByText('Received by the server. It is waiting for a cloud processor (up to 24 hours).')).toBeTruthy();
+  expect(await screen.findByText('Received. Waiting for processing (up to 24h).')).toBeTruthy();
 });
 
 it('cancels without sending', async () => {
@@ -44,11 +44,11 @@ it('explains quota and keeps the reviewed text for a later retry', async () => {
   const { view } = show(submit); await view;
   await review(); await screen.findByText('Exact page two text');
   await fireEvent.press(screen.getByRole('button', { name: 'Agree and send' }));
-  expect(await screen.findByText('Cloud limit reached (5 jobs per day, 1 pending at a time). Local processing remains available.')).toBeTruthy();
+  expect(await screen.findByText('Cloud limit reached (5/day, 1 pending).')).toBeTruthy();
   expect(screen.getByText('Exact page two text')).toBeTruthy();
 });
 
 it('is disabled until pages are checked', async () => {
   const { view } = show(undefined, []); await view;
-  expect(screen.getByRole('button', { name: 'Review sending selected pages to cloud' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Review before sending' })).toBeDisabled();
 });

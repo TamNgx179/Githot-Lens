@@ -32,6 +32,18 @@ describe('feature SQLite persistence on a real SQLite engine', () => {
     expect(await chats.get('owner-a', conversation.id)).toEqual(conversation);
   });
 
+  it('rejects invalid saved page selections before storing the payload', async () => {
+    for (const selection of [
+      { version: 2, pages: [1] }, { version: 1, pages: [2] },
+      { version: 1, pages: [1, 1] }, { version: 1, pages: [] },
+    ]) {
+      await expect(documents.insert({ ...document, savedPageSelection: selection })).rejects.toThrow('INVALID_PAGE_SELECTION');
+    }
+    expect(await documents.list('owner-a')).toEqual([]);
+    await documents.insert({ ...document, savedPageSelection: { version: 1, pages: [1] } });
+    expect((await documents.get('owner-a', document.id))?.savedPageSelection).toEqual({ version: 1, pages: [1] });
+  });
+
   it('uses conditional revision updates and rejects stale writers', async () => {
     await documents.insert(document);
     await chats.insert(conversation);

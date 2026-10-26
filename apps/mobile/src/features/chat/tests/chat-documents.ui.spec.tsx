@@ -50,8 +50,8 @@ async function prepareDocument(setup: ReturnType<typeof fixture>) {
   await waitFor(() => expect(screen.getByRole('button', { name: 'Lecture notes' })).toBeTruthy());
   await fireEvent.press(screen.getByRole('button', { name: 'Lecture notes' }));
   await fireEvent.press(screen.getByRole('checkbox', { name: 'Select page 2' }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Review and prepare selected pages' }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Continue to consent and indexing' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Prepare pages' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Agree and index' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Ask in chat' })).not.toBeDisabled());
   await fireEvent.press(screen.getByRole('button', { name: 'Ask in chat' }));
 }
@@ -59,7 +59,7 @@ async function prepareDocument(setup: ReturnType<typeof fixture>) {
 async function ask(setup: ReturnType<typeof fixture>) {
   await prepareDocument(setup);
   await fireEvent.changeText(screen.getByLabelText('Question'), 'What does the selected page say?');
-  await fireEvent.press(screen.getByRole('button', { name: 'Save question locally' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Save question' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Review and send' })).toBeTruthy());
   expect(setup.sent).toHaveLength(0);
   await fireEvent.press(screen.getByRole('button', { name: 'Review and send' }));
@@ -90,7 +90,7 @@ it('refuses to open an old citation after the document was corrected', async () 
   const setup = fixture(); await ask(setup);
   await setup.documents.editPage(setup.document.id, 1, 2, 'Corrected text');
   await fireEvent.press(screen.getByRole('button', { name: 'Open page 2' }));
-  await waitFor(() => expect(screen.getByText('The cited source has changed or is unavailable. Re-select the document before asking again.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Source changed. Choose the document again.')).toBeTruthy());
   expect(screen.queryByText('Corrected text')).toBeNull();
   expect(screen.getByLabelText('Question')).toBeTruthy();
 });
@@ -99,9 +99,9 @@ it('blocks a new document question after index expiry without switching silently
   const setup = fixture(); await prepareDocument(setup);
   setup.expire();
   await fireEvent.changeText(screen.getByLabelText('Question'), 'Preserve this question');
-  await fireEvent.press(screen.getByRole('button', { name: 'Save question locally' }));
-  await waitFor(() => expect(screen.getByText(/The operation did not complete/)).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Save question' }));
+  await waitFor(() => expect(screen.getByText(/Not completed/)).toBeTruthy());
   expect(setup.sent).toHaveLength(0); expect(setup.history.size).toBe(0);
   expect(screen.getByDisplayValue('Preserve this question')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Ask without the document' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Ask without document' })).toBeTruthy();
 });

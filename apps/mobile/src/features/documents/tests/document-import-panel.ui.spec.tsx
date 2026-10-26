@@ -61,7 +61,7 @@ it('imports picked PDF pages locally and refreshes the document list after compl
   const setup = fixture(); const settled = jest.fn();
   await show(setup.tools, settled);
   await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
-  await waitFor(() => expect(screen.getByText('Saved on this device')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Saved')).toBeTruthy());
   expect(screen.getByText('Saved pages: 2/2')).toBeTruthy();
   expect([...setup.saved.values()][0].pages.map((page) => page.text)).toEqual(['Text 1', 'Text 2']);
   expect(setup.release).toHaveBeenCalledTimes(1);
@@ -80,7 +80,7 @@ it('shows batch admission errors without starting extraction', async () => {
   const setup = fixture(); setup.picked.mockResolvedValueOnce(['a', 'b', 'c', 'd'].map(file));
   await show(setup.tools);
   await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
-  await waitFor(() => expect(screen.getByText('Check file count, sizes and PDF page limits, then choose again.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Check file count, size and page limits.')).toBeTruthy());
   expect(setup.createSource).not.toHaveBeenCalled(); expect(setup.saved.size).toBe(0);
 });
 
@@ -88,11 +88,11 @@ it('resumes a paused document explicitly without duplicating its saved record', 
   const setup = fixture(); setup.pause();
   await show(setup.tools);
   await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
-  await waitFor(() => expect(screen.getByText('Paused · saved pages are available')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Paused')).toBeTruthy());
   expect(setup.extract).not.toHaveBeenCalled(); expect(setup.saved.size).toBe(1);
   setup.resume();
-  await fireEvent.press(screen.getByRole('button', { name: 'Continue from saved page' }));
-  await waitFor(() => expect(screen.getByText('Saved on this device')).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+  await waitFor(() => expect(screen.getByText('Saved')).toBeTruthy());
   expect(setup.saved.size).toBe(1); expect(setup.extract).toHaveBeenCalledTimes(2);
 });
 
@@ -111,7 +111,7 @@ it('honors stop while the picker is open and does not process its eventual selec
   setup.picked.mockReturnValueOnce(picked.promise);
   await show(setup.tools);
   await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Stop after current page' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Stop after this page' }));
   await act(async () => { picked.resolve([file('stopped')]); });
   expect(setup.createSource).not.toHaveBeenCalled(); expect(setup.saved.size).toBe(0);
 });
@@ -120,13 +120,13 @@ it('keeps waiting files visible after explicitly resuming the first file in a pa
   const setup = fixture(); setup.pause(); setup.picked.mockResolvedValueOnce([file('one'), file('two')]);
   await show(setup.tools);
   await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
-  await waitFor(() => expect(screen.getByText('Waiting for local processing')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Waiting')).toBeTruthy());
   setup.resume();
-  await fireEvent.press(screen.getByRole('button', { name: 'Continue from saved page' }));
-  await waitFor(() => expect(screen.getByText('Saved on this device')).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+  await waitFor(() => expect(screen.getByText('Saved')).toBeTruthy());
   expect(screen.getByText('two.pdf')).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: 'Process this file' }));
-  await waitFor(() => expect(screen.getAllByText('Saved on this device')).toHaveLength(2));
+  await fireEvent.press(screen.getByRole('button', { name: 'Process' }));
+  await waitFor(() => expect(screen.getAllByText('Saved')).toHaveLength(2));
   expect(setup.saved.size).toBe(2);
 });
 
@@ -137,13 +137,13 @@ it('retains the document ID when stopped during its first OCR page and resumes w
   await show(setup.tools);
   await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
   await waitFor(() => expect(setup.extract).toHaveBeenCalledTimes(1));
-  await fireEvent.press(screen.getByRole('button', { name: 'Stop after current page' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Stop after this page' }));
   await act(async () => { page.resolve({ page: 1, text: 'Not checkpointed', method: 'ocr' }); });
-  await waitFor(() => expect(screen.getByText('Stopped · saved pages are kept')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Stopped')).toBeTruthy());
   expect(setup.release).toHaveBeenCalledTimes(1);
   expect(setup.saved.size).toBe(1);
-  await fireEvent.press(screen.getByRole('button', { name: 'Continue from saved page' }));
-  await waitFor(() => expect(screen.getByText('Saved on this device')).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue' }));
+  await waitFor(() => expect(screen.getByText('Saved')).toBeTruthy());
   expect(setup.saved.size).toBe(1);
   expect([...setup.saved.values()][0].pages).toHaveLength(2);
 });
@@ -152,12 +152,12 @@ it('preserves the previous batch when a new selection fails admission', async ()
   const setup = fixture();
   await show(setup.tools);
   await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
-  await waitFor(() => expect(screen.getByText('Saved on this device')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Saved')).toBeTruthy());
   setup.picked.mockResolvedValueOnce(['a', 'b', 'c', 'd'].map(file));
   await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
-  await waitFor(() => expect(screen.getByText('Check file count, sizes and PDF page limits, then choose again.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Check file count, size and page limits.')).toBeTruthy());
   expect(screen.getByText('one.pdf')).toBeTruthy();
-  expect(screen.getByText('Saved on this device')).toBeTruthy();
+  expect(screen.getByText('Saved')).toBeTruthy();
   expect(setup.saved.size).toBe(1);
 });
 
@@ -171,8 +171,8 @@ it('re-picks the source of a document from an earlier session and continues only
   const setup = fixture(); const document = savedPartial(); setup.saved.set(document.id, document);
   await render(<PaperProvider><DocumentImportPanel tools={setup.tools} scope={scope} onSettled={() => {}}
     resumeDocument={{ documentId: document.id, version: document.version, name: document.name, pagesDone: 1, pageCount: 2 }} /></PaperProvider>);
-  await fireEvent.press(screen.getByRole('button', { name: 'Choose original file and resume' }));
-  await waitFor(() => expect(screen.getByText('Saved on this device')).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose original file' }));
+  await waitFor(() => expect(screen.getByText('Saved')).toBeTruthy());
   expect(setup.saved.size).toBe(1);
   expect(setup.saved.get(document.id)?.pages).toEqual([
     { page: 1, text: 'Previously saved page', method: 'edited' }, { page: 2, text: 'Text 2', method: 'ocr' },
@@ -184,8 +184,8 @@ it('refuses a different re-picked file and keeps the existing document and saved
   const setup = fixture(); const document = savedPartial('b'.repeat(64)); setup.saved.set(document.id, document);
   await render(<PaperProvider><DocumentImportPanel tools={setup.tools} scope={scope} onSettled={() => {}}
     resumeDocument={{ documentId: document.id, version: document.version, name: document.name, pagesDone: 1, pageCount: 2 }} /></PaperProvider>);
-  await fireEvent.press(screen.getByRole('button', { name: 'Choose original file and resume' }));
-  await waitFor(() => expect(screen.getByText('The original file is unavailable or has changed. Choose the original file again.')).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose original file' }));
+  await waitFor(() => expect(screen.getByText('Original file changed or missing. Choose it again.')).toBeTruthy());
   expect(screen.getByText('Saved pages: 1/2')).toBeTruthy();
   expect(setup.saved.get(document.id)).toEqual(document); expect(setup.saved.size).toBe(1);
   expect(setup.extract).not.toHaveBeenCalled(); expect(setup.release).toHaveBeenCalledTimes(1);
@@ -196,7 +196,7 @@ it('requires exactly one original file when resuming a saved document', async ()
   setup.picked.mockResolvedValueOnce([file('one'), file('two')]);
   await render(<PaperProvider><DocumentImportPanel tools={setup.tools} scope={scope} onSettled={() => {}}
     resumeDocument={{ documentId: document.id, version: document.version, name: document.name, pagesDone: 1, pageCount: 2 }} /></PaperProvider>);
-  await fireEvent.press(screen.getByRole('button', { name: 'Choose original file and resume' }));
-  await waitFor(() => expect(screen.getByText('Choose exactly one original file to resume this document.')).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose original file' }));
+  await waitFor(() => expect(screen.getByText('Choose only the original file.')).toBeTruthy());
   expect(setup.createSource).not.toHaveBeenCalled(); expect(setup.saved.size).toBe(1);
 });

@@ -56,7 +56,7 @@ export function ChatDocumentsScreen({ documents, ragTools, importTools, onSelect
               if (generation.current !== version || sourceRequest.current !== request) return;
               setSource({ documentId: ref.documentId, version: ref.version, page: citation.page, documents }); setError(''); setTab('documents');
             } catch {
-              if (generation.current === version && sourceRequest.current === request) setError(t('The cited source has changed or is unavailable. Re-select the document before asking again.', 'Nguồn trích đã thay đổi hoặc không còn khả dụng. Chọn lại tài liệu trước khi hỏi tiếp.'));
+              if (generation.current === version && sourceRequest.current === request) setError(t('Source changed. Choose the document again.', 'Nguồn đã thay đổi, hãy chọn lại tài liệu.'));
             }
           })();
         }} />

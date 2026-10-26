@@ -53,23 +53,23 @@ it('copies exact plain text and waits for clipboard acknowledgement', async () =
   const pending = deferred();
   const copy = jest.fn(() => pending.promise);
   await show(value, copy); await selectFirst();
-  await fireEvent.press(screen.getByRole('button', { name: 'Copy reply' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Copy' }));
   expect(copy).toHaveBeenCalledWith(conversations[0].turns[0].answer);
-  expect(screen.queryByText('Reply copied.')).toBeNull();
+  expect(screen.queryByText('Copied.')).toBeNull();
   await act(async () => { pending.resolve(); });
-  await waitFor(() => expect(screen.getByText('Reply copied.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Copied.')).toBeTruthy());
 });
 
 it('shows clipboard failure without a false success', async () => {
   await show(fixture().value, async () => { throw new Error('clipboard unavailable'); }); await selectFirst();
-  await fireEvent.press(screen.getByRole('button', { name: 'Copy reply' }));
-  await waitFor(() => expect(screen.getByText('Could not copy the reply. Try again.')).toBeTruthy());
-  expect(screen.queryByText('Reply copied.')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Copy' }));
+  await waitFor(() => expect(screen.getByText('Could not copy. Try again.')).toBeTruthy());
+  expect(screen.queryByText('Copied.')).toBeNull();
 });
 
 it('hides copying when no platform adapter is supplied', async () => {
   await show(fixture().value); await selectFirst();
-  expect(screen.queryByRole('button', { name: 'Copy reply' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
 });
 
 it('deletes only after confirmation and keeps the unsubmitted composer', async () => {
@@ -80,7 +80,7 @@ it('deletes only after confirmation and keeps the unsubmitted composer', async (
   expect(service.delete).not.toHaveBeenCalled();
   expect(confirmation.find((button) => button.style === 'cancel')).toBeDefined();
   await act(async () => { confirmation.find((button) => button.style === 'destructive')?.onPress?.(); });
-  await waitFor(() => expect(screen.getByText('Conversation deleted from this device.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Conversation deleted.')).toBeTruthy());
   expect(service.delete).toHaveBeenCalledWith('conversation-0');
   expect(screen.queryByRole('button', { name: 'First' })).toBeNull();
   expect(screen.getByDisplayValue('Keep this draft')).toBeTruthy();
@@ -103,9 +103,9 @@ it('keeps history visible when deletion fails', async () => {
   await show(value); await selectFirst();
   await fireEvent.press(screen.getByRole('button', { name: 'Delete conversation' }));
   await act(async () => { confirmation.find((button) => button.style === 'destructive')?.onPress?.(); });
-  await waitFor(() => expect(screen.getByText(/The operation did not complete/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/Not completed/)).toBeTruthy());
   expect(screen.getByRole('button', { name: 'First' })).toBeTruthy();
-  expect(screen.queryByText('Conversation deleted from this device.')).toBeNull();
+  expect(screen.queryByText('Conversation deleted.')).toBeNull();
 });
 
 it('does not repeat a deletion while its storage write is pending', async () => {
@@ -117,18 +117,18 @@ it('does not repeat a deletion while its storage write is pending', async () => 
   const confirm = confirmation.find((button) => button.style === 'destructive')!;
   await act(async () => { confirm.onPress?.(); confirm.onPress?.(); });
   expect(service.delete).toHaveBeenCalledTimes(1);
-  expect(screen.queryByText('Conversation deleted from this device.')).toBeNull();
+  expect(screen.queryByText('Conversation deleted.')).toBeNull();
   await act(async () => { pending.resolve(); });
 });
 
 it('clears the previous copy success before reporting a subsequent failure', async () => {
   const copy = jest.fn<Promise<void>, [string]>().mockResolvedValueOnce().mockRejectedValueOnce(new Error('clipboard unavailable'));
   await show(fixture().value, copy); await selectFirst();
-  await fireEvent.press(screen.getByRole('button', { name: 'Copy reply' }));
-  await waitFor(() => expect(screen.getByText('Reply copied.')).toBeTruthy());
-  await fireEvent.press(screen.getByRole('button', { name: 'Copy reply' }));
-  await waitFor(() => expect(screen.getByText('Could not copy the reply. Try again.')).toBeTruthy());
-  expect(screen.queryByText('Reply copied.')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Copy' }));
+  await waitFor(() => expect(screen.getByText('Copied.')).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Copy' }));
+  await waitFor(() => expect(screen.getByText('Could not copy. Try again.')).toBeTruthy());
+  expect(screen.queryByText('Copied.')).toBeNull();
 });
 
 it('ignores a pending confirmation after unmount', async () => {
@@ -159,9 +159,9 @@ it('discards a late clipboard result from a previous service lifecycle', async (
   const pending = deferred();
   const copy = jest.fn(() => pending.promise);
   const view = await show(first.value, copy); await selectFirst();
-  await fireEvent.press(screen.getByRole('button', { name: 'Copy reply' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Copy' }));
   await view.rerender(<PaperProvider><ChatScreen service={second.value} copyText={copy} /></PaperProvider>);
   await view.rerender(<PaperProvider><ChatScreen service={first.value} copyText={copy} /></PaperProvider>);
   await act(async () => { pending.resolve(); });
-  expect(screen.queryByText('Reply copied.')).toBeNull();
+  expect(screen.queryByText('Copied.')).toBeNull();
 });

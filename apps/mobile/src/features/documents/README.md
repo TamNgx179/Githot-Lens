@@ -12,6 +12,8 @@ This feature owns local text/documents, processing policy, attachment selection 
 - Validate inspected source size, page count and checksum; resumed processing must use the original source.
 - Pause for background/severe thermal states and reduce OCR limits under low memory, low battery, battery saver or missing sensors.
 - Delay return to standard processing after a safety downgrade; safety reductions always apply immediately.
+- The processor now applies that recovery controller to actual page extraction. Every explicit resume starts conservatively, including after a new processor/cold start, before returning to standard limits after 30 seconds of safe sampled readings.
+- Native image downsampling bounds the initial decode by both long edge and pixel count; it no longer allocates an oversized intermediate bitmap before scaling. PDF render/image-transform failures recycle their intermediate bitmaps. Native disk checks run during source copying and before every extracted page.
 - Validate attachment counts, size/page metadata and pending inspections; keep errors visible for remove/replace.
 - Keep local processing available when cloud quota/network/policy is blocked. The UI cloud affordance is advisory, not a reservation or consent.
 - Produce deterministic chunks with original page IDs and SHA-256 checksums matching Phát's RagChunks v1 types.
@@ -44,6 +46,8 @@ This feature owns local text/documents, processing policy, attachment selection 
 
 ## Limits and pending work
 
+Page selections can be explicitly saved with `Save page selection` and restored when reopening a document. The optional `savedPageSelection` lives in the existing owner-scoped SQLite payload, with no new table or migration. Saving changes only revision, never content version or AI consent; saving an empty selection clears it. Canonical edits and newly extracted pages clear saved selections atomically. Conflicting saves retain the visible choices and report an error. Uncommitted checkbox changes remain screen state. A saved selection does not restore an index or authorize cloud submission.
+
 Input text: 50,000 characters/2 MiB. Local document count: 200 with explicit capacity error. Attachment metadata: 3 files, 25,000,000 bytes/file, 75,000,000 total and 50 pages/PDF. Chunks: at most 100, each at most 4,000 characters, without overlap or silent truncation.
 
 Correction drafts have a separate aggregate budget of 50,000 characters/2 MiB across at most 50 available pages per document; empty corrections are valid. The existing 400,000-character serialized document payload cap still applies, including JSON escaping. Exceeding either cap fails visibly and keeps editor text. Drafts preserve exact typed text; application uses the existing newline/BOM normalization. Drafts never enter SelectedContent or RagChunks until applied. The screen labels unsaved typing and requires `Save correction draft` before closing/restarting; it does not autosave keystrokes.
@@ -52,7 +56,7 @@ Device tiers follow the spec/architecture's 4/8 decimal-GB thresholds; the plan 
 
 Native limits: Android `PdfRenderer` exposes no text layer, so text PDFs are rendered and OCR'd like scans (slower, may lose exact characters); a text-layer extractor needs a separate dependency decision. ML Kit tasks cannot be interrupted mid-page: cancel takes effect at the next checkpoint. The Kotlin module has not been compiled or run on a device in this change.
 
-Pending: root wiring, development build + real-device run of the native module, Gradle/ML Kit size review with Phát's release checks, picker integration, durable unfinished text-import forms and page selections, server atomic quota reservations, remote cleanup acknowledgements and real-device benchmarks. Processor mocks do not prove OCR accuracy or that native tasks stop promptly. Uncommitted typing remains screen state; explicitly saved page corrections, committed pages and saved chat drafts are durable.
+Pending: root wiring, development build + real-device run of the native module, Gradle/ML Kit size review with Phát's release checks, picker integration, durable unfinished text-import forms, server atomic quota reservations, remote cleanup acknowledgements and real-device benchmarks. Processor mocks do not prove OCR accuracy or that native tasks stop promptly. Uncommitted typing remains screen state; explicitly saved page selections/corrections, committed pages and saved chat drafts are durable.
 
 Import-panel resume retains the picked URI for the mounted batch. After a cold start, root must run `DocumentService.recover()` once after restoring a valid session and before starting new work (not while a foreground processor is active). In Documents, select a partial/paused/failed document and use `Choose original file and resume`. The panel accepts exactly one new picker result and calls checksum-checked resume with the existing document ID. It preserves saved-page counts even when a different file is rejected, never re-extracts completed pages, and never creates another record for this resume. Native source grants and URI readability must be checked on Android; this is foreground processing.
 

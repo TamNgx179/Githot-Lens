@@ -31,6 +31,8 @@ export interface LocalDocument {
   sourceChecksum?: string;
   /** Local-only corrections; never included in selected content until explicitly applied. */
   editorDrafts?: DocumentEditorDraft[];
+  /** Local reading selection only; never upload/index consent. Cleared when content changes. */
+  savedPageSelection?: { version: number; pages: number[] };
 }
 
 export interface DocumentStore {
@@ -69,5 +71,6 @@ export function requireDocumentSession(session: DocumentSession): void {
 
 export function cloneDocument(document: LocalDocument): LocalDocument {
   return { ...document, pages: document.pages.map((page) => ({ ...page })),
+    ...(document.savedPageSelection ? { savedPageSelection: { ...document.savedPageSelection, pages: [...document.savedPageSelection.pages] } } : {}),
     ...(document.editorDrafts ? { editorDrafts: document.editorDrafts.map((draft) => ({ ...draft })) } : {}) };
 }

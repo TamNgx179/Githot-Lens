@@ -184,6 +184,7 @@ class LensDocumentsModule : Module() {
             size += read
             // Count real bytes; picker size metadata is never trusted (BR-42).
             if (size > MAX_SOURCE_BYTES) throw LensDocumentsException("FILE_TOO_LARGE")
+            if (dir.usableSpace < DISK_RESERVE_BYTES + read) throw LensDocumentsException("DISK_FULL")
             digest.update(buffer, 0, read)
             output.write(buffer, 0, read)
           }
@@ -249,6 +250,7 @@ class LensDocumentsModule : Module() {
     if (page < 1 || page > task.pageCount) throw LensDocumentsException("INVALID_PAGE")
     if (maxLongEdge !in 256..4096 || maxPixels !in 65_536..MAX_RENDER_PIXELS) throw LensDocumentsException("INVALID_POLICY")
     checkCancelled(taskId)
+    if (context.cacheDir.usableSpace < DISK_RESERVE_BYTES) throw LensDocumentsException("DISK_FULL")
     val bitmap = try {
       if (task.kind == "pdf") renderPdfPage(task.file, page, maxLongEdge, maxPixels) else decodeImage(task.file, maxLongEdge, maxPixels)
     } catch (error: OutOfMemoryError) {
@@ -271,9 +273,14 @@ class LensDocumentsModule : Module() {
         val (width, height) = fit(pdfPage.width, pdfPage.height, maxLongEdge, maxPixels, allowUpscale = true)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         // Transparent PDF backgrounds would OCR as black; paint white first.
-        bitmap.eraseColor(Color.WHITE)
-        pdfPage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-        bitmap
+        try {
+          bitmap.eraseColor(Color.WHITE)
+          pdfPage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+          bitmap
+        } catch (error: Throwable) {
+          bitmap.recycle()
+          throw error
+        }
       }
     }
 
@@ -281,18 +288,22 @@ class LensDocumentsModule : Module() {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw LensDocumentsException("IMAGE_INVALID")
-    var sample = 1
-    while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxLongEdge) sample *= 2
+    val sample = decodeSampleSize(bounds.outWidth, bounds.outHeight, maxLongEdge, maxPixels)
     val decoded = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
       ?: throw LensDocumentsException("IMAGE_INVALID")
-    val (width, height) = fit(decoded.width, decoded.height, maxLongEdge, maxPixels, allowUpscale = false)
-    val matrix = Matrix().apply {
-      postScale(width.toFloat() / decoded.width, height.toFloat() / decoded.height)
-      postRotate(exifRotation(file))
+    try {
+      val (width, height) = fit(decoded.width, decoded.height, maxLongEdge, maxPixels, allowUpscale = false)
+      val matrix = Matrix().apply {
+        postScale(width.toFloat() / decoded.width, height.toFloat() / decoded.height)
+        postRotate(exifRotation(file))
+      }
+      val oriented = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+      if (oriented !== decoded) decoded.recycle()
+      return oriented
+    } catch (error: Throwable) {
+      decoded.recycle()
+      throw error
     }
-    val oriented = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-    if (oriented !== decoded) decoded.recycle()
-    return oriented
   }
 
   private fun exifRotation(file: File): Float = try {
@@ -341,6 +352,18 @@ class LensDocumentsModule : Module() {
     private const val HEADER_BYTES = 16
     private const val OCR_TIMEOUT_SECONDS = 30L
     private val TASK_ID = Regex("^[A-Za-z0-9_-]{8,80}$")
+
+    /** Bound the initial decode too; scaling an oversized bitmap afterwards is too late. */
+    fun decodeSampleSize(width: Int, height: Int, maxLongEdge: Int, maxPixels: Int): Int {
+      require(width > 0 && height > 0 && maxLongEdge > 0 && maxPixels > 0)
+      var sample = 1L
+      while ((width.toLong() + sample - 1) / sample > maxLongEdge ||
+        (height.toLong() + sample - 1) / sample > maxLongEdge ||
+        ((width.toLong() + sample - 1) / sample) *
+          ((height.toLong() + sample - 1) / sample) > maxPixels) sample *= 2
+      require(sample <= Int.MAX_VALUE)
+      return sample.toInt()
+    }
 
     /** Scales to the long-edge budget, then shrinks further if the pixel budget is exceeded. */
     fun fit(sourceWidth: Int, sourceHeight: Int, maxLongEdge: Int, maxPixels: Int, allowUpscale: Boolean): Pair<Int, Int> {

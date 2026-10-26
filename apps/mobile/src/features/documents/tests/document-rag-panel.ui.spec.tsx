@@ -14,9 +14,9 @@ function show(setup: ReturnType<typeof ragUiFixture>, onAsk = jest.fn(), pages =
   </PaperProvider>;
   return { render: () => render(content(pages)), content, onAsk };
 }
-async function review() { await fireEvent.press(screen.getByRole('button', { name: 'Review and prepare selected pages' })); }
+async function review() { await fireEvent.press(screen.getByRole('button', { name: 'Prepare pages' })); }
 async function prepare() {
-  await review(); await fireEvent.press(screen.getByRole('button', { name: 'Continue to consent and indexing' }));
+  await review(); await fireEvent.press(screen.getByRole('button', { name: 'Agree and index' }));
 }
 
 it('previews only checked pages before consent, then permits an explicit chat handoff', async () => {
@@ -24,8 +24,8 @@ it('previews only checked pages before consent, then permits an explicit chat ha
   await review();
   expect(screen.getByText('Content page two')).toBeTruthy(); expect(screen.queryByText('Content page one')).toBeNull();
   expect(setup.submit).not.toHaveBeenCalled(); expect(setup.requestConsent).not.toHaveBeenCalled();
-  await fireEvent.press(screen.getByRole('button', { name: 'Continue to consent and indexing' }));
-  await waitFor(() => expect(screen.getByText('Selected pages are ready for questions.')).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Agree and index' }));
+  await waitFor(() => expect(screen.getByText('Ready to ask.')).toBeTruthy());
   expect(setup.submit.mock.calls[0][0].chunks.map((chunk) => chunk.page)).toEqual([2]);
   expect(view.onAsk).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Ask in chat' }));
@@ -50,7 +50,7 @@ it('checks indexing status explicitly and never resubmits to poll', async () => 
   await show(setup).render(); await prepare();
   expect(screen.getByRole('button', { name: 'Ask in chat' })).toBeDisabled();
   expect(setup.status).not.toHaveBeenCalled();
-  await fireEvent.press(screen.getByRole('button', { name: 'Check index status' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Check status' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Ask in chat' })).not.toBeDisabled());
   expect(setup.submit).toHaveBeenCalledTimes(1); expect(setup.status).toHaveBeenCalledTimes(1);
 });

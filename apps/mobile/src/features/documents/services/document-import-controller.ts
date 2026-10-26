@@ -108,7 +108,7 @@ export class DocumentImportController {
         if (this.cancelled) { this.markRemaining(index, 'cancelled', 'CANCELLED'); break; }
         if (!this.options.session.isCurrent()) break;
         const free = this.options.availableStorageBytes();
-        if (free === null || free < (file.sizeBytes ?? 25_000_000) + DISK_RESERVE_BYTES) {
+        if (free === null || !Number.isFinite(free) || free < (file.sizeBytes ?? 25_000_000) + DISK_RESERVE_BYTES) {
           this.update(index, { status: 'failed', errorCode: 'DISK_FULL' });
           this.markRemaining(index + 1, 'waiting');
           break;

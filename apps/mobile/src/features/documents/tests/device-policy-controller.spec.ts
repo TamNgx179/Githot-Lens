@@ -50,4 +50,12 @@ describe('device policy recovery hysteresis', () => {
     expect(() => new DevicePolicyController(-1)).toThrow('INVALID_RECOVERY_DELAY');
     expect(() => new DevicePolicyController().evaluate(healthyDevice, NaN)).toThrow('INVALID_CLOCK');
   });
+
+  it('starts resumed work conservatively without depending on previous process memory', () => {
+    const policy = new DevicePolicyController();
+    policy.requireRecovery();
+    expect(policy.evaluate(healthyDevice, 1000).mode).toBe('conservative');
+    expect(policy.evaluate(healthyDevice, 30_999).mode).toBe('conservative');
+    expect(policy.evaluate(healthyDevice, 31_000).mode).toBe('standard');
+  });
 });

@@ -36,11 +36,11 @@ it('saves a local draft and restores it after remounting with a new service inst
   const setup = fixture(); const mounted = await show(setup.create());
   await fireEvent.changeText(screen.getByLabelText('Question'), 'Draft for tomorrow');
   await fireEvent.press(screen.getByRole('button', { name: 'Save draft' }));
-  await waitFor(() => expect(screen.getByText('Draft saved locally · not sent.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Draft saved · not sent.')).toBeTruthy());
   expect([...setup.records.values()][0].turns).toHaveLength(0); expect(setup.transport.stream).not.toHaveBeenCalled();
   await mounted.unmount(); await show(setup.create()); await select('Draft for tomorrow');
   await waitFor(() => expect(screen.getByDisplayValue('Draft for tomorrow')).toBeTruthy());
-  expect(screen.getByText('Draft saved on this device. Reopen this conversation to restore it.')).toBeTruthy();
+  expect(screen.getByText('Draft saved.')).toBeTruthy();
 });
 
 it('retains edited text and the previous saved draft if persistence fails', async () => {
@@ -50,11 +50,11 @@ it('retains edited text and the previous saved draft if persistence fails', asyn
   await fireEvent.changeText(screen.getByLabelText('Question'), 'Keep my edited text');
   jest.spyOn(setup.store, 'replace').mockResolvedValueOnce(false);
   await fireEvent.press(screen.getByRole('button', { name: 'Save draft' }));
-  await waitFor(() => expect(screen.getByText(/The operation did not complete/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/Not completed/)).toBeTruthy());
   expect(screen.getByDisplayValue('Keep my edited text')).toBeTruthy();
   expect(setup.records.get(conversation.id)?.composerDraft?.text).toBe('Earlier saved text');
-  expect(screen.queryByText('Draft saved locally · not sent.')).toBeNull();
-  await fireEvent.press(screen.getByRole('button', { name: 'Restore saved draft' }));
+  expect(screen.queryByText('Draft saved · not sent.')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Restore draft' }));
   expect(screen.getByDisplayValue('Earlier saved text')).toBeTruthy();
 });
 
@@ -74,9 +74,9 @@ it('restores document binding and blocks a stale document question instead of si
   await service.saveDraft(conversation.id, 'Question about the document', { documentId: 'document-synthetic', version: 4, name: 'My notes' });
   await render(<PaperProvider><ChatScreen service={service} canAskDocument={async () => false} /></PaperProvider>);
   await select('Question about the document');
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Ask without the document' })).toBeTruthy());
-  await fireEvent.press(screen.getByRole('button', { name: 'Save question locally' }));
-  await waitFor(() => expect(screen.getByText(/The operation did not complete/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Ask without document' })).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Save question' }));
+  await waitFor(() => expect(screen.getByText(/Not completed/)).toBeTruthy());
   expect(setup.records.get(conversation.id)?.turns).toHaveLength(0);
   expect(screen.getByDisplayValue('Question about the document')).toBeTruthy();
 });
@@ -85,7 +85,7 @@ it('consumes a draft when queued and does not restore it again as an unsent draf
   const setup = fixture(); const service = setup.create(); const conversation = await service.create();
   await service.saveDraft(conversation.id, 'Queue this draft');
   const mounted = await show(service); await select('Queue this draft');
-  await fireEvent.press(screen.getByRole('button', { name: 'Save question locally' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Save question' }));
   await waitFor(() => expect(setup.records.get(conversation.id)?.turns).toHaveLength(1));
   expect(setup.records.get(conversation.id)?.composerDraft).toBeUndefined();
   await mounted.unmount(); await show(setup.create()); await select('Queue this draft');

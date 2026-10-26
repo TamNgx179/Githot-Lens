@@ -47,16 +47,16 @@ afterEach(() => { cleanup(); documents.close(); chat.close(); jest.clearAllMocks
 const show = (component: React.ReactNode) => render(<PaperProvider settings={{ icon: () => null }}>{component}</PaperProvider>);
 it('mounts the real Chat UI and saves a question locally without asking consent or sending', async () => {
   await show(<IntegratedChatScreen />);
-  await fireEvent.changeText(screen.getByPlaceholderText('Write a question to save on this device'), 'Synthetic question');
-  await fireEvent.press(screen.getByRole('button', { name: 'Save question locally' }));
-  await waitFor(() => expect(screen.getByText('Saved locally · not sent')).toBeTruthy());
+  await fireEvent.changeText(screen.getByPlaceholderText('Type a question'), 'Synthetic question');
+  await fireEvent.press(screen.getByRole('button', { name: 'Save question' }));
+  await waitFor(() => expect(screen.getByText('Saved · not sent')).toBeTruthy());
   expect(mockContext.requestConsent).not.toHaveBeenCalled();
   expect((await chat.service.list())).toHaveLength(1);
 });
 it('keeps text import usable without native OCR and never converts document selection to ordinary chat', async () => {
   await documents.service.importText('Synthetic notes', 'Public selected text');
   await show(<IntegratedDocumentsScreen />);
-  expect(screen.getByText('Attachments: up to 3 files · 25 MB/file · 50 pages/PDF. Native file import is waiting for integration.')).toBeTruthy();
+  expect(screen.getByText('File import is not available yet.')).toBeTruthy();
   await fireEvent.press(await screen.findByRole('button', { name: 'Synthetic notes' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Use this page' }));
   expect(await chat.service.list()).toEqual([]);
@@ -67,8 +67,8 @@ it('keeps text import usable without native OCR and never converts document sele
 it('preserves Thanh documents text layout without configured adapters', async () => {
   mockNative = { getCapabilities: () => ({ sdkInt: 36, ocr: true, pdfRender: true }) };
   await show(<IntegratedDocumentsScreen />);
-  expect(screen.getByText('Import text')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Save on device' })).toBeTruthy();
+  expect(screen.getByText('Paste text')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Add file' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Process on device' })).toBeNull();
   expect(screen.queryByText('Cloud processing')).toBeNull();
@@ -77,5 +77,5 @@ it('mounts Thanh native import panel through root-supplied tools without uploadi
   mockContext.integration = { native: { importTools: { pickFiles: jest.fn(async () => []), createController: () => ({ importAll: jest.fn(), resume: jest.fn(), cancel: jest.fn() }) } }, online: null };
   await show(<IntegratedDocumentsScreen />);
   expect(screen.getByRole('button', { name: 'Choose files' })).toBeTruthy();
-  expect(screen.getByText('Import text')).toBeTruthy(); expect(mockContext.requestConsent).not.toHaveBeenCalled();
+  expect(screen.getByText('Paste text')).toBeTruthy(); expect(mockContext.requestConsent).not.toHaveBeenCalled();
 });

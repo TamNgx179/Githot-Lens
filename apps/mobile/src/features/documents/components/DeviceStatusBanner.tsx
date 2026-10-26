@@ -48,13 +48,13 @@ export function DeviceStatusBanner({ readStatus, intervalMs = 15_000 }: DeviceSt
 
 function warningLabel(code: DeviceWarningCode, t: (...copy: readonly string[]) => string): string {
   const labels: Record<DeviceWarningCode, [string, string]> = {
-    'thermal-paused': ['Device is too hot. Processing is paused until it cools down.', 'Máy đang quá nóng. Tạm dừng xử lý đến khi máy nguội.'],
-    thermal: ['Device is warm. Processing runs at reduced quality.', 'Máy đang nóng. Xử lý chạy ở chất lượng thấp hơn.'],
-    'low-storage': ['Storage is almost full. Free space before adding files.', 'Bộ nhớ gần đầy. Hãy giải phóng dung lượng trước khi thêm tệp.'],
-    'low-memory': ['Memory is low. Close other apps for faster processing.', 'RAM đang thấp. Đóng ứng dụng khác để xử lý nhanh hơn.'],
-    'low-battery': ['Battery is low. Processing is reduced to save power.', 'Pin yếu. Giảm mức xử lý để tiết kiệm pin.'],
-    'battery-saver': ['Battery saver is on. Processing is reduced.', 'Đang bật tiết kiệm pin. Mức xử lý được giảm.'],
-    offline: ['No connection. On-device processing still works; AI and cloud need a connection.', 'Không có mạng. Vẫn xử lý được trên máy; AI và cloud cần kết nối.'],
+    'thermal-paused': ['Device too hot · paused.', 'Máy quá nóng · tạm dừng.'],
+    thermal: ['Device warm · reduced quality.', 'Máy nóng · giảm chất lượng.'],
+    'low-storage': ['Storage almost full.', 'Bộ nhớ gần đầy.'],
+    'low-memory': ['Low RAM · close other apps.', 'RAM thấp · hãy đóng bớt app.'],
+    'low-battery': ['Low battery · reduced processing.', 'Pin yếu · giảm mức xử lý.'],
+    'battery-saver': ['Battery saver on · reduced processing.', 'Tiết kiệm pin · giảm mức xử lý.'],
+    offline: ['Offline · AI and cloud unavailable.', 'Mất mạng · không dùng được AI và cloud.'],
   };
   return t(...labels[code]);
 }

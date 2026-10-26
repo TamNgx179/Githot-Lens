@@ -54,7 +54,7 @@ export function DocumentImportPanel({ tools, scope, onSettled, resumeDocument }:
         })
           .concat(changes.filter((change) => !previous.some((item) => item.fileId === change.fileId))));
       });
-    } catch { setError(t('Local file processing is unavailable.', 'Xử lý tệp local chưa khả dụng.')); }
+    } catch { setError(t('File processing is unavailable.', 'Chưa xử lý được tệp.')); }
     return () => {
       generation.current += 1;
       controller.current?.cancel();
@@ -115,21 +115,21 @@ export function DocumentImportPanel({ tools, scope, onSettled, resumeDocument }:
 
   return <View style={{ gap: 12 }}>
     <Text variant="titleMedium">{t('Import PDF or images', 'Nhập PDF hoặc ảnh')}</Text>
-    <Text>{t('Up to 3 files · 25 MB/file · 50 pages/PDF. Text recognition runs on this device; no cloud upload.', 'Tối đa 3 tệp · 25 MB/tệp · 50 trang/PDF. Nhận dạng chữ trên thiết bị; không tải lên cloud.')}</Text>
+    <Text>{t('Up to 3 files · 25 MB · 50 PDF pages. Processed on device.', 'Tối đa 3 tệp · 25 MB · 50 trang PDF. Xử lý trên máy.')}</Text>
     <Button mode="contained-tonal" contentStyle={{ minHeight: 48 }} disabled={busy || !controller.current} onPress={() => void pick()}>
       {t('Choose files', 'Chọn tệp')}
     </Button>
     {resumeDocument && <View style={{ gap: 8 }}>
-      <Text>{t(`Continue “${resumeDocument.name}”: choose its original file. Saved pages are retained; a different file is refused.`, `Tiếp tục “${resumeDocument.name}”: chọn lại tệp gốc. Giữ các trang đã lưu; từ chối tệp khác.`)}</Text>
+      <Text>{t(`Continue “${resumeDocument.name}”: choose the original file.`, `Tiếp tục “${resumeDocument.name}”: chọn lại tệp gốc.`)}</Text>
       <Button contentStyle={{ minHeight: 48 }} disabled={busy || !controller.current} onPress={() => void resumeSaved()}>
-        {t('Choose original file and resume', 'Chọn tệp gốc và tiếp tục')}
+        {t('Choose original file', 'Chọn tệp gốc')}
       </Button>
     </View>}
-    {busy && <ActivityIndicator accessibilityLabel={t('Importing local files', 'Đang nhập tệp local')} />}
+    {busy && <ActivityIndicator accessibilityLabel={t('Importing', 'Đang nhập')} />}
     {busy && <Button contentStyle={{ minHeight: 48 }} disabled={stopping} onPress={() => {
       stopRequested.current = true; setStopping(true); controller.current?.cancel();
-    }}>{t('Stop after current page', 'Dừng sau trang hiện tại')}</Button>}
-    {stopping && <Text accessibilityLiveRegion="polite">{t('Stopping · saved pages will be kept.', 'Đang dừng · các trang đã lưu được giữ lại.')}</Text>}
+    }}>{t('Stop after this page', 'Dừng sau trang này')}</Button>}
+    {stopping && <Text accessibilityLiveRegion="polite">{t('Stopping · pages are kept.', 'Đang dừng · giữ các trang đã xử lý.')}</Text>}
     {!!error && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{error}</Text>}
     {items.map((item) => <View key={item.fileId} style={{ padding: 12, gap: 8, borderRadius: 12, backgroundColor: theme.colors.surface }}>
       <Text variant="titleSmall">{item.name}</Text>
@@ -137,7 +137,7 @@ export function DocumentImportPanel({ tools, scope, onSettled, resumeDocument }:
       <Text>{t(`Saved pages: ${item.pagesDone}${item.pageCount ? `/${item.pageCount}` : ''}`, `Trang đã lưu: ${item.pagesDone}${item.pageCount ? `/${item.pageCount}` : ''}`)}</Text>
       {!!item.errorCode && <Text style={{ color: theme.colors.error }}>{importError(item.errorCode, t)}</Text>}
       {item.status !== 'ready' && item.status !== 'processing' && <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void resume(item)}>
-        {item.documentId ? t('Continue from saved page', 'Tiếp tục từ trang đã lưu') : t('Process this file', 'Xử lý tệp này')}
+        {item.documentId ? t('Continue', 'Tiếp tục') : t('Process', 'Xử lý')}
       </Button>}
     </View>)}
   </View>;
@@ -147,25 +147,25 @@ type Translate = (...copy: readonly string[]) => string;
 
 function importStatus(item: ImportItem, t: Translate): string {
   switch (item.status) {
-    case 'waiting': return t('Waiting for local processing', 'Đang chờ xử lý local');
+    case 'waiting': return t('Waiting', 'Đang chờ');
     case 'processing': return t('Recognizing text', 'Đang nhận dạng chữ');
-    case 'ready': return t('Saved on this device', 'Đã lưu trên thiết bị');
-    case 'paused': return t('Paused · saved pages are available', 'Tạm dừng · có thể xem các trang đã lưu');
-    case 'partial': return t('Partially processed · saved pages are available', 'Xử lý một phần · có thể xem các trang đã lưu');
-    case 'cancelled': return t('Stopped · saved pages are kept', 'Đã dừng · giữ các trang đã lưu');
-    default: return t('File processing failed', 'Xử lý tệp thất bại');
+    case 'ready': return t('Saved', 'Đã lưu');
+    case 'paused': return t('Paused', 'Tạm dừng');
+    case 'partial': return t('Partly processed', 'Xử lý một phần');
+    case 'cancelled': return t('Stopped', 'Đã dừng');
+    default: return t('Failed', 'Lỗi');
   }
 }
 
 function importError(code: string, t: Translate): string {
   switch (code) {
-    case 'RESUME_ONE_FILE': return t('Choose exactly one original file to resume this document.', 'Chọn đúng một tệp gốc để tiếp tục tài liệu này.');
-    case 'ATTACHMENTS_INVALID': case 'DUPLICATE_ATTACHMENT': return t('Check file count, sizes and PDF page limits, then choose again.', 'Kiểm tra số tệp, dung lượng và giới hạn trang PDF rồi chọn lại.');
-    case 'DISK_FULL': return t('Not enough free storage. Free space before continuing.', 'Không đủ bộ nhớ lưu trữ. Hãy giải phóng dung lượng trước khi tiếp tục.');
-    case 'OUT_OF_MEMORY': return t('Not enough working memory. Close other apps before continuing.', 'Không đủ RAM xử lý. Đóng ứng dụng khác trước khi tiếp tục.');
-    case 'DEVICE_PAUSED': return t('Processing paused for device conditions or background mode. Continue when the app is open and the device is ready.', 'Tạm dừng do trạng thái thiết bị hoặc app vào nền. Tiếp tục khi mở app và thiết bị sẵn sàng.');
-    case 'SOURCE_CHANGED': case 'SOURCE_UNAVAILABLE': return t('The original file is unavailable or has changed. Choose the original file again.', 'Tệp gốc không còn khả dụng hoặc đã thay đổi. Hãy chọn lại tệp gốc.');
-    case 'CANCELLED': return t('Processing stopped. Continue explicitly when ready.', 'Đã dừng xử lý. Bấm tiếp tục khi sẵn sàng.');
-    default: return t('Could not process this file. Saved pages are kept; check the file before trying again.', 'Không xử lý được tệp. Các trang đã lưu được giữ lại; kiểm tra tệp trước khi thử lại.');
+    case 'RESUME_ONE_FILE': return t('Choose only the original file.', 'Chỉ chọn đúng tệp gốc.');
+    case 'ATTACHMENTS_INVALID': case 'DUPLICATE_ATTACHMENT': return t('Check file count, size and page limits.', 'Kiểm tra số tệp, dung lượng và số trang.');
+    case 'DISK_FULL': return t('Not enough storage.', 'Không đủ bộ nhớ.');
+    case 'OUT_OF_MEMORY': return t('Not enough RAM. Close other apps.', 'Thiếu RAM, hãy đóng bớt app.');
+    case 'DEVICE_PAUSED': return t('Paused due to device state. Continue when ready.', 'Tạm dừng do trạng thái máy. Tiếp tục khi sẵn sàng.');
+    case 'SOURCE_CHANGED': case 'SOURCE_UNAVAILABLE': return t('Original file changed or missing. Choose it again.', 'Tệp gốc đã đổi hoặc mất, hãy chọn lại.');
+    case 'CANCELLED': return t('Stopped. Tap continue when ready.', 'Đã dừng. Bấm tiếp tục khi sẵn sàng.');
+    default: return t('Could not process this file. Saved pages are kept.', 'Không xử lý được tệp. Trang đã lưu vẫn giữ.');
   }
 }

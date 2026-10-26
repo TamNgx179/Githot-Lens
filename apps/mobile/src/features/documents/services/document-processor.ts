@@ -8,7 +8,8 @@ import {
   type DocumentStore,
   type LocalDocument,
 } from '../types/document.types';
-import { selectDevicePolicy, type DeviceState, type ProcessingPolicy } from './device-policy';
+import { type DeviceState, type ProcessingPolicy } from './device-policy';
+import { DevicePolicyController } from './device-policy-controller';
 import { normalizeDocumentText, validatePages } from './text-ingestion';
 
 export interface NativeDocumentSource {
@@ -31,6 +32,7 @@ export interface ProcessorOptions {
 /** One foreground extraction task; source handles never go into an upload queue. */
 export class DocumentProcessor {
   private active: AbortController | null = null;
+  private readonly policy = new DevicePolicyController();
 
   constructor(private readonly options: ProcessorOptions) {}
 
@@ -59,6 +61,7 @@ export class DocumentProcessor {
           throw new DocumentError('SOURCE_CHANGED');
         }
         document = cloneDocument(saved);
+        this.policy.requireRecovery();
       } else {
         const now = this.options.now();
         document = {
@@ -79,7 +82,7 @@ export class DocumentProcessor {
         this.check(controller.signal);
         const state = await this.options.sampleDevice();
         this.check(controller.signal);
-        const policy = selectDevicePolicy(state);
+        const policy = this.policy.evaluate(state, this.options.now());
         if (policy.mode === 'paused') {
           document = await this.commit(document, { status: 'paused', errorCode: 'DEVICE_PAUSED' });
           return cloneDocument(document);
@@ -90,7 +93,7 @@ export class DocumentProcessor {
         const nextPage = { ...extracted, text: normalizeDocumentText(extracted.text) };
         const pages = [...document.pages, nextPage];
         validatePages(pages);
-        document = await this.commit(document, { pages, nextPage: page + 1, version: document.version + 1 });
+        document = await this.commit(document, { pages, nextPage: page + 1, version: document.version + 1, savedPageSelection: undefined });
         this.check(controller.signal);
         // A page is announced only after the checkpoint has been persisted.
         this.options.onProgress?.(cloneDocument(document));
