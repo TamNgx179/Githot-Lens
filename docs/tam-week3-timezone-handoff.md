@@ -1,5 +1,9 @@
 # Bàn giao múi giờ app — Tâm tuần 3
 
+## Sửa lỗi lưu cài đặt ngày 28/10/2026
+
+Máy ảo tái hiện lỗi lưu cả Theo thiết bị và Tự chọn: `NativeDatabase.execAsync` bị NullPointerException trong native SQLite. Database/schema không hỏng. PreferencesProvider nay giữ một kết nối SQLite riêng đã khởi tạo cho vòng đời provider, đọc và ghi lại trên cùng kết nối, chờ tác vụ đang ghi xong mới đóng; không mở lại handle cache mỗi lần Lưu. Không xóa database, không đổi schema hay các tùy chọn khác. Test tái hiện lỗi trước sửa đã thất bại đúng thông báo; sau sửa test đạt. Mobile typecheck và 652 test logic/276 test UI đạt; đã ghi thành công system và Asia/Bangkok trên SQLite của máy ảo, giữ light/vi. Đây là lỗi lưu cục bộ, độc lập với deploy/env Google trên VPS.
+
 Kiểm tra local ngày26/10/2026: API build và314tests; mobile typecheck,649tests logic và267tests UI; native9tests; worker supervisor3tests; rules3tests+static vàdev3tests đều đạt. Chưa có bằng chứng chạy provider/VPS thật hoặc kiểm layout và đổi múi giờ hệ điều hành trên máy ảo cho thay đổi này.
 
 ## Quy tắc

@@ -11,6 +11,7 @@ import Eye from 'lucide-react-native/icons/eye';
 import EyeOff from 'lucide-react-native/icons/eye-off';
 import FileText from 'lucide-react-native/icons/file-text';
 import Globe from 'lucide-react-native/icons/globe';
+import Languages from 'lucide-react-native/icons/languages';
 import HelpCircle from 'lucide-react-native/icons/circle-question-mark';
 import Info from 'lucide-react-native/icons/info';
 import LockKeyhole from 'lucide-react-native/icons/lock-keyhole';
@@ -42,7 +43,7 @@ const icons = {
   'eye-outline': Eye, 'eye-off-outline': EyeOff, 'cog-outline': Settings,
   'shield-check-outline': ShieldCheck, 'bell-outline': Bell,
   'white-balance-sunny': Sun, 'moon-waning-crescent': Moon,
-  translate: Globe, logout: LogOut, 'delete-outline': Trash2,
+  translate: Languages, globe: Globe, logout: LogOut, 'delete-outline': Trash2,
   plus: Plus, refresh: RefreshCw, repeat: Repeat2, check: Check, close: X, menu: Menu, 'information-outline': Info,
 } as const;
 export type AppIconName = keyof typeof icons;

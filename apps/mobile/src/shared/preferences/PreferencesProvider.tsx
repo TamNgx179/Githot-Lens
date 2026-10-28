@@ -28,6 +28,22 @@ export function PreferencesProvider({ children }: PropsWithChildren) {
   const [prefs, setPrefs] = useState(defaults),
     [ready, setReady] = useState(false);
   const writes = useRef<Promise<unknown>>(Promise.resolve());
+  const database = useRef<Promise<SQLite.SQLiteDatabase> | null>(null);
+  const getDatabase = () => {
+    if (!database.current) {
+      // Own and retain one connection. Reopening an unowned native cached handle can
+      // fail after its previous JS wrapper was released, especially on Fast Refresh.
+      const opening = SQLite.openDatabaseAsync('lens-preferences.db', { useNewConnection: true }).then(async db => {
+        try {
+          await db.execAsync('CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY, value TEXT NOT NULL)');
+          return db;
+        } catch (error) { await db.closeAsync().catch(() => {}); throw error; }
+      });
+      database.current = opening;
+      void opening.catch(() => { if (database.current === opening) database.current = null; });
+    }
+    return database.current;
+  };
   const latest = useRef(prefs), alive = useRef(true);
   const [deviceZone, setDeviceZone] = useState(systemTimezone), [preferenceError, setPreferenceError] = useState(false);
   useEffect(() => {
@@ -42,30 +58,37 @@ export function PreferencesProvider({ children }: PropsWithChildren) {
       setReady(true);
       return;
     }
-    void (async () => {
-      const db = await SQLite.openDatabaseAsync('lens-preferences.db');
-      await db.execAsync(
-        'CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY, value TEXT NOT NULL)',
-      );
+    let mounted = true;
+    const initialization = (async () => {
+      const db = await getDatabase();
       const row = await db.getFirstAsync<{ value: string }>(
         'SELECT value FROM preferences WHERE id=1',
       );
-      if (row) {
+      if (row && mounted) {
         const raw = JSON.parse(row.value), next = normalizePreferences(raw);
         if (raw.timezone && raw.timezone !== 'system' && !canonicalTimezone(raw.timezone)) setPreferenceError(true);
         latest.current = next; setAppTimezonePreference(next.timezone); setPrefs(next);
       }
     })()
-      .catch(() => setPreferenceError(true))
-      .finally(() => setReady(true));
+      .catch(() => { if (mounted) setPreferenceError(true); })
+      .finally(() => { if (mounted) setReady(true); });
+    return () => {
+      mounted = false;
+      const owned = database.current;
+      database.current = null;
+      // Let hydration and already accepted writes settle before releasing this handle.
+      void Promise.allSettled([initialization, writes.current]).then(async () => {
+        if (owned) await (await owned).closeAsync();
+      }).catch(() => {});
+    };
   }, []);
   const update = (patch: Partial<Preferences>) => {
     if (!ready) return Promise.reject(new Error('PREFERENCES_LOADING'));
+    const connection = Platform.OS !== 'web' ? getDatabase() : null;
     const operation = writes.current.catch(() => {}).then(async () => {
       const next = { ...latest.current, ...patch };
-      if (Platform.OS !== 'web') {
-        const db = await SQLite.openDatabaseAsync('lens-preferences.db');
-        await db.execAsync('CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY, value TEXT NOT NULL)');
+      if (connection) {
+        const db = await connection;
         await db.runAsync('INSERT OR REPLACE INTO preferences (id,value) VALUES (1,?)', JSON.stringify(next));
       }
       latest.current = next; setAppTimezonePreference(next.timezone);
