@@ -1,4 +1,5 @@
 import { DocumentJobError, parseDocumentJobUpload, type CloudJobAction, type DocumentJobSnapshot, type DocumentJobResult } from './contracts';
+import { validCalendarDocumentOutput } from '../../app/calendar-document';
 
 type Response = { ok: boolean; status: number; json(): Promise<unknown> };
 export type CloudFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: unknown; signal: AbortSignal }) => Promise<Response>;
@@ -55,9 +56,10 @@ export function createCloudJobApi(options: { baseUrl: string; current(): boolean
         Number.isSafeInteger(output.dimensions) && output.dimensions > 0 && output.dimensions <= 65_536 && typeof output.embeddingModel === 'string' &&
         output.embeddingModel.length > 0 && output.embeddingModel.length <= 256 && Number.isFinite(Date.parse(output.expiresAt)) && typeof output.reused === 'boolean';
       const text = output?.kind === 'extracted-text' && typeof output.text === 'string' && output.text.length <= 50_000;
-      if (!value || value.mode !== 'remote' || value.version !== 1 || value.jobId !== id || !(rag || text) ||
+      const calendar = validCalendarDocumentOutput(output);
+      if (!value || value.mode !== 'remote' || value.version !== 1 || value.jobId !== id || !(rag || text || calendar) ||
         !Number.isSafeInteger(value.resultVersion) || value.resultVersion < 1 || !/^[a-f0-9]{64}$/.test(value.checksum) || !options.sha256 ||
-        await options.sha256(rag ? JSON.stringify({ kind: output.kind, documentId: output.documentId, version: output.version, chunkCount: output.chunkCount,
+        await options.sha256(calendar ? JSON.stringify(output) : rag ? JSON.stringify({ kind: output.kind, documentId: output.documentId, version: output.version, chunkCount: output.chunkCount,
           embeddingModel: output.embeddingModel, dimensions: output.dimensions, expiresAt: output.expiresAt, reused: output.reused }) : output.text) !== value.checksum) throw new DocumentJobError('JOB_UNAVAILABLE');
       check();
       return value as DocumentJobResult;

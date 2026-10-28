@@ -7,7 +7,7 @@ import { PermissionsAndroid } from 'react-native';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { deviceCalendar, deviceError } from '../services/device-calendar';
 const check = PermissionsAndroid.check as jest.Mock, request = PermissionsAndroid.request as jest.Mock;
-const native = { deviceCalendars: jest.fn(), deviceEvents: jest.fn(), deviceWrite: jest.fn(), deviceDelete: jest.fn(), addListener: jest.fn() };
+const native = { deviceCalendars: jest.fn(), deviceEvents: jest.fn(), deviceEventsInZone: jest.fn(), deviceWrite: jest.fn(), deviceDelete: jest.fn(), addListener: jest.fn() };
 beforeEach(() => { jest.clearAllMocks(); check.mockResolvedValue(true); (requireOptionalNativeModule as jest.Mock).mockReturnValue(native); });
 it('checks permission and binds confirmed deletion to the native owner and source', async () => {
   const input = { kind: 'delete', confirmed: true, calendarId: '42', eventId: '5', deviceIdentity: 'identity' } as any;
@@ -62,5 +62,5 @@ it('rechecks the owner/source fence after asynchronous permission checks and bef
 });
 it('binds reads to calendar identity and the requested range', async () => {
   await deviceCalendar.events('42', '2026-10-12', '2026-10-19', 'identity-a');
-  expect(native.deviceEvents).toHaveBeenCalledWith('42', '2026-10-12', '2026-10-19', 'identity-a');
+  expect(native.deviceEventsInZone).toHaveBeenCalledWith('42', '2026-10-12', '2026-10-19', 'identity-a', Intl.DateTimeFormat().resolvedOptions().timeZone);
 });

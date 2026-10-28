@@ -5,7 +5,9 @@ export class CalendarExchangeDto {
   @Equals(true) consent!: boolean;
 }
 export class CalendarSelectDto { @IsString() @Length(1, 1024) calendarId!: string; }
+export class CalendarViewDto { @IsOptional() @IsString() @Length(1, 80) timezone?: string; }
 export class CalendarSyncDto {
+  @IsOptional() @IsString() @Length(1, 80) timezone?: string;
   @IsOptional() @IsIn(['manual', 'automatic']) trigger?: 'manual' | 'automatic';
   @Matches(/^\d{4}-\d{2}-\d{2}$/) startDate!: string;
   @Matches(/^\d{4}-\d{2}-\d{2}$/) endDate!: string;

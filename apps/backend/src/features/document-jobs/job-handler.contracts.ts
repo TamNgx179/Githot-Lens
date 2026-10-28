@@ -10,6 +10,12 @@ export type JobExecutionContext = Readonly<{
   /** Worker must check owner, generation, lease, cancel/deadline in the durable store. */
   assertCurrent(): Promise<void>;
   checkpoint(value: unknown): Promise<void>;
+  purpose?: 'extract-text' | 'calendar-draft' | 'rag-index';
+  referenceTime?: string; timezone?: string;
+  resumeCheckpoint?: unknown;
+  progress?(stage: string, fraction: number): Promise<void>;
+  /** Durable call reservation; absent in old test/feature handlers, mandatory for new provider handler runtime. */
+  beforeProvider?(): Promise<void>;
 }>;
 export type JobCleanupContext = Readonly<Pick<JobExecutionContext, 'version' | 'ownerId' | 'jobId' | 'generation' | 'lease' | 'assertCurrent'>>;
 export type CommittedJobReceipt = Readonly<{

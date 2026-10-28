@@ -7,13 +7,15 @@ export function createHttpClient(baseUrl: string, errorFactory: HttpErrorFactory
   if (url.protocol !== 'https:' && !(typeof __DEV__ !== 'undefined' && __DEV__ && url.protocol === 'http:')) throw new Error('AUTH_REQUIRES_HTTPS');
   if (url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error('INVALID_API_URL');
   const base = baseUrl.replace(/\/$/, '');
-  return async function request<T>(path: string, method: HttpMethod, body?: object, accessToken?: string): Promise<T> {
+  return async function request<T>(path: string, method: HttpMethod, body?: object, accessToken?: string, query?: Readonly<Record<string, string>>): Promise<T> {
     // Chỉ chấp nhận route tương đối; không gửi bearer token tới origin khác.
-    if (!/^[a-z0-9-]+(?:\/[a-z0-9-]+)*$/i.test(path)) throw new Error('INVALID_API_PATH');
+    if (!/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/i.test(path)) throw new Error('INVALID_API_PATH');
+    if (query && Object.entries(query).some(([key, value]) => !/^[a-z][a-z0-9]{0,39}$/i.test(key) || typeof value !== 'string' || value.length > 1024)) throw new Error('INVALID_API_QUERY');
+    const search = query ? new URLSearchParams(query).toString() : '';
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      const response = await fetch(base + '/v1/' + path, {
+      const response = await fetch(base + '/v1/' + path + (search ? '?' + search : ''), {
         method, credentials: 'omit', signal: controller.signal,
         headers: { 'Content-Type': 'application/json', 'X-Lens-Client': 'mobile', ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),

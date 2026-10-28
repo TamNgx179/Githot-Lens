@@ -39,7 +39,7 @@ export function ConnectedDocumentsScreen() {
     <DocumentsScreen service={root.features.documents} importTools={root.integration?.native.importTools}
       readDeviceStatus={root.integration?.native.readDeviceStatus} cloudTools={cloudTools} ragTools={ragTools} openPage={root.openPage}
       onAskDocument={selection => { root.setRagSelection(selection); navigation.navigate('Chat' as never); }}
-      onSelectedContent={() => feedback.show(t('Select pages and index them before asking about this document. Selected text is not sent as ordinary chat.', 'Chọn trang và lập chỉ mục trước khi hỏi đáp tài liệu. Nội dung đã chọn không tự gửi thành chat thường.'), 'info')} />
+      onSelectedContent={content => { void root.requestCalendarDocument(content); }} />
     {online && <CloudJobsPanel features={root.features} shared={online} />}
   </>}</LocalFeatureBoundary>;
 }

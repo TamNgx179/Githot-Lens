@@ -78,6 +78,49 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     await post('calendars/select', a.accessToken, { calendarId: 'owned' }).expect(201); return start;
   }
   const input = (): CalendarWriteDto => ({ clientRequestId: randomUUID(), confirmed: true, calendarId: 'owned', generation: 2, title: 'Synthetic meeting', date: '2026-10-13', start: '09:00', end: '10:00', timezone: 'UTC' });
+  it('accepts app timezone independent of destination, stores exact instant and renders A/B without mutation', async () => {
+    const a = await account(); await connect(a);
+    const dto = { ...input(), date: '2026-10-26', start: '07:00', end: '08:00', timezone: 'Asia/Ho_Chi_Minh' };
+    await post('events', a.accessToken, dto).expect(201);
+    const id = createHash('sha256').update(a.user.id + ':' + dto.clientRequestId).digest('hex');
+    const job = await service.jobs.findById(id).select('+payload');
+    expect(job?.payload?.start.dateTime).toBe('2026-10-26T00:00:00.000Z');
+    expect(job?.payload?.start.timeZone).toBe('Asia/Ho_Chi_Minh');
+    const original = { ...event('zone-event'), start: job!.payload!.start, end: job!.payload!.end };
+    await service.jobs.updateOne({ _id: id }, { $set: { state: 'done', result: original } });
+    const url = '/v1/calendar/operations/' + dto.clientRequestId;
+    const fromA = (await request(app.getHttpServer()).get(url + '?timezone=Asia%2FHo_Chi_Minh').auth(a.accessToken, { type: 'bearer' }).expect(200)).body;
+    const fromB = (await request(app.getHttpServer()).get(url + '?timezone=America%2FNew_York').auth(a.accessToken, { type: 'bearer' }).expect(200)).body;
+    expect(fromA.event.start).toBe('07:00'); expect(fromB.event.start).toBe('20:00'); expect(fromB.event.date).toBe('2026-10-25');
+    expect(fromA.event.startInstant).toBe(fromB.event.startInstant);
+    expect((await service.jobs.findById(id).select('+payload'))!.payload).toEqual(job!.payload);
+    const b = await account();
+    await request(app.getHttpServer()).get(url + '?timezone=UTC').auth(b.accessToken, { type: 'bearer' }).expect(404);
+    await request(app.getHttpServer()).get(url + '?timezone=UTC').expect(401);
+    await post('events', a.accessToken, dto).expect(201); expect(await service.jobs.countDocuments({ _id: id })).toBe(1);
+  });
+  it('projects shared cache and detail in caller zone but preserves all-day dates and recurrence zone', async () => {
+    const a = await account(); await connect(a);
+    const timed = { ...event('zone-series'), start: { dateTime: '2026-10-26T00:00:00Z', timeZone: 'Asia/Ho_Chi_Minh' }, end: { dateTime: '2026-10-26T01:00:00Z', timeZone: 'Asia/Ho_Chi_Minh' }, recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=MO'] };
+    const allDay = { ...event('all-day'), start: { date: '2026-10-26' }, end: { date: '2026-10-27' } };
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { viewRevision: 'zone-view' } });
+    await service.cache.create([timed, allDay].map(data => ({ userId: a.user.id, generation: 2, calendarId: 'owned', kind: 'view', snapshot: 'zone-view', eventId: data.id, data, expiresAt: new Date(Date.now() + 60000) })));
+    const result = await request(app.getHttpServer()).get('/v1/calendar/events?timezone=America%2FNew_York').auth(a.accessToken, { type: 'bearer' }).expect(200);
+    expect(result.body.items.find((x: any) => x.id === 'zone-series')).toMatchObject({ start: '20:00', date: '2026-10-25', eventTimezone: 'Asia/Ho_Chi_Minh', editable: true, recurrence: { weekdays: [1] } });
+    expect(result.body.items.find((x: any) => x.id === 'all-day')).toMatchObject({ date: '2026-10-26', endDate: '2026-10-27', allDay: true });
+    provider.set(timed.id, timed);
+    const detail = await request(app.getHttpServer()).get('/v1/calendar/events/zone-series?timezone=America%2FNew_York').auth(a.accessToken, { type: 'bearer' }).expect(200);
+    expect(detail.body.start).toBe('20:00'); expect(detail.body.recurrence.weekdays).toEqual([1]);
+  });
+  it('rejects invalid view zone before provider calls and persists sync context without changing calendar zone', async () => {
+    const a = await account(); await connect(a); const baseline = calls.length;
+    await request(app.getHttpServer()).get('/v1/calendar/events/any?timezone=Bad%2FZone').auth(a.accessToken, { type: 'bearer' }).expect(400);
+    expect(calls).toHaveLength(baseline);
+    await post('sync', a.accessToken, { startDate: '2026-10-26', endDate: '2026-11-02', timezone: 'America/New_York' }).expect(201);
+    const c = await service.connections.findOne({ userId: a.user.id });
+    expect(c!.viewWindow!.timezone).toBe('America/New_York'); expect(c!.timezone).toBe('UTC');
+    await post('events', a.accessToken, { ...input(), date: '2026-11-01', start: '01:30', end: '02:30', timezone: 'America/New_York' }).expect(400);
+  });
   it('does not publish an automatic scheduling cooldown as manual quota exhaustion', async () => {
     const a = await account(); await connect(a);
     await service.connections.updateOne({ userId: a.user.id }, { $set: { cooldownUntil: new Date(Date.now() + 60000) } });

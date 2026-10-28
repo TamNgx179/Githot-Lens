@@ -13,12 +13,14 @@ import { createCloudJobApi, type CloudFetch } from '../features/document-jobs/cl
 import { CloudJobRuntime } from '../features/document-jobs/cloud-job-runtime';
 import type { CalendarDraftReview } from '../features/calendar/contracts';
 import { usePreferences } from '../shared/preferences/PreferencesProvider';
+import { appTimezone } from '../shared/preferences/timezone';
 import { useFeedback } from '../shared/feedback/FeedbackProvider';
 import { KeyboardSafeDialog } from '../shared/components/KeyboardSafeDialog';
 import { localFeatures } from './local-storage';
 import type { LocalFeatures } from './local-feature-runtime';
 import { nativeFeatureTools } from './native-feature-tools';
 import { createRagJobClient, createTextJobUploader, featureRequests, parseFeatureCapabilities } from './feature-integration';
+import { calendarDocumentEnvelope } from './calendar-document';
 
 const sha256 = (text: string) => digestStringAsync(CryptoDigestAlgorithm.SHA256, text);
 type Disclosure = { title: string; text: string; demoRequired: boolean; resolve(accepted: boolean): void };
@@ -89,11 +91,29 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
       return { id: randomUUID(), ownerId: features.ownerId, documentId: content.documentId, version: content.version, pages: content.pages.map(page => page.page), expiresAt: Date.now() + 60_000 };
     } catch { if (features?.isCurrent()) unavailable(); return null; }
   }, [features, integration, ask, unavailable, t]);
+  const requestCalendarDocument = useCallback(async (content: SelectedContent) => {
+    try {
+      const online = integration?.online;
+      if (!features || !online) { unavailable(); return; }
+      const cap = await online.capabilities();
+      if (cap.calendarDraft !== true || !cap.provider || cap.provider.blocked) { unavailable(); return; }
+      const zone = appTimezone();
+      const text = await calendarDocumentEnvelope(content, sha256, cap.provider);
+      const accepted = await ask({ title: t('Extract calendar drafts', 'Trích bản nháp lịch'), demoRequired: true,
+        text: `${cap.provider.id} · ${cap.provider.model}\n${t('App time zone', 'Múi giờ app')}: ${zone}\n${t('Selected text goes to Lens and this AI provider to propose up to 5 events. Uses one cloud job. No events are saved automatically. Check every date/time and coverage.', 'Văn bản được gửi tới Lens và nhà cung cấp AI này để đề xuất tối đa 5 sự kiện. Dùng một lượt cloud. Không tự lưu lịch. Cần kiểm tra từng ngày giờ và độ đầy đủ.')}\n${content.text}` });
+      if (!accepted || !features.isCurrent()) return;
+      if (appTimezone() !== zone) throw new Error('CALENDAR_TIMEZONE_CHANGED');
+      const latest = await features.documents.select(content.documentId, content.version, content.pages.map(p => p.page));
+      if (await calendarDocumentEnvelope(latest, sha256, cap.provider) !== text) throw new Error('DOCUMENT_VERSION_CHANGED');
+      await online.upload(text, 'calendar-draft', 'calendar-draft-demo-v1', undefined, { documentId: content.documentId, version: content.version }, zone);
+      if (features.isCurrent()) feedback.show(t('Request received. Follow cloud job status below.', 'Đã nhận yêu cầu. Theo dõi trạng thái cloud bên dưới.'), 'info');
+    } catch { if (features?.isCurrent()) feedback.show(t('Cannot send calendar extraction. Your local document is unchanged.', 'Chưa gửi được yêu cầu trích lịch. Tài liệu local vẫn được giữ nguyên.'), 'error'); }
+  }, [features, integration, ask, unavailable, t, feedback]);
   const consentDialog = <KeyboardSafeDialog visible={!!disclosure} busy={false} onClose={() => settle(false)} actions={<>
     <Button onPress={() => settle(false)}>{t('Cancel', 'Hủy')}</Button>
     <Button mode="contained" disabled={!!disclosure?.demoRequired && !demo} onPress={() => settle(true)}>{t('Agree and send', 'Đồng ý và gửi')}</Button>
   </>}><Text variant="titleLarge">{disclosure?.title}</Text><Text selectable>{disclosure?.text}</Text>
     {disclosure?.demoRequired && <Checkbox.Item label={t('All content/history is public or synthetic; no private data', 'Toàn bộ nội dung/lịch sử là công khai hoặc giả lập, không có dữ liệu riêng tư')} status={demo ? 'checked' : 'unchecked'} onPress={() => setDemo(!demo)} />}
   </KeyboardSafeDialog>;
-  return { integration, requestConsent, requestIndexConsent, ragSelection, setRagSelection, openPage, setOpenPage, calendarReview, setCalendarReview, consentDialog };
+  return { integration, requestConsent, requestIndexConsent, requestCalendarDocument, ragSelection, setRagSelection, openPage, setOpenPage, calendarReview, setCalendarReview, consentDialog };
 }

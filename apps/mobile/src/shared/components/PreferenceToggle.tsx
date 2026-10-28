@@ -4,6 +4,9 @@ import { Text, useTheme } from 'react-native-paper';
 import Svg, { Circle, ClipPath, Defs, G, Path, Rect } from 'react-native-svg';
 import { toggleColors as c } from '../preferences/palette';
 
+// Appearance, language and notifications use exactly the same track and thumb geometry.
+const toggleSize = { width: 68, height: 32, thumb: 26, travel: 34 } as const;
+
 function Flag({ vietnam }: { vietnam: boolean }) {
   const clip = `flag${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   return <Svg width={26} height={26} viewBox="0 0 32 32">
@@ -21,7 +24,7 @@ function Flag({ vietnam }: { vietnam: boolean }) {
 }
 
 function Sky({ night }: { night: boolean }) {
-  return <Svg width={68} height={32} viewBox="0 0 84 40">
+  return <Svg width={toggleSize.width} height={toggleSize.height} viewBox="0 0 84 40">
     <Rect width={84} height={40} fill={night ? c.night : c.sky} />
     <Circle cx={16} cy={20} r={38} fill={night ? c.nightLayer : c.skyLayer} opacity={.6} />
     {night ? <G fill={c.cloud}>
@@ -70,7 +73,7 @@ export function PreferenceToggle({ checked, onChange, label, values, kind, disab
         <Text style={{ color: theme.colors.onSurfaceVariant, fontSize: 11, fontWeight: '700' }}>{checked ? 'VN' : 'EN'}</Text>
       </View> : null}
       <Animated.View style={[styles.thumb, { backgroundColor: kind === 'appearance' ? checked ? c.moon : c.sun : theme.colors.surface,
-        transform: [{ translateX: position.interpolate({ inputRange: [0, 1], outputRange: [0, 34] }) }] }]}>
+        transform: [{ translateX: position.interpolate({ inputRange: [0, 1], outputRange: [0, toggleSize.travel] }) }] }]}>
         {kind === 'language' ? <Flag vietnam={checked} /> : kind === 'appearance' && checked ? <Svg width={26} height={26} viewBox="0 0 32 32">
           <Circle cx={12} cy={12} r={3} fill={c.crater} /><Circle cx={21} cy={21} r={5} fill={c.crater} /><Circle cx={23} cy={10} r={2} fill={c.crater} />
         </Svg> : null}
@@ -80,6 +83,6 @@ export function PreferenceToggle({ checked, onChange, label, values, kind, disab
 }
 const styles = StyleSheet.create({
   target: { width: 72, minHeight: 48, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
-  track: { width: 68, height: 32, borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
-  thumb: { position: 'absolute', left: 3, top: 2, width: 26, height: 26, borderRadius: 13, elevation: 2 },
+  track: { width: toggleSize.width, height: toggleSize.height, borderRadius: toggleSize.height / 2, borderWidth: 1, overflow: 'hidden' },
+  thumb: { position: 'absolute', left: 3, top: 2, width: toggleSize.thumb, height: toggleSize.thumb, borderRadius: toggleSize.thumb / 2, elevation: 2 },
 });

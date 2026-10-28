@@ -117,10 +117,9 @@ class DeviceCalendars(private val context: Context) {
     val owner = input["owner"] as? String ?: ""; val request = input["clientRequestId"] as? String ?: ""
     require(owner.isNotBlank() && owner.length <= 128 && Regex("[a-fA-F0-9-]{36}").matches(request) && input["confirmed"] == true) { "DEVICE_CALENDAR_CONFIRMATION_REQUIRED" }
     val title = (input["title"] as? String ?: "").trim(); require(title.isNotEmpty() && title.length <= 120) { "DEVICE_CALENDAR_INVALID" }
-    val zone = selected["timezone"] as String
-    require(input["timezone"] == zone) { "DEVICE_CALENDAR_TIMEZONE_CHANGED" }
-    val begin = instant(input["date"] as? String ?: "", input["start"] as? String ?: "", zone)
-    val finish = instant(input["date"] as? String ?: "", input["end"] as? String ?: "", zone)
+    val zone = input["timezone"] as? String ?: error("DEVICE_CALENDAR_TIMEZONE_INVALID")
+    val begin = CalendarTime.instant(input["date"] as? String ?: "", input["start"] as? String ?: "", zone)
+    val finish = CalendarTime.instant(input["date"] as? String ?: "", input["end"] as? String ?: "", zone)
     require(finish > begin) { "DEVICE_CALENDAR_INVALID" }
     val eventId = input["eventId"] as? String; val expected = input["etag"] as? String
     require((eventId == null) == (expected == null)) { "DEVICE_CALENDAR_INVALID" }

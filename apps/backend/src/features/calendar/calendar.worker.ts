@@ -19,6 +19,10 @@ export class CalendarWorkerRuntime {
   private scheduler?: ReturnType<typeof setInterval>; private stopped = false; private ticking = false;
   private cloudScheduler?: ReturnType<typeof setInterval>;
   private cloudRedis?: Redis;
+  private readonly active = new Map<string, number>();
+  private maintenanceAt = Date.now();
+  get progress() { return { running: !this.stopped && !!this.consumer?.isRunning() && !this.cloud?.poisoned,
+    oldestMs: this.active.size ? Date.now() - Math.min(...this.active.values()) : 0, maintenanceAgeMs: Date.now() - this.maintenanceAt }; }
   constructor(private readonly calendar: CalendarService, private readonly quota: CalendarQuota, private readonly webhook?: CalendarWebhook,
     private readonly cloud?: CloudJobsService) {}
   private async redis() {
@@ -45,16 +49,21 @@ export class CalendarWorkerRuntime {
     this.queue = new Queue('lens-jobs', { connection });
     await this.queue.setGlobalConcurrency(3);
     this.consumer = new Worker('lens-jobs', async queued => {
+      if (this.stopped || this.cloud?.poisoned) throw new Error('WORKER_UNHEALTHY');
+      const receipt = randomUUID(); this.active.set(receipt, Date.now());
+      try {
       // Unsupported team handlers fail visibly; do not pretend document/push jobs have run.
       if (queued.name === 'calendar') {
         if (!this.calendar.config.ready()) throw new Error('CALENDAR_NOT_CONFIGURED');
         await this.process(String(queued.data.id));
-      } else if (this.cloud && ['document.process', 'rag.index'].includes(queued.name)) await this.cloud.process(String(queued.data.id), () => this.assertOwner());
+      } else if (this.cloud && ['document.process', 'rag.index'].includes(queued.name)) await this.cloud.process(String(queued.data.id), () => this.assertOwner(), queued.data);
       else throw new Error('UNSUPPORTED_JOB_KIND');
+      } finally { this.active.delete(receipt); }
     }, { connection, concurrency: 3, lockDuration: 60000, maxStalledCount: 1 });
     this.consumer.on('error', () => { /* Error details may contain connection URLs. */ });
     this.heartbeat = setInterval(() => { void redis.eval(renew, 1, singletonKey, this.owner).then(async result => {
       if (!result) await this.stop();
+      else if (this.progress.running) await redis.set('lens-worker:health', JSON.stringify({ owner: this.owner, at: Date.now(), ...this.progress }), 'PX', 30_000);
     }).catch(() => this.stop()); }, 15000);
     this.scheduler = setInterval(() => { void this.tick().catch(() => undefined); }, 60000);
     if (this.cloud) this.cloudScheduler = setInterval(() => { void this.assertOwner().then(() => this.cloud!.dispatch(this.queue!)).catch(() => undefined); }, 1000);
@@ -107,7 +116,7 @@ export class CalendarWorkerRuntime {
       // TTL bounds orphan/staging snapshots. Owner absence is checked before any provider access.
       const stale = await this.calendar.connections.find({ lastSeenAt: { $lt: new Date(Date.now() - 90 * 86400000) }, status: { $ne: 'disconnected' } }).limit(25).lean();
       for (const c of stale) await this.calendar.disconnect(c.userId);
-    } finally { this.ticking = false; }
+    } finally { this.ticking = false; this.maintenanceAt = Date.now(); }
   }
   async process(id: string) {
     await this.assertOwner(); const lease = randomUUID(), now = new Date();

@@ -13,26 +13,39 @@ import { CHAT_RAG_RETRIEVER, CHAT_TOOLS } from './features/chat/chat.ports.js';
 import { CALENDAR_DRAFT_TOOL } from './features/chat/chat-tools.js';
 import { RagModule, RagIndexRepository } from './features/rag/rag.module.js';
 import { RagRetriever } from './features/rag/rag-retriever.js';
+import { CalendarModule } from './features/calendar/calendar.module.js';
+import { CalendarQuota } from './features/calendar/calendar.quota.js';
 
 /** Composition only: feature implementations remain owned by Thanh/Phát. */
 @Controller('integrations/features')
 @UseGuards(AccessTokenGuard)
 export class FeatureCapabilitiesController {
-  constructor(@Optional() private readonly ai?: AiGateway, @Optional() @Inject(EMBEDDING_PROVIDER) private readonly embedding?: EmbeddingProvider) {}
+  constructor(@Optional() private readonly ai?: AiGateway, @Optional() @Inject(EMBEDDING_PROVIDER) private readonly embedding?: EmbeddingProvider,
+    @Optional() private readonly quota?: CalendarQuota) {}
+  @Get('worker') async workerHealth() {
+    try {
+      const redis = await this.quota?.connect();
+      if (!redis) return { ready: false };
+      const [owner, raw] = await redis.mget('lens-worker:singleton', 'lens-worker:health');
+      const data = raw ? JSON.parse(raw) : null;
+      return { ready: !!owner && data?.owner === owner && data.running === true && Number.isFinite(data.at) && Date.now() - data.at < 30_000 && data.maintenanceAgeMs < 120_000 };
+    } catch { return { ready: false }; }
+  }
   @Get() read() {
     const provider = this.ai?.providerInfo;
     return { version: 1, chat: Boolean(provider && process.env.LENS_CHAT_ENABLED === 'true'), provider: provider ? { id: provider.id, model: provider.model, blocked: provider.blocked } : null,
       privateChat: Boolean(provider && readChatConfig().privateDataProviders.includes(provider.id)),
       ragIndex: Boolean(this.embedding && process.env.LENS_RAG_INDEX_ENABLED === 'true'),
       ragAnswer: Boolean(this.embedding && process.env.LENS_RAG_INDEX_ENABLED === 'true' && process.env.LENS_RAG_ANSWERING_ENABLED === 'true'),
+      calendarDraft: Boolean(provider && process.env.LENS_DOCUMENT_CALENDAR_ENABLED === 'true' && !provider.blocked && ['gemini', 'codex', 'groq'].includes(provider.id)),
       ragDataClass: 'demo', disclosureVersion: 'integration-v1' };
   }
 }
 @Module({})
 export class FeatureIntegrationModule {
   static register(enabled = process.env.LENS_CHAT_ENABLED === 'true'): DynamicModule {
-    const aiEnabled = enabled || process.env.LENS_RAG_INDEX_ENABLED === 'true';
-    return { module: FeatureIntegrationModule, imports: [SecurityModule, ...(aiEnabled ? [AiModule, RagModule] : [])],
+    const aiEnabled = enabled || process.env.LENS_RAG_INDEX_ENABLED === 'true' || process.env.LENS_DOCUMENT_CALENDAR_ENABLED === 'true';
+    return { module: FeatureIntegrationModule, imports: [SecurityModule, CalendarModule, ...(aiEnabled ? [AiModule, RagModule] : [])],
       controllers: [FeatureCapabilitiesController, ...(enabled ? [ChatController] : [])], providers: [AccessTokenGuard, ...(enabled ? [
         { provide: CHAT_CONFIG, useFactory: () => readChatConfig() },
         { provide: ChatAdmission, useFactory: () => new ChatAdmission() },

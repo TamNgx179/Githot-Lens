@@ -18,6 +18,7 @@ import { PolicyDialog } from '../components/PolicyDialog';
 import type { MainStackParams } from '../../../app/navigation/navigation.types';
 
 import { useResponsiveLayout } from '../../../shared/layout/useResponsiveLayout';
+import { TimezoneSetting } from '../../../shared/preferences/TimezoneSetting';
 
 export function ProfileScreen() {
   const { manager, user } = useAuth(), { t, mode, language, setMode, setLanguage } = usePreferences(), theme = useTheme();
@@ -81,6 +82,7 @@ export function ProfileScreen() {
           <PreferenceToggle checked={language === 'vi'} onChange={vietnamese => setLanguage(vietnamese ? 'vi' : 'en')}
             kind="language" label={t('Language', 'Ngôn ngữ')} values={['EN', 'VN']} />
         </View>
+        <TimezoneSetting />
         <Divider />
         <View style={styles.preferenceRow}>
           <AppIcon name="bell-outline" size={20} color={theme.colors.primary} />

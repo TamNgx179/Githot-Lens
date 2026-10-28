@@ -1,5 +1,8 @@
 import { batchComplete, commonColors, newCreateBatch, runCreateBatch, type BatchAccess, type CreateBatch } from '../model/device-create-batch';
 import type { DeviceCalendar } from '../services/device-calendar';
+import { setAppTimezonePreference, wallInstant } from '../../../shared/preferences/timezone';
+beforeEach(() => setAppTimezonePreference('UTC'));
+afterEach(() => setAppTimezonePreference('system'));
 const one: DeviceCalendar = { id: '1', identity: 'a'.repeat(64), name: 'Personal', accountName: 'one@example.com', accountType: 'google', timezone: 'UTC', writable: true, localOnly: false };
 const two = { ...one, id: '2', identity: 'b'.repeat(64), accountName: 'two@example.com', timezone: 'Asia/Ho_Chi_Minh' };
 const draft = { title: 'test', date: '2026-10-17', start: '09:00', end: '10:00' };
@@ -19,8 +22,20 @@ it('creates independent same-title/time copies with distinct IDs, exact source i
   const result = await runCreateBatch(batch, store, access, publish);
   expect(batchComplete(result)).toBe(true); expect(access.preflight).toHaveBeenCalledTimes(2); expect(access.write).toHaveBeenCalledTimes(2);
   expect(access.write.mock.calls.map(([input]) => [input.calendarId, input.deviceIdentity, input.timezone, input.title, input.start, input.end]))
-    .toEqual([['1', one.identity, 'UTC', 'test', '09:00', '10:00'], ['2', two.identity, two.timezone, 'test', '09:00', '10:00']]);
+    .toEqual([['1', one.identity, 'UTC', 'test', '09:00', '10:00'], ['2', two.identity, 'UTC', 'test', '09:00', '10:00']]);
   expect(batch.children.every(child => child.state === 'pending')).toBe(true);
+});
+it('freezes one app zone across accounts and preserves it when recovering after setting changes', async () => {
+  setAppTimezonePreference('Asia/Ho_Chi_Minh');
+  const batch = fresh();
+  expect(batch.children.map(c => wallInstant(c.input.date, c.input.start, c.input.timezone))).toEqual(['2026-10-17T02:00:00.000Z', '2026-10-17T02:00:00.000Z']);
+  batch.children[0].state = 'done'; batch.children[0].eventId = 'saved';
+  setAppTimezonePreference('America/New_York');
+  const { store, access, publish } = setup();
+  const result = await runCreateBatch(batch, store, access, publish);
+  expect(access.write).toHaveBeenCalledTimes(1);
+  expect(access.write.mock.calls[0][0].timezone).toBe(batch.children[1].input.timezone);
+  expect(result.children[0].eventId).toBe('saved');
 });
 it('preflights every target before writing any, then retries failed preflight with frozen UUIDs', async () => {
   const batch = fresh(), { store, access, publish } = setup();
