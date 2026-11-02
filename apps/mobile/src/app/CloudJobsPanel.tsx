@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, ScrollView, View } from 'react-native';
-import { Button, Text } from 'react-native-paper';
+import { Button, Text, useTheme } from 'react-native-paper';
 import { fetch as expoFetch } from 'expo/fetch';
 import { File } from 'expo-file-system';
 import { digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto';
@@ -13,6 +13,8 @@ import { KeyboardSafeDialog } from '../shared/components/KeyboardSafeDialog';
 import type { LocalFeatures } from './local-feature-runtime';
 import { localFeatures } from './local-storage';
 import { CalendarJobResult } from './CalendarJobResult';
+import { usePushTarget } from '../features/notifications/PushTargetProvider';
+import { findPushedJob } from '../features/notifications/services/push-open';
 
 /** Status-only until real processors are registered. No automatic upload, fake job or AI invocation. */
 export function CloudJobsPanel({ features, shared }: { features: LocalFeatures; shared?: { api: ReturnType<typeof createCloudJobApi>; runtime: CloudJobRuntime } }) {
@@ -20,6 +22,10 @@ export function CloudJobsPanel({ features, shared }: { features: LocalFeatures; 
   const [available, setAvailable] = useState<boolean | null>(null);
   const [refs, setRefs] = useState<CloudReference[]>([]);
   const [deleting, setDeleting] = useState<string | null>(null);
+  // Tapped job-ready notification (Phát): focus + refetch one job this session already holds.
+  const theme = useTheme(), push = usePushTarget();
+  const [focused, setFocused] = useState<string | null>(null);
+  const scroll = useRef<ScrollView>(null), offsets = useRef(new Map<string, number>());
   const api = useMemo(() => shared?.api ?? createCloudJobApi({ baseUrl: process.env.EXPO_PUBLIC_API_URL!, current: features.isCurrent,
     token: () => manager.authorized(async token => token), fetch: expoFetch as unknown as CloudFetch, allowHttp: __DEV__,
     sha256: text => digestStringAsync(CryptoDigestAlgorithm.SHA256, text),
@@ -45,12 +51,36 @@ export function CloudJobsPanel({ features, shared }: { features: LocalFeatures; 
     const sub = AppState.addEventListener('change', state => { if (state === 'active') void refresh().catch(() => undefined); });
     return () => { alive = false; clearInterval(timer); sub.remove(); };
   }, [api, runtime, features]);
-  return <ScrollView style={{ maxHeight: 180 }} contentContainerStyle={{ gap: 8, padding: 16 }}>
+  useEffect(() => {
+    const target = push.target;
+    if (!target) return;
+    let alive = true;
+    void (async () => {
+      const ref = findPushedJob(await runtime.list(), target.jobId);
+      if (!alive || !features.isCurrent()) return;
+      if (!ref) {
+        feedback.show(t('This result is not on this device or was deleted.', 'Kết quả này không có trên máy hoặc đã bị xóa.'), 'info');
+        return;
+      }
+      setFocused(ref.requestId);
+      // Notification is only a hint: the authenticated status read decides what is shown.
+      await runtime.refresh(ref).catch(() => undefined);
+      if (alive && features.isCurrent()) setRefs(await runtime.list());
+    })().catch(() => undefined).finally(() => push.done(target.seq));
+    return () => { alive = false; };
+  }, [push.target?.seq, runtime, features]);
+  useEffect(() => {
+    const y = focused ? offsets.current.get(focused) : undefined;
+    if (y !== undefined) scroll.current?.scrollTo({ y, animated: true });
+  }, [focused, refs]);
+  return <ScrollView ref={scroll} style={{ maxHeight: 180 }} contentContainerStyle={{ gap: 8, padding: 16 }}>
     <Text variant="titleMedium">{t('Cloud processing', 'Xử lý cloud')}</Text>
     <Text>{available === null ? t('Checking cloud availability…', 'Đang kiểm tra cloud…') : available
       ? t('Cloud runtime is available. Upload requires separate content review and consent.', 'Hệ thống cloud sẵn sàng. Tải lên cần xem lại nội dung và đồng ý riêng.')
       : t('Cloud processors are not available yet. Local processing remains usable.', 'Chưa có bộ xử lý cloud khả dụng. Bạn vẫn dùng được xử lý local.')}</Text>
-    {refs.map(ref => <View key={ref.requestId} style={{ gap: 4 }}>
+    {refs.map(ref => <View key={ref.requestId} onLayout={event => { offsets.current.set(ref.requestId, event.nativeEvent.layout.y); }}
+      style={{ gap: 4, ...(focused === ref.requestId ? { borderWidth: 2, borderColor: theme.colors.primary, borderRadius: 12, padding: 8 } : {}) }}>
+      {focused === ref.requestId && <Text variant="labelLarge" accessibilityLiveRegion="polite" style={{ color: theme.colors.primary }}>{t('Opened from notification', 'Mở từ thông báo')}</Text>}
       <Text>{ref.snapshot?.state ?? t('Receipt unknown — checking request ID', 'Chưa rõ đã nhận — đang tra mã yêu cầu')}
         {ref.deleteRequested ? ` · ${t('Deletion pending', 'Đang chờ xóa')}` : ''}</Text>
       {ref.snapshot?.stage && <Text>{ref.snapshot.stage}</Text>}

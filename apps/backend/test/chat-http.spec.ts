@@ -12,6 +12,7 @@ import { CHAT_CONFIG } from '../src/features/chat/chat.config.js';
 import { ChatController } from '../src/features/chat/chat.controller.js';
 import { ChatService } from '../src/features/chat/chat.service.js';
 import { AccessTokenGuard } from '../src/features/rbac/guards/access-token.guard.js';
+import { FeatureFlagGuard } from '../src/features/feature-flags/feature-flag.guard.js';
 
 class FakeGuard implements CanActivate {
   canActivate(context: ExecutionContext) {
@@ -46,7 +47,9 @@ describe('POST /v1/chat/stream', () => {
         { provide: ChatAdmission, useFactory: () => new ChatAdmission() },
         { provide: CHAT_CONFIG, useValue: { privateDataProviders: [] } },
       ],
-    }).overrideGuard(AccessTokenGuard).useClass(FakeGuard).compile();
+    }).overrideGuard(AccessTokenGuard).useClass(FakeGuard)
+      // Admin kill switch is covered in admin-flags.spec; this suite exercises the stream contract.
+      .overrideGuard(FeatureFlagGuard).useValue({ canActivate: () => true }).compile();
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('v1');
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backendEnvIssues, codexFileIssues, composeEnvIssues, composeIssues, parseEnv, publicUrlIssues } from '../preflight.mjs';
+import { adminUiIssues, backendEnvIssues, codexFileIssues, composeEnvIssues, composeIssues, parseEnv, publicUrlIssues } from '../preflight.mjs';
 
 const prodCompose = () => ({
   networks: { private: { internal: true }, outbound: {}, edge: {} },
@@ -124,4 +124,11 @@ test('host-proxy edge: public domain, HTTPS auth URL on that domain and one trus
 test('compose placeholders are required in every edge mode', () => {
   const fs = { exists: () => true, mode: () => 0o600 };
   assert.match(composeEnvIssues({ LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'api.lens.vn', REDIS_PASSWORD: 'x'.repeat(32), LENS_BACKEND_ENV_FILE: '/srv/x/b.env' }, fs).join(), /Thiếu LENS_ACME_EMAIL/);
+});
+
+test('admin web needs its exact HTTPS origin in WEB_ORIGINS and is refused in tunnel mode', () => {
+  assert.deepEqual(adminUiIssues({}, { LENS_EDGE: 'tunnel' }), []);
+  assert.deepEqual(adminUiIssues({ LENS_ADMIN_UI: 'true', WEB_ORIGINS: 'https://api.lens.vn' }, { LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'api.lens.vn' }), []);
+  assert.match(adminUiIssues({ LENS_ADMIN_UI: 'true', WEB_ORIGINS: 'https://other.lens.vn' }, { LENS_EDGE: 'caddy', LENS_DOMAIN: 'api.lens.vn' }).join(), /WEB_ORIGINS/);
+  assert.match(adminUiIssues({ LENS_ADMIN_UI: 'true' }, { LENS_EDGE: 'tunnel', LENS_DOMAIN: 'tunnel.invalid' }).join(), /tunnel/);
 });

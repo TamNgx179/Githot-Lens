@@ -7,6 +7,5 @@ node_modules
 **/*firebase-adminsdk*.json
 **/google-services.json
 apps/mobile
-apps/admin
 **/dist
 coverage

@@ -1,0 +1,50 @@
+/**
+ * Push payloads are metadata only (BR-19): `{ kind: 'job-ready', jobId }`. A payload is never
+ * authorization. Opening it may only focus a job this session already holds locally, then refetch it
+ * through the authenticated API, which checks the owner again. It never reads a document or writes
+ * a calendar by itself.
+ */
+export type PushOpenTarget = { kind: 'job-ready'; jobId: string };
+const JOB_ID = /^[a-zA-Z0-9-]{1,80}$/;
+
+export function parsePushOpen(data: unknown): PushOpenTarget | null {
+  if (!data || typeof data !== 'object') return null;
+  const value = data as { kind?: unknown; jobId?: unknown };
+  return value.kind === 'job-ready' && typeof value.jobId === 'string' && JOB_ID.test(value.jobId) ? { kind: 'job-ready', jobId: value.jobId } : null;
+}
+
+export type PushOpenPorts = {
+  /** User tapped a job-ready notification: focus the job (navigation + refetch). */
+  open(target: PushOpenTarget): void;
+  /** Foreground delivery: tell the user without stealing navigation. */
+  ready(target: PushOpenTarget): void;
+  /** Anything else: the existing generic "check Documents" notice. */
+  generic(): void;
+};
+
+/**
+ * Deduplicates the same tap reported by both `getLastNotificationResponseAsync` (cold start) and the
+ * response listener, and refuses to act after the session changed.
+ */
+export class PushOpenRouter {
+  private readonly handled: string[] = [];
+  constructor(private readonly ports: PushOpenPorts, private readonly current: () => boolean = () => true) {}
+  response(identifier: string, data: unknown) {
+    if (!identifier || this.handled.includes(identifier)) return;
+    this.handled.push(identifier);
+    if (this.handled.length > 50) this.handled.shift();
+    if (!this.current()) return;
+    const target = parsePushOpen(data);
+    if (target) this.ports.open(target); else this.ports.generic();
+  }
+  received(data: unknown) {
+    if (!this.current()) return;
+    const target = parsePushOpen(data);
+    if (target) this.ports.ready(target); else this.ports.generic();
+  }
+}
+
+/** Finds the local cloud reference for a pushed jobId; null when this session does not hold it. */
+export function findPushedJob<T extends { deleteRequested: boolean; snapshot: { jobId: string } | null }>(refs: readonly T[], jobId: string): T | null {
+  return refs.find(ref => !ref.deleteRequested && ref.snapshot?.jobId === jobId) ?? null;
+}
