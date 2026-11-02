@@ -1,4 +1,4 @@
-import { ChatQueueRunner } from '../services/chat-queue-runner';
+import { ChatQueueRunner, type ChatQueueRunnerOptions } from '../services/chat-queue-runner';
 import { chatFixture, deferred } from '../../documents/tests/fixtures';
 import type { ChatTransport } from '../types/chat.types';
 
@@ -9,12 +9,12 @@ describe('foreground offline chat queue', () => {
   let now = Date.now();
   afterEach(() => fixture.close());
 
-  function setup(transport?: ChatTransport) {
+  function setup(transport?: ChatTransport, canSend?: ChatQueueRunnerOptions['canSend']) {
     fixture = chatFixture(transport);
     online = false;
     foreground = true;
     now = Date.now();
-    const runner = new ChatQueueRunner({ service: fixture.service, isOnline: () => online, isForeground: () => foreground, now: () => now });
+    const runner = new ChatQueueRunner({ service: fixture.service, isOnline: () => online, isForeground: () => foreground, now: () => now, canSend });
     return runner;
   }
 
@@ -131,5 +131,44 @@ describe('foreground offline chat queue', () => {
     expect(results).toHaveLength(1);
     const remaining = [first, second].filter((entry) => entry.turn.id !== results[0].turnId)[0];
     expect((await fixture.service.read(remaining.conversation.id)).turns[0]).toMatchObject({ status: 'queued' });
+  });
+
+  it('keeps an approved document question local when its index is no longer ready', async () => {
+    const calls = jest.fn();
+    const eligibility = jest.fn(async () => false);
+    const runner = setup({ async *stream() { calls(); yield { type: 'complete' }; } }, eligibility);
+    const { conversation } = await queuedTurn();
+    online = true;
+    expect(await runner.run()).toEqual([]);
+    expect(calls).not.toHaveBeenCalled();
+    expect((await fixture.service.read(conversation.id)).turns[0]).toMatchObject({ status: 'queued', approval: expect.any(Object) });
+  });
+
+  it('does not send after approval is withdrawn during an eligibility check', async () => {
+    const entered = deferred<void>(), gate = deferred<boolean>();
+    const calls = jest.fn();
+    const runner = setup({ async *stream() { calls(); yield { type: 'complete' }; } }, async () => { entered.resolve(); return gate.promise; });
+    const { conversation, turn } = await queuedTurn();
+    online = true;
+    const pending = runner.run();
+    await entered.promise;
+    await fixture.service.revokeApproval(conversation.id, turn.id);
+    gate.resolve(true);
+    expect(await pending).toEqual([]);
+    expect(calls).not.toHaveBeenCalled();
+  });
+
+  it.each(['offline', 'background', 'stopped'])('rechecks %s after a slow eligibility lookup', async mode => {
+    const entered = deferred<void>(), gate = deferred<boolean>();
+    const calls = jest.fn();
+    const runner = setup({ async *stream() { calls(); yield { type: 'complete' }; } }, async () => { entered.resolve(); return gate.promise; });
+    await queuedTurn(); online = true;
+    const pending = runner.run(); await entered.promise;
+    if (mode === 'offline') online = false;
+    if (mode === 'background') foreground = false;
+    if (mode === 'stopped') runner.stop();
+    gate.resolve(true);
+    expect(await pending).toEqual([]);
+    expect(calls).not.toHaveBeenCalled();
   });
 });

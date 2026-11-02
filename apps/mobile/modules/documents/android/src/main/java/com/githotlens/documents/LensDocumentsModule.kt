@@ -43,8 +43,8 @@ private data class SourceTask(val file: File, val kind: String, val pageCount: I
  *
  * - inspect() copies the picked file into app-private cache while hashing it, so every later
  *   page read uses the exact bytes that were checksummed (no TOCTOU on the picker URI).
- * - extractPage() renders one PDF page or decodes one image within the pixel budget from
- *   DevicePolicy, runs on-device ML Kit OCR and recycles every bitmap before returning.
+ * - extractPage() reads PDF text on API 35+, otherwise renders a page or decodes an image
+ *   within DevicePolicy's pixel budget, runs local OCR and recycles every bitmap.
  * - Nothing here sends data over the network; device and connectivity readings stay local and are
  *   never sent to AI or used as identity.
  */
@@ -62,7 +62,7 @@ class LensDocumentsModule : Module() {
       mapOf(
         "sdkInt" to Build.VERSION.SDK_INT,
         "pdfRender" to true,
-        "pdfTextLayer" to false,
+        "pdfTextLayer" to (Build.VERSION.SDK_INT >= 35),
         "ocr" to true,
         "thermalStatus" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q),
       )
@@ -251,6 +251,17 @@ class LensDocumentsModule : Module() {
     if (maxLongEdge !in 256..4096 || maxPixels !in 65_536..MAX_RENDER_PIXELS) throw LensDocumentsException("INVALID_POLICY")
     checkCancelled(taskId)
     if (context.cacheDir.usableSpace < DISK_RESERVE_BYTES) throw LensDocumentsException("DISK_FULL")
+    // API 35 reads original text without allocating a page bitmap. Older devices and scans
+    // retain the existing bounded OCR path. Never merge OCR with text from the same page.
+    if (task.kind == "pdf" && Build.VERSION.SDK_INT >= 35) {
+      try {
+        val result = readPdfText(task.file, page)
+        checkCancelled(taskId)
+        if (result != null) return result
+      } catch (_: OutOfMemoryError) {
+        throw LensDocumentsException("OUT_OF_MEMORY")
+      }
+    }
     val bitmap = try {
       if (task.kind == "pdf") renderPdfPage(task.file, page, maxLongEdge, maxPixels) else decodeImage(task.file, maxLongEdge, maxPixels)
     } catch (error: OutOfMemoryError) {
@@ -265,6 +276,25 @@ class LensDocumentsModule : Module() {
       bitmap.recycle()
     }
   }
+
+  @android.annotation.TargetApi(35)
+  internal fun readPdfText(file: File, page: Int): Map<String, Any>? =
+    openRenderer(file).use { renderer ->
+      renderer.openPage(page - 1).use { pdfPage ->
+        val text = StringBuilder()
+        for (content in pdfPage.textContents) {
+          val part = content.text
+          val separator = if (text.isEmpty()) 0 else 1
+          if (text.length + separator + part.length > 50_000) throw LensDocumentsException("TEXT_TOO_LONG")
+          if (separator > 0) text.append('\n')
+          text.append(part)
+        }
+        if (text.isBlank()) null else mapOf(
+          "page" to page, "text" to text.toString(), "method" to "text",
+          "width" to pdfPage.width, "height" to pdfPage.height,
+        )
+      }
+    }
 
   private fun renderPdfPage(file: File, page: Int, maxLongEdge: Int, maxPixels: Int): Bitmap =
     openRenderer(file).use { renderer ->

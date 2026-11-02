@@ -44,7 +44,7 @@ async function withAbort<T>(binding: LensDocumentsBinding, taskId: string, signa
 
 /**
  * NativeDocumentSource backed by the Kotlin module. Native copies the picked file into private
- * cache during inspect(), so the checksum covers exactly the bytes later rendered and OCR'd.
+ * cache during inspect(), so the checksum covers exactly the bytes later read or OCR'd.
  */
 export function createNativeDocumentSource(options: NativeSourceOptions): NativeDocumentSource {
   const binding = options.binding;
@@ -77,9 +77,10 @@ export function createNativeDocumentSource(options: NativeSourceOptions): Native
         () => binding.extractPage(taskId, page, policy.ocrMaxLongEdge, policy.maxPixelsPerPage));
       if (!raw || typeof raw !== 'object') throw new DocumentError('EXTRACTION_FAILED');
       const value = raw as Record<string, unknown>;
-      if (value.page !== page || typeof value.text !== 'string' || value.method !== 'ocr') throw new DocumentError('EXTRACTION_FAILED');
+      if (value.page !== page || typeof value.text !== 'string' ||
+        (value.method !== 'ocr' && !(inspected.kind === 'pdf' && value.method === 'text'))) throw new DocumentError('EXTRACTION_FAILED');
       if (value.text.length > MAX_PAGE_TEXT) throw new DocumentError('TEXT_TOO_LONG');
-      return { page, text: value.text, method: 'ocr' };
+      return { page, text: value.text, method: value.method as 'text' | 'ocr' };
     },
 
     async release() {

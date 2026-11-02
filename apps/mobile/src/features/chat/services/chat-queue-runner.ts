@@ -8,6 +8,8 @@ export interface ChatQueueRunnerOptions {
   /** AppState is 'active'. The runner never promises background sending (E-14). */
   isForeground(): boolean;
   now(): number;
+  /** Recheck document/index/provider eligibility without granting new consent. */
+  canSend?(turn: ChatTurn): Promise<boolean>;
   onResult?(result: QueueResult): void;
 }
 
@@ -68,6 +70,12 @@ export class ChatQueueRunner {
         continue;
       }
       try {
+        if (this.options.canSend && !await this.options.canSend(turn)) continue;
+        if (!this.ready()) break;
+        // Approval may be withdrawn while eligibility/network checks are in flight.
+        const latest = (await this.options.service.read(summary.id)).turns.find(candidate => candidate.id === turn!.id);
+        if (!this.ready()) break;
+        if (latest?.status !== 'queued' || latest.approval?.id !== turn.approval.id) continue;
         await this.options.service.send(summary.id, turn.id, turn.approval);
         this.report(results, { ...base, outcome: 'sent' });
       } catch (error) {

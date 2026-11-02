@@ -11,9 +11,10 @@ import type { DocumentImportTools } from '../features/documents/components/Docum
 import type { LocalFeatures } from './local-feature-runtime';
 
 /** Only app-cache copies allocated by this adapter may be deleted, never original content:// sources. */
-export function nativeFeatureTools(features: LocalFeatures) {
+export function nativeFeatureTools(features: Pick<LocalFeatures, 'ownerId' | 'isCurrent' | 'documentStore'>) {
   const cached = new Set<string>(), controllers = new Set<DocumentImportController>();
-  const check = () => { if (!features.isCurrent()) throw new Error('SESSION_CHANGED'); };
+  let disposed = false;
+  const check = () => { if (disposed || !features.isCurrent()) throw new Error('SESSION_CHANGED'); };
   const deleteFile = async (uri: string) => {
     if (!cached.delete(uri)) return;
     const file = new File(uri); if (file.exists) file.delete();
@@ -36,9 +37,13 @@ export function nativeFeatureTools(features: LocalFeatures) {
         createProcessor: onProgress => new DocumentProcessor({ store: features.documentStore, session: features, createId: randomUUID,
           now: Date.now, onProgress, sampleDevice: createDeviceSampler({ binding: LensDocuments, isForeground: () => AppState.currentState === 'active' }) }),
       });
-      controllers.add(controller);
-      return { importAll: (...args) => controller.importAll(...args), resume: (...args) => controller.resume(...args),
-        cancel: () => { controller.cancel(); controllers.delete(controller); } };
+      const track = async <T,>(operation: () => Promise<T>): Promise<T> => {
+        check(); controllers.add(controller);
+        try { return await operation(); }
+        finally { controllers.delete(controller); }
+      };
+      return { importAll: (...args) => track(() => controller.importAll(...args)), resume: (...args) => track(() => controller.resume(...args)),
+        cancel: () => { controller.cancel(); } };
     },
   };
   return { importTools, deleteFile,
@@ -48,6 +53,6 @@ export function nativeFeatureTools(features: LocalFeatures) {
       const file = new File(Paths.cache, 'lens-upload-' + name); file.create({ overwrite: true });
       cached.add(file.uri); file.write(text); check(); return file.uri;
     },
-    dispose: () => { controllers.forEach(controller => controller.cancel()); for (const uri of cached) void deleteFile(uri).catch(() => undefined); },
+    dispose: () => { disposed = true; controllers.forEach(controller => controller.cancel()); controllers.clear(); for (const uri of cached) void deleteFile(uri).catch(() => undefined); },
   };
 }

@@ -71,7 +71,7 @@ describe('native document source adapter', () => {
   });
 
   it('rejects page output for another page, wrong method or oversized text', async () => {
-    for (const output of [{ page: 2, text: 'x', method: 'ocr' }, { page: 1, text: 'x', method: 'text' }, { page: 1, text: 5, method: 'ocr' }]) {
+    for (const output of [{ page: 2, text: 'x', method: 'ocr' }, { page: 1, text: 'x', method: 'edited' }, { page: 1, text: 5, method: 'ocr' }]) {
       const { binding } = fakeBinding({ extractPage: async () => output });
       const native = source(binding);
       await native.inspect(signal());
@@ -81,6 +81,30 @@ describe('native document source adapter', () => {
     const native = source(binding);
     await native.inspect(signal());
     await expect(native.extractPage(1, selectDevicePolicy(standard), signal())).rejects.toThrow('TEXT_TOO_LONG');
+  });
+
+  it('preserves original PDF text and OCR methods independently on mixed documents', async () => {
+    const original = 'Tiếng Việt — hợp đồng\nDòng thứ hai';
+    const { binding } = fakeBinding({ extractPage: async (_task, page) =>
+      ({ page, text: page === 1 ? original : 'Scanned page', method: page === 1 ? 'text' : 'ocr' }) });
+    const native = source(binding);
+    await native.inspect(signal());
+    expect(await native.extractPage(1, selectDevicePolicy(standard), signal())).toEqual({ page: 1, text: original, method: 'text' });
+    expect(await native.extractPage(2, selectDevicePolicy(standard), signal())).toMatchObject({ page: 2, method: 'ocr' });
+    await native.release();
+  });
+
+  it('rejects text-layer results for images and reports native text overflow', async () => {
+    const { binding } = fakeBinding({
+      inspect: async () => ({ kind: 'image', sizeBytes: 100, pageCount: 1, checksum: CHECKSUM }),
+      extractPage: async () => ({ page: 1, text: 'x', method: 'text' }),
+    });
+    const native = source(binding);
+    await native.inspect(signal());
+    await expect(native.extractPage(1, selectDevicePolicy(standard), signal())).rejects.toThrow('EXTRACTION_FAILED');
+    const overflow = source(fakeBinding({ extractPage: async () => { throw { code: 'TEXT_TOO_LONG' }; } }).binding);
+    await overflow.inspect(signal());
+    await expect(overflow.extractPage(1, selectDevicePolicy(standard), signal())).rejects.toThrow('TEXT_TOO_LONG');
   });
 
   it('abort rejects promptly and asks native to cancel, even if native never settles', async () => {
