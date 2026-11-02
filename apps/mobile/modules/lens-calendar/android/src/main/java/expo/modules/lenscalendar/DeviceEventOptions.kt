@@ -56,9 +56,7 @@ class DeviceEventOptions(private val context: Context) {
   private fun instant(date: String, time: String, zone: String): Long {
     require(Regex("\\d{4}-\\d{2}-\\d{2}").matches(date) && date >= "2026-01-01" && date <= "2101-01-01" && Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]").matches(time)) { "DEVICE_CALENDAR_INVALID" }
     require(zone in TimeZone.getAvailableIDs()) { "DEVICE_CALENDAR_TIMEZONE_INVALID" }
-    val text = "$date $time"; val value = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).apply { isLenient = false; timeZone = TimeZone.getTimeZone(zone) }.parse(text)!!.time
-    require(format(value, "yyyy-MM-dd HH:mm", zone) == text && listOf(-120, -90, -60, -30, 30, 60, 90, 120).none { format(value + it * 60000L, "yyyy-MM-dd HH:mm", zone) == text }) { "DEVICE_CALENDAR_DST_INVALID" }
-    return value
+    return CalendarTime.instant(date, time, zone)
   }
   fun colors(id: String, identity: String): List<Map<String, String>> {
     source(id, identity)
@@ -137,24 +135,28 @@ class DeviceEventOptions(private val context: Context) {
     // Unsupported palette reads may fall back to the actual raw color; never hide revoked access.
     source(id, identity); emptyMap()
   }
-  private fun item(row: Map<String, String?>, selected: Map<String, Any>, begin: Long, end: Long, palette: Map<String, String>, anchor: String? = null): Map<String, Any?> {
-    val allDay = row["allDay"] == "1"; val zone = if (allDay) "UTC" else row["eventTimezone"]?.takeIf { it in TimeZone.getAvailableIDs() } ?: selected["timezone"] as String
+  private fun item(row: Map<String, String?>, selected: Map<String, Any>, begin: Long, end: Long, palette: Map<String, String>, anchor: String? = null, viewZone: String? = null): Map<String, Any?> {
+    val allDay = row["allDay"] == "1"; val sourceZone = if (allDay) "UTC" else row["eventTimezone"]?.takeIf { it in TimeZone.getAvailableIDs() } ?: selected["timezone"] as String
+    val zone = if (allDay) "UTC" else viewZone ?: sourceZone
     val date = format(begin, "yyyy-MM-dd", zone); val repeat = !row["rrule"].isNullOrEmpty() || row["original_id"] != null
     val color = DeviceEventColors.resolve(row["eventColor_index"], row["eventColor"], palette)
     return mapOf("id" to if (anchor != null) "${row["_id"]}:$begin" else row["_id"], "nativeId" to row["_id"], "title" to (row["title"] ?: "").take(4000), "date" to date, "endDate" to format(end, "yyyy-MM-dd", zone), "start" to format(begin, "HH:mm", zone), "end" to format(end, "HH:mm", zone), "allDay" to allDay,
-      "location" to (row["eventLocation"] ?: "").take(4000), "note" to (row["description"] ?: "").take(4000), "etag" to fingerprint(row, if (repeat) anchor else null), "editable" to (selected["writable"] == true && supported(row, zone)),
+      "location" to (row["eventLocation"] ?: "").take(4000), "note" to (row["description"] ?: "").take(4000), "etag" to fingerprint(row, if (repeat) anchor else null), "editable" to (selected["writable"] == true && supported(row, sourceZone)),
       "recurringEventId" to if (repeat) row["original_id"] ?: row["_id"] else null, "originalStartTime" to if (repeat) anchor ?: row["originalInstanceTime"] else null, "series" to (repeat && anchor == null && row["original_id"] == null),
-      "recurrence" to runCatching { parseRule(row["rrule"], date, zone) }.getOrNull(), "colorKey" to row["eventColor_index"], "color" to color)
+      "recurrence" to runCatching { parseRule(row["rrule"], format(row["dtstart"]!!.toLong(), "yyyy-MM-dd", sourceZone), sourceZone) }.getOrNull(),
+      "eventTimezone" to sourceZone, "startInstant" to format(begin, "yyyy-MM-dd'T'HH:mm:ss'Z'", "UTC"), "endInstant" to format(end, "yyyy-MM-dd'T'HH:mm:ss'Z'", "UTC"),
+      "colorKey" to row["eventColor_index"], "color" to color)
   }
-  fun inspect(id: String, identity: String, event: String): Map<String, Any?> {
+  fun inspect(id: String, identity: String, event: String, viewZone: String? = null): Map<String, Any?> {
+    viewZone?.let { CalendarTime.zone(it) }
     val selected = source(id, identity); val found = row(event, id) ?: error("DEVICE_CALENDAR_REMOVED")
     val begin = found["dtstart"]!!.toLong(); val end = found["dtend"]?.toLong() ?: begin + duration(found["duration"])
-    val result = item(found, selected, begin, end, eventPalette(id, identity))
+    val result = item(found, selected, begin, end, eventPalette(id, identity), viewZone = viewZone)
     source(id, identity); return result
   }
-  fun events(id: String, startDate: String, endDate: String, identity: String): Map<String, Any> {
-    val selected = source(id, identity); val zone = selected["timezone"] as String
-    val begin = instant(startDate, "00:00", zone); val end = instant(endDate, "00:00", zone)
+  fun events(id: String, startDate: String, endDate: String, identity: String, viewZone: String? = null): Map<String, Any> {
+    val selected = source(id, identity); val zone = viewZone ?: selected["timezone"] as String
+    val begin = CalendarTime.dayStart(startDate, zone); val end = CalendarTime.dayStart(endDate, zone)
     require(end > begin && end - begin <= 32 * 86400000L) { "DEVICE_CALENDAR_RANGE_INVALID" }
     val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().apply { ContentUris.appendId(this, begin - 86400000); ContentUris.appendId(this, end + 86400000) }.build()
     val palette = eventPalette(id, identity)
@@ -165,7 +167,7 @@ class DeviceEventOptions(private val context: Context) {
         check(result.size < 2000) { "DEVICE_CALENDAR_RANGE_TOO_LARGE" }
         val event = cursor.getLong(0).toString(); val found = rows[event] ?: row(event, id)?.also { rows[event] = it } ?: continue
         val anchor = if (!found["rrule"].isNullOrEmpty() || found["original_id"] != null) (if (cursor.isNull(3)) cursor.getLong(1) else cursor.getLong(3)).toString() else null
-        result.add(item(found, selected, cursor.getLong(1), cursor.getLong(2), palette, anchor))
+        result.add(item(found, selected, cursor.getLong(1), cursor.getLong(2), palette, anchor, zone))
       }
     } ?: error("DEVICE_CALENDAR_UNAVAILABLE")
     source(id, identity); return mapOf("calendar" to selected, "items" to result)
@@ -202,7 +204,7 @@ class DeviceEventOptions(private val context: Context) {
     // request before stale-event preflight, while still rechecking owner/source/permission.
     prefs.getString(key, null)?.let { val record = JSONObject(it); check(record.getString("hash") == digest) { "DEVICE_CALENDAR_OPERATION_CONFLICT" }; check(record.has("id")) { "DEVICE_CALENDAR_UNKNOWN_RESULT" }; return mapOf("state" to "done", "id" to record.getString("id")) }
     val existing = event?.let { row(it, id) }
-    val zone = selected["timezone"] as String; val anchor = input["originalStartTime"] as? String
+    val zone = (input["timezone"] as? String ?: selected["timezone"] as String).also { CalendarTime.zone(it) }; val anchor = input["originalStartTime"] as? String
     require(input["allDay"] == null || input["allDay"] is Boolean) { "DEVICE_CALENDAR_INVALID" }
     require(scope == null || scope in listOf("instance", "series")) { "DEVICE_CALENDAR_SCOPE_INVALID" }
     val recurring = existing != null && (!existing["rrule"].isNullOrEmpty() || existing["original_id"] != null)

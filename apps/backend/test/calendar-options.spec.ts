@@ -31,7 +31,7 @@ describe('Calendar event options pure contracts', () => {
   it('keeps unknown rules and incompatible series timezones read-only, preserving source labels', () => {
     const event = { id: 'r', eventLabelId: 'source-label', recurrence: ['RRULE:FREQ=MONTHLY;BYSETPOS=-1'], start: { date: '2026-10-17' }, end: { date: '2026-10-18' } };
     expect(toCalendarView(event, 'UTC')).toMatchObject({ editable: false, colorEditable: false, series: true });
-    expect(toCalendarView({ ...event, recurrence: ['RRULE:FREQ=DAILY'], start: { dateTime: '2026-10-17T09:00:00+07:00', timeZone: 'Asia/Ho_Chi_Minh' }, end: { dateTime: '2026-10-17T10:00:00+07:00' } }, 'UTC')?.editable).toBe(false);
+    expect(toCalendarView({ ...event, recurrence: ['RRULE:FREQ=DAILY'], start: { dateTime: '2026-10-17T09:00:00+07:00', timeZone: 'Asia/Ho_Chi_Minh' }, end: { dateTime: '2026-10-17T10:00:00+07:00' } }, 'UTC')).toMatchObject({ editable: true, start: '02:00', eventTimezone: 'Asia/Ho_Chi_Minh' });
   });
   it('retains original occurrence identity for scoped writes', () => {
     expect(toCalendarView({ id: 'instance', recurringEventId: 'master', originalStartTime: { date: '2026-10-17' }, start: { date: '2026-10-18' }, end: { date: '2026-10-19' } }, 'UTC')).toMatchObject({ recurringEventId: 'master', originalStartTime: '2026-10-17', date: '2026-10-18' });

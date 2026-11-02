@@ -12,7 +12,7 @@ jest.mock('../hooks/useCalendarSource', () => ({ useCalendarSource: () => {
   const [source, update] = require('react').useState(mockInitialSource);
   return { source, sourceError: null, setSource: async (next: string) => { update(next); return true; } };
 } }));
-jest.mock('../../../shared/preferences/PreferencesProvider', () => ({ usePreferences: () => ({ language: mockLanguage, t: (en: string, vi: string) => mockLanguage === 'vi' ? vi : en }) }));
+jest.mock('../../../shared/preferences/PreferencesProvider', () => ({ usePreferences: () => ({ language: mockLanguage, effectiveTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone, t: (en: string, vi: string) => mockLanguage === 'vi' ? vi : en }) }));
 jest.mock('../../../shared/components/AppIcon', () => ({ AppIcon: () => null }));
 jest.mock('../components/GoogleCalendarIcon', () => ({ GoogleCalendarIcon: () => null }));
 jest.mock('../../../shared/feedback/FeedbackProvider', () => ({ useFeedback: () => mockFeedback, FeedbackNotice: () => null }));
@@ -911,7 +911,7 @@ it.each(['edit', 'delete', 'series'])('keeps %s on the event origin rather than 
       expect(mockDevice.inspectEvent).toHaveBeenCalledWith('7', accountTwo);
     }
     await fireEvent.press(screen.getByRole('button', { name: 'Confirm changes' }));
-    expect(mockDevice.submit).toHaveBeenCalledWith(expect.objectContaining({ calendarId: '43', deviceIdentity: accountTwo.identity, timezone: accountTwo.timezone, eventId: action === 'series' ? '7' : '9' }));
+    expect(mockDevice.submit).toHaveBeenCalledWith(expect.objectContaining({ calendarId: '43', deviceIdentity: accountTwo.identity, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, eventId: action === 'series' ? '7' : '9' }));
   }
 });
 it('keeps multi-account read-only view linked with create disabled and reports partial failure', async () => {

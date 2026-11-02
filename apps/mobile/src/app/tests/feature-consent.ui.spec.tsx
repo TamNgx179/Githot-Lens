@@ -22,6 +22,7 @@ const turn = { id: 'turn', requestId: 'request', prompt: 'Synthetic public promp
 function Harness() {
   const root = useFeatureIntegration(features), [result, setResult] = useState('idle');
   return <><Button onPress={() => { void root.requestConsent('conversation', turn).then(value => setResult(value ? `accepted:${value.dataClass}` : 'declined')); }}>Request AI consent</Button>
+    <Button onPress={() => { void root.requestCalendarDocument({ documentId: 'doc', version: 1, text: 'Public meeting text', pages: [{ page: 1, text: 'Public meeting text' }] } as any); }}>Request calendar extraction</Button>
     <Text>{result}</Text>{root.consentDialog}</>;
 }
 beforeEach(() => {
@@ -63,4 +64,12 @@ it('cancels an open consent on background rather than authorizing later', async 
   await show(); await fireEvent.press(screen.getByRole('button', { name: 'Request AI consent' })); await screen.findByText(/fake · synthetic/);
   await act(async () => { AppState.currentState = 'background'; onBackground?.('background'); });
   await screen.findByText('declined'); expect(screen.queryByRole('button', { name: 'Agree and send' })).toBeNull();
+});
+it('calendar extraction requires its own exact-text provider disclosure and cancel never uploads', async () => {
+  cap.calendarDraft = true; cap.provider = { id: 'gemini', model: 'test', blocked: false };
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Request calendar extraction' }));
+  await screen.findByText('Extract calendar drafts'); await screen.findByText(/Public meeting text/);
+  expect(screen.getByRole('button', { name: 'Agree and send' }).props.accessibilityState.disabled).toBe(true);
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  expect(mockFetch.mock.calls.every(([, init]) => init.method === 'GET')).toBe(true);
 });

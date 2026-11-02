@@ -107,6 +107,12 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 | BR-45 | Provider chọn bằng cấu hình server (`AI_PROVIDER` = `gemini` hoặc `codex`), không do mobile gửi lên; đổi provider không đổi contract chat/job/RAG. Credential Codex (token đăng nhập ChatGPT kiểu Hermes) chỉ nằm trên server demo, không commit/log/queue/mobile/ảnh MR; hết hạn thì thành viên phụ trách đăng nhập lại. |
 | BR-46 | Codex chỉ dùng như model provider qua AiProvider interface: không chạy Codex agent shell/tools/sandbox hay worker thứ hai trên server; tool-call vẫn theo allowlist/schema Lens và user confirm. Hết lượt plan (429) thì pause/báo lỗi, không retry vòng lặp; có thể chủ động chuyển `AI_PROVIDER` sang Gemini cho phần demo còn lại. |
 
+### Bổ sung worker recovery — 23/10/2026
+
+[Đặc tả worker recovery và kế hoạch tuần 3](worker-recovery-spec.md) bổ sung BR-11/14/27/43/44 và AC-08/09/10: durable retry budget, checkpoint resume, unknown-commit reconciliation, worker health, bounded shutdown/replacement và process fault tests. Đây là yêu cầu cần triển khai, không xác nhận các mục đã đạt.
+
+Với **cloud document/RAG**, giới hạn là tối đa **3 executions tổng cộng gồm lần đầu**, tính chung retry/fallback; diễn đạt “retry ≤3” ở AC-10 không cho phép lần gọi thứ tư. Calendar giữ retry/cycle và unknown-write policy riêng ở BR-34, không bị thay bởi giới hạn cloud này. Restart/queue reconstruction/manual retry không được reset budget để né giới hạn. Bản intake 24h/execution 10 phút hiện tại phải được đối chiếu và chuyển đổi theo giới hạn job 15 phút/provider ≤90 giây trong spec, không coi hiện trạng là yêu cầu mới.
+
 ## 5. Tình huống biên (Edge cases)
 
 | Mã | Tình huống | Xử lý |
@@ -149,7 +155,7 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 | E-36 | Calendar consent thiếu scope/revoke/token hết hạn/code hoặc callback replay | Connection attempt single-use gắn phiên Lens; browser nếu dùng có state riêng. Không tự link identity, chặn Google feature và giải thích reconnect. External Testing token 7 ngày không là production proof; revoke mọi scope cần kiểm tác động sign-in; local vẫn dùng được. |
 | E-37 | Webhook giả/trùng/mất/channel hết hạn/Redis outage | Kiểm binding, outbox/dedupe/gia hạn/đối soát hữu hạn trong worker chung; không ack thành công khi chưa lưu bền vững. |
 | E-38 | Google syncToken 410/pagination/429/5xx/cache đầy/ngắt kết nối giữa sync | Rebuild cache riêng, retry/backoff hữu hạn, giới hạn payload/event và chặn ready khi dữ liệu thiếu; không commit token sớm hay ghi kết quả generation cũ. |
-| E-39 | Đổi timezone/đi du lịch/DST giờ không tồn tại hoặc lặp | Lưu instant + timezone IANA của sự kiện; hiển thị timezone khi khác thiết bị, hỏi lại giờ mơ hồ. All-day giữ ngày và end-date exclusive, không đổi sang UTC midnight làm lệch ngày. |
+| E-39 | Đổi timezone/đi du lịch/DST giờ không tồn tại hoặc lặp | Settings cho chọn múi giờ app: Theo thiết bị mặc định hoặc IANA riêng, lưu theo bản cài. Tạo theo múi giờ app, lưu instant + IANA sự kiện; mỗi máy xem theo múi giờ app riêng, không dịch sự kiện gốc. Đổi zone hủy review chưa xác nhận, giữ nguyên journal đã gửi; DST gap/overlap hỏi lại. All-day giữ ngày và end-date exclusive, không dịch ngày. |
 | E-40 | Ngày AI đoán sai/end ≤ start/thời lượng hoặc reminder sai | Validate lại cả FE/BE trước confirm; thiếu timezone/ngày thì hỏi user. Giữ draft khi sửa, confirmation cũ mất hiệu lực; không tự sửa rồi ghi. |
 | E-41 | Google calendar bị xóa/mất quyền owner/chuyển read-only giữa chọn và tạo | Kiểm đích và quyền ngay khi ghi; refresh danh sách/chọn lại/xác nhận lại. Không chuyển đích mặc định hoặc ghi local thay thế. |
 | E-42 | Calendar API trả 401/403/404/409/410/429 hoặc timeout | Phân loại status + reason: 401 refresh hữu hạn/single-flight; 403 rate/userRateLimitExceeded và 429 backoff+jitter, 403 permission không retry mù. 404 kiểm quyền/đích/operation; 409 duplicate lookup ID cố định; 410 cursor invalid mới rebuild, event deleted không rebuild; write timeout giữ unknown. |

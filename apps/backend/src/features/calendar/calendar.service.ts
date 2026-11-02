@@ -17,6 +17,12 @@ export function validDate(value: string) {
   const date = new Date(`${value}T12:00:00Z`);
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
+export function viewTimezone(value: string): string {
+  try {
+    if (typeof value !== 'string' || !value || value.length > 80 || /^(?:[+-]|(?:UTC|GMT)[+-])/i.test(value)) throw new Error();
+    return new Intl.DateTimeFormat('en', { timeZone: value }).resolvedOptions().timeZone;
+  } catch { throw new BadRequestException({ code: 'CALENDAR_TIMEZONE_INVALID' }); }
+}
 /** Reject nonexistent/ambiguous wall times instead of silently moving the appointment. */
 export function wallTime(date: string, time: string, timezone: string): string {
   const wall = Date.parse(`${date}T${time}:00Z`);
@@ -44,14 +50,20 @@ export function toCalendarView(event: any, timezone: string) {
   if (!event.start || !event.end) return null;
   const start = allDay ? { date: event.start.date, time: '' } : format(event.start.dateTime);
   const end = allDay ? { date: event.end.date, time: '' } : format(event.end.dateTime);
+  const ruleZone = event.start?.timeZone || timezone;
+  const ruleDate = allDay ? start.date : (() => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: ruleZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(event.start.dateTime)).map(item => [item.type, item.value]));
+    return `${p.year}-${p.month}-${p.day}`;
+  })();
   return { id: event.id, date: start.date, endDate: end.date, title: String(event.summary || ''), start: start.time, end: end.time,
     location: String(event.location || ''), note: String(event.description || '').replace(/<[^>]*>/g, ''), allDay, etag: event.etag,
-    recurrence: parseRepeat(event.recurrence, start.date, event.start?.timeZone || timezone), series: Boolean(event.recurrence?.length),
+    recurrence: parseRepeat(event.recurrence, ruleDate, ruleZone), series: Boolean(event.recurrence?.length),
     recurringEventId: event.recurringEventId, originalStartTime: event.originalStartTime?.dateTime || event.originalStartTime?.date,
     colorKey: event.colorId || null, color: event.lensColor, colorEditable: !event.eventLabelId,
-    editable: start.date >= '2026-01-01' && start.date <= '2100-12-31' && parseRepeat(event.recurrence, start.date, event.start?.timeZone || timezone) !== undefined &&
+    eventTimezone: event.start?.timeZone || timezone, startInstant: allDay ? null : event.start.dateTime, endInstant: allDay ? null : event.end.dateTime,
+    editable: start.date >= '2026-01-01' && start.date <= '2100-12-31' && parseRepeat(event.recurrence, ruleDate, ruleZone) !== undefined &&
       (!event.recurringEventId || Boolean(event.originalStartTime?.dateTime || event.originalStartTime?.date)) &&
-      (!(event.recurrence?.length || event.recurringEventId) || !event.start.timeZone || event.start.timeZone === timezone) && (!event.eventType || event.eventType === 'default') };
+      (!event.eventType || event.eventType === 'default') };
 }
 @Injectable()
 export class CalendarService implements OnModuleInit {
@@ -70,7 +82,8 @@ export class CalendarService implements OnModuleInit {
     if (!await this.connections.exists({ userId, generation: c.generation, calendarId: c.calendarId, status: 'connected' })) throw new ConflictException({ code: 'CALENDAR_CONNECTION_CHANGED' });
     return { calendarId: c.calendarId!, generation: c.generation, items: this.colorCache.items };
   }
-  async inspectEvent(userId: string, id: string) {
+  async inspectEvent(userId: string, id: string, timezone?: string) {
+    if (timezone !== undefined) viewTimezone(timezone);
     if (!/^[a-zA-Z0-9_-]{1,1024}$/.test(id)) throw new BadRequestException({ code: 'CALENDAR_EVENT_INVALID' });
     const c = await this.current(userId);
     if (c.status !== 'connected') throw new ConflictException({ code: 'CALENDAR_PAUSED' });
@@ -82,7 +95,7 @@ export class CalendarService implements OnModuleInit {
     }
     if (!await this.connections.exists({ userId, generation: c.generation, calendarId: c.calendarId, status: 'connected' })) throw new ConflictException({ code: 'CALENDAR_CONNECTION_CHANGED' });
     if (event.status === 'cancelled') throw new NotFoundException({ code: 'CALENDAR_EVENT_GONE' });
-    return toCalendarView(event, c.timezone || 'UTC');
+    return toCalendarView(event, viewTimezone(timezone ?? c.timezone ?? 'UTC'));
   }
   constructor(@InjectModel('CalendarConnection') readonly connections: Model<CalendarConnection>,
     @InjectModel('CalendarJob') readonly jobs: Model<CalendarJob>,
@@ -195,7 +208,7 @@ export class CalendarService implements OnModuleInit {
   }
   async requestSync(userId: string, dto: CalendarSyncDto, deferred = false, expectedGeneration?: number) {
     const automatic = deferred || dto.trigger === 'automatic';
-    dto = { startDate: dto.startDate, endDate: dto.endDate };
+    dto = { startDate: dto.startDate, endDate: dto.endDate, ...(dto.timezone !== undefined ? { timezone: viewTimezone(dto.timezone) } : {}) };
     if (!validDate(dto.startDate) || !validDate(dto.endDate) || dto.startDate < '2026-01-01' || dto.endDate > '2101-01-01' ||
       dto.endDate <= dto.startDate || Date.parse(dto.endDate) - Date.parse(dto.startDate) > 31 * 86400000) throw new BadRequestException({ code: 'CALENDAR_RANGE_INVALID' });
     const c = await this.current(userId);
@@ -258,11 +271,13 @@ export class CalendarService implements OnModuleInit {
     if (committed) await this.dispatch.enqueue(id, committed.runCount, committed.dueAt);
     return this.operation(userId, dto.clientRequestId);
   }
-  async events(userId: string) {
+  async events(userId: string, timezone?: string) {
+    if (timezone !== undefined) viewTimezone(timezone);
     const c = await this.connections.findOneAndUpdate({ userId }, { $set: { lastSeenAt: new Date() } }, { returnDocument: 'after' }).lean();
-    if (!c?.viewRevision || !c.calendarId) return { items: [], ...(await this.status(userId)) };
+    if (!c?.viewRevision || !c.calendarId) return { items: [], ...(timezone ? { viewTimezone: viewTimezone(timezone) } : {}), ...(await this.status(userId)) };
     const records = await this.cache.find({ userId, generation: c.generation, kind: 'view', snapshot: c.viewRevision, expiresAt: { $gt: new Date() } }).limit(5000).lean();
-    return { items: records.map(record => toCalendarView({ ...record.data, lensColor: this.colorCache?.items.find(color => color.key === record.data.colorId)?.color }, c.timezone || 'UTC')).filter(Boolean), ...(await this.status(userId)) };
+    const zone = viewTimezone(timezone ?? c.timezone ?? 'UTC');
+    return { items: records.map(record => toCalendarView({ ...record.data, lensColor: this.colorCache?.items.find(color => color.key === record.data.colorId)?.color }, zone)).filter(Boolean), viewTimezone: zone, ...(await this.status(userId)) };
   }
   async write(userId: string, dto: CalendarWriteDto) {
     const lastDate = dto.endDate || dto.date;
@@ -271,7 +286,7 @@ export class CalendarService implements OnModuleInit {
     const c = await this.current(userId);
     if (c.status !== 'connected') throw new ConflictException({ code: 'CALENDAR_PAUSED' });
     if (dto.calendarId !== c.calendarId || dto.generation !== c.generation) throw new ConflictException({ code: 'CALENDAR_CONNECTION_CHANGED' });
-    if (dto.timezone !== c.timezone) throw new BadRequestException({ code: 'CALENDAR_TIMEZONE_CHANGED' });
+    viewTimezone(dto.timezone);
     let repeat;
     try { repeat = normalizeRepeat(dto.recurrence, dto.date); } catch { throw new BadRequestException({ code: 'CALENDAR_REPEAT_INVALID' }); }
     if (dto.scope === 'instance' && dto.recurrence !== undefined) throw new BadRequestException({ code: 'CALENDAR_REPEAT_SCOPE_INVALID' });
@@ -304,13 +319,14 @@ export class CalendarService implements OnModuleInit {
     if (committed) await this.dispatch.enqueue(committed._id, committed.runCount);
     return this.operation(userId, dto.clientRequestId);
   }
-  async operation(userId: string, clientRequestId: string) {
+  async operation(userId: string, clientRequestId: string, timezone?: string) {
+    if (timezone !== undefined) viewTimezone(timezone);
     const id = createHash('sha256').update(userId + ':' + clientRequestId).digest('hex');
     const job = await this.jobs.findOne({ _id: id, userId, createdAt: { $gt: new Date(Date.now() - 7 * 86400000) } }).lean();
     if (!job) throw new NotFoundException({ code: 'CALENDAR_OPERATION_NOT_FOUND' });
     return { clientRequestId, state: job.state, error: job.error || null, retryAt: job.state === 'waiting' ? job.dueAt : null,
       deletedId: job.kind === 'delete' && job.state === 'done' ? job.eventId : null,
-      event: job.result ? toCalendarView(job.result, job.result.start?.timeZone || 'UTC') : null };
+      event: job.result ? toCalendarView(job.result, viewTimezone(timezone ?? job.result.start?.timeZone ?? 'UTC')) : null };
   }
   async retryDelete(userId: string, clientRequestId: string) {
     const c = await this.current(userId);

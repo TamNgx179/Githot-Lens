@@ -93,9 +93,9 @@ it('native adapter uses account keys, UTC all-day, duration and atomic exception
 it('projects colors from the validated account palette for both occurrences and inspected master without raw color writes', () => {
   const source = readFileSync(join(process.cwd(), 'modules/lens-calendar/android/src/main/java/expo/modules/lenscalendar/DeviceEventOptions.kt'), 'utf8');
   expect(source).toContain('DeviceEventColors.resolve(row["eventColor_index"], row["eventColor"], palette)');
-  expect(source).toContain('item(found, selected, begin, end, eventPalette(id, identity))');
+  expect(source).toContain('item(found, selected, begin, end, eventPalette(id, identity), viewZone = viewZone)');
   expect(source).toContain('val palette = eventPalette(id, identity)');
-  expect(source).toContain('cursor.getLong(2), palette, anchor)');
+  expect(source).toContain('cursor.getLong(2), palette, anchor, zone)');
   expect(source).toContain('source(id, identity); emptyMap()');
   expect(source).not.toContain('values.put("eventColor",');
 });

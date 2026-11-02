@@ -21,10 +21,11 @@ export type DocumentJobSnapshot = Readonly<{
   version: 1; mode: 'remote' | 'fixture'; jobId: string; clientRequestId: string; state: DocumentJobState;
   stateVersion: number; accepted: boolean; progress: number | null; deadline: string; expiresAt: string;
   error: DocumentJobErrorCode | null; retryAt: string | null;
+  runtimeVersion?: 2; executions?: number; stage?: string;
 }>;
 export type DocumentJobResult = Readonly<{
   version: 1; mode: 'remote' | 'fixture'; jobId: string; resultVersion: number; checksum: string;
-  output: Readonly<{ kind: 'extracted-text'; text: string } | { kind: 'rag-index'; documentId: string; version: number;
+  output: Readonly<import('../../app/calendar-document').CalendarDocumentOutput | { kind: 'extracted-text'; text: string } | { kind: 'rag-index'; documentId: string; version: number;
     chunkCount: number; embeddingModel: string; dimensions: number; expiresAt: string; reused: boolean }>;
 }>;
 /** Local URI is opened only by a future mobile uploader, never forwarded as a server path/URL.

@@ -12,9 +12,12 @@ import { batchComplete, commonColors, newCreateBatch, runCreateBatch, type Creat
 import { deviceBatchStore } from '../services/device-batch-store';
 import type { CalendarDraft } from '../model/calendar-model';
 import { randomUUID } from 'expo-crypto';
+import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
+import { appTimezone } from '../../../shared/preferences/timezone';
 
 export function useDeviceCalendar(selected: string, enabled: boolean) {
   const { user } = useAuth(), focused = useIsFocused(), owner = user?.id || 'none';
+  const { effectiveTimezone } = usePreferences();
   const [binding, setBinding] = useState<DeviceCalendar | null>(null), [options, setOptions] = useState<DeviceCalendar[]>([]);
   const [bindings, setBindings] = useState<DeviceCalendar[]>([]);
   const [viewMode, setViewMode] = useState<'all' | 'filtered'>('all'), [linked, setLinked] = useState(false);
@@ -37,7 +40,7 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
   // Keep a separate revision so changing away and back still invalidates a write.
   const selectionKey = JSON.stringify(bindings.map(item => [item.id, item.identity]));
   const catalogKey = JSON.stringify(options.map(item => [item.id, item.identity, item.writable, item.timezone, item.visible, item.syncEvents]));
-  const sourceKey = JSON.stringify([owner, enabled, focused, selectionKey, binding?.id, configurationVersion, catalogKey]);
+  const sourceKey = JSON.stringify([owner, enabled, focused, selectionKey, binding?.id, configurationVersion, catalogKey, effectiveTimezone]);
   const sourceRevision = useRef({ key: sourceKey, value: 0 });
   if (sourceRevision.current.key !== sourceKey) sourceRevision.current = { key: sourceKey, value: sourceRevision.current.value + 1 };
   const ownerRef = useRef(owner); ownerRef.current = owner;
@@ -104,8 +107,9 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
     try { return await run(() => load()); } finally { if (alive.current) setManualEpoch(null); }
   };
   const prepareMutation = async (input: CalendarWrite | CalendarDelete, creationTargets?: DeviceCalendar[]) => {
-    const state = current.current, revision = sourceRevision.current.value;
+    const state = current.current, revision = sourceRevision.current.value, zone = appTimezone();
     const unchanged = () => alive.current && sourceRevision.current.value === revision &&
+      appTimezone() === zone &&
       current.current.owner === state.owner && current.current.enabled && current.current.focused &&
       current.current.binding?.id === state.binding?.id && current.current.binding?.identity === state.binding?.identity;
     // Only the confirmed frozen create batch may use newly discovered destinations.
@@ -137,7 +141,7 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
     void attach();
     const subscription = AppState.addEventListener('change', state => { detach(); ++epoch.current; if (state === 'active') void attach(); });
     return () => { disposed = true; ++epoch.current; detach(); subscription.remove(); };
-  }, [enabled, focused, restored, linked, configurationVersion, weekDates(selected)[0], owner]);
+  }, [enabled, focused, restored, linked, configurationVersion, weekDates(selected)[0], owner, effectiveTimezone]);
   const saveSelection = (items: DeviceCalendar[], destinationId: string | null, mode: 'all' | 'filtered' = 'filtered') => run(async ticket => {
     const available = await deviceCalendar.calendars();
     const fresh = { ...validateSelection(items, destinationId, available), viewMode: mode };
@@ -150,8 +154,9 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
   });
   const createCopies = (draft?: CalendarDraft, targets?: DeviceCalendar[]) => run(async () => {
     if (!batchRestored || batchOwner.current !== owner) throw new Error('DEVICE_CALENDAR_STORAGE_FAILED');
-    const state = current.current, revision = sourceRevision.current.value;
+    const state = current.current, revision = sourceRevision.current.value, confirmedZone = appTimezone();
     const guard = () => {
+      if (appTimezone() !== confirmedZone) throw new Error('DEVICE_CALENDAR_TIMEZONE_CHANGED');
       if (owner === 'none' || !alive.current || ownerRef.current !== owner || sourceRevision.current.value !== revision || !current.current.enabled || !current.current.focused || AppState.currentState !== 'active') throw new Error('DEVICE_CALENDAR_SOURCE_CHANGED');
     };
     const store = deviceBatchStore(owner);

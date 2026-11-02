@@ -24,7 +24,7 @@ beforeEach(() => {
   documents = documentFixture(); chat = chatFixture();
   mockNative = null; AppState.currentState = 'active';
   mockContext = { features: { ...documents.identity, epoch: 1, chat: chat.service, documents: documents.service, documentStore: documents.store, onStop: () => () => {} }, requestConsent: jest.fn(async () => null),
-    setRagSelection: jest.fn(), setOpenPage: jest.fn(), setCalendarReview: jest.fn(), integration: null };
+    requestCalendarDocument: jest.fn(async () => {}), setRagSelection: jest.fn(), setOpenPage: jest.fn(), setCalendarReview: jest.fn(), integration: null };
 });
 it('connects picker inspection to local native processing and exposes saved progress without cloud upload', async () => {
   mockNative = {
@@ -60,7 +60,7 @@ it('keeps text import usable without native OCR and never converts document sele
   await fireEvent.press(await screen.findByRole('button', { name: 'Synthetic notes' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Use this page' }));
   expect(await chat.service.list()).toEqual([]);
-  expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('index them before asking'), 'info');
+  expect(mockContext.requestCalendarDocument).toHaveBeenCalledWith(expect.objectContaining({ text: 'Public selected text' }));
   expect(mockNavigate).not.toHaveBeenCalled(); expect(await chat.service.list()).toEqual([]);
   expect(mockContext.requestConsent).not.toHaveBeenCalled();
 });

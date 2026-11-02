@@ -28,10 +28,13 @@ class LensCalendarModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("LensCalendar")
     Events("onDeviceCalendarChanged")
+    AsyncFunction("timezoneIds") { java.util.TimeZone.getAvailableIDs().filter { it == "UTC" || it.contains('/') } }
     AsyncFunction("deviceCalendars") { device().calendars() }
     AsyncFunction("deviceEvents") { id: String, start: String, end: String, identity: String -> DeviceEventOptions(requireNotNull(appContext.reactContext)).events(id, start, end, identity) }
     AsyncFunction("deviceColors") { id: String, identity: String -> DeviceEventOptions(requireNotNull(appContext.reactContext)).colors(id, identity) }
     AsyncFunction("deviceInspect") { id: String, identity: String, event: String -> DeviceEventOptions(requireNotNull(appContext.reactContext)).inspect(id, identity, event) }
+    AsyncFunction("deviceEventsInZone") { id: String, start: String, end: String, identity: String, zone: String -> DeviceEventOptions(requireNotNull(appContext.reactContext)).events(id, start, end, identity, zone) }
+    AsyncFunction("deviceInspectInZone") { id: String, identity: String, event: String, zone: String -> DeviceEventOptions(requireNotNull(appContext.reactContext)).inspect(id, identity, event, zone) }
     AsyncFunction("deviceCreatePreflight") { input: Map<String, Any?> -> DeviceEventOptions(requireNotNull(appContext.reactContext)).preflightCreate(input) }
     AsyncFunction("deviceCreateStatus") { input: Map<String, Any?> -> DeviceEventOptions(requireNotNull(appContext.reactContext)).createStatus(input) }
     AsyncFunction("deviceWrite") { input: Map<String, Any?> -> if (listOf("allDay", "endDate", "recurrence", "colorKey", "scope").any { input.containsKey(it) }) DeviceEventOptions(requireNotNull(appContext.reactContext)).mutate(input, false) else device().write(input) }
