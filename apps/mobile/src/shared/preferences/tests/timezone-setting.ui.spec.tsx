@@ -124,6 +124,8 @@ it('blocks dismiss and duplicate submission until local persistence acknowledges
   expect(JSON.parse(mockSaved!).timezone).toBe('America/New_York');
 });
 it('gates a live-search dropdown behind manual mode and retains the draft choice across modes', async () => {
+  // Keep this interaction test independent of the host date and daylight-saving season.
+  jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-07-01T12:00:00Z'));
   jest.spyOn(timezoneCatalog, 'supportedTimezones').mockReturnValue(['UTC', 'America/New_York', 'Asia/Bangkok']);
   jest.spyOn(timezoneCatalog, 'availableTimezones').mockResolvedValue(['UTC', 'America/New_York', 'Asia/Bangkok']);
   await show();

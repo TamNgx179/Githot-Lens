@@ -17,7 +17,7 @@ export interface LensDocumentsBinding {
 export interface NativeCapabilities {
   sdkInt: number | null;
   pdfRender: boolean;
-  /** PdfRenderer has no text layer API: text PDFs are rendered and OCR'd like scans. */
+  /** Original PDF text extraction is available on Android API 35+. */
   pdfTextLayer: boolean;
   ocr: boolean;
   thermalStatus: boolean;
@@ -28,7 +28,7 @@ export const NATIVE_ERROR_CODES: ReadonlySet<string> = new Set([
   'NATIVE_UNAVAILABLE', 'INVALID_TASK', 'TASK_EXISTS', 'TASK_NOT_FOUND', 'INVALID_URI', 'INVALID_POLICY',
   'SOURCE_UNREADABLE', 'PERMISSION_DENIED', 'DISK_FULL', 'EMPTY_FILE', 'FILE_TOO_LARGE', 'UNSUPPORTED_TYPE',
   'INVALID_PAGE_COUNT', 'INVALID_PAGE', 'PDF_LOCKED', 'PDF_INVALID', 'IMAGE_INVALID', 'IMAGE_TOO_LARGE',
-  'OUT_OF_MEMORY', 'OCR_TIMEOUT', 'OCR_FAILED', 'CANCELLED',
+  'OUT_OF_MEMORY', 'OCR_TIMEOUT', 'OCR_FAILED', 'CANCELLED', 'TEXT_TOO_LONG',
 ]);
 
 export function nativeErrorCode(error: unknown): string {

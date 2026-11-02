@@ -11,10 +11,12 @@ android {
   defaultConfig {
     versionCode 1
     versionName "0.1.0"
+    testInstrumentationRunner "com.githotlens.documents.DocumentSmokeInstrumentation"
   }
 }
 
 dependencies {
+  testImplementation 'junit:junit:4.13.2'
   // Bundled Latin-script model (covers Vietnamese diacritics); runs on-device, no network or Play Services download.
   implementation 'com.google.mlkit:text-recognition:16.0.1'
   implementation 'androidx.exifinterface:exifinterface:1.3.7'

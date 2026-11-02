@@ -1,4 +1,6 @@
 import { deferred, healthyDevice, nativeSource, processorFixture } from './fixtures';
+import { DocumentProcessor } from '../services/document-processor';
+import { DocumentError } from '../types/document.types';
 
 describe('foreground document processor', () => {
   let fixture: ReturnType<typeof processorFixture>;
@@ -36,6 +38,60 @@ describe('foreground document processor', () => {
     expect(source.extractPage).toHaveBeenCalledWith(1, expect.objectContaining({ mode: 'conservative', ocrMaxLongEdge: 1600, pageConcurrency: 1 }), expect.any(AbortSignal));
   });
 
+  it('holds conservative OCR limits until readings remain safe for the recovery interval', async () => {
+    let now = 0;
+    const states = [{ ...healthyDevice, lowMemory: true }, healthyDevice, healthyDevice];
+    const processor = new DocumentProcessor({
+      store: fixture.store, session: fixture.identity, createId: () => 'recovery', now: () => now,
+      sampleDevice: async () => states.shift()!,
+    });
+    const source = nativeSource(3);
+    source.extractPage = jest.fn(async (page) => {
+      now = page === 1 ? 1_000 : 31_000;
+      return { page, text: `Page ${page}`, method: 'ocr' as const };
+    });
+    await processor.process('PDF', source);
+    expect(source.extractPage).toHaveBeenNthCalledWith(1, 1, expect.objectContaining({ mode: 'conservative' }), expect.any(AbortSignal));
+    expect(source.extractPage).toHaveBeenNthCalledWith(2, 2, expect.objectContaining({ mode: 'conservative' }), expect.any(AbortSignal));
+    expect(source.extractPage).toHaveBeenNthCalledWith(3, 3, expect.objectContaining({ mode: 'standard' }), expect.any(AbortSignal));
+  });
+
+  it('checkpoints completed pages, releases the source and pauses before the next page when heat rises', async () => {
+    const states = [healthyDevice, { ...healthyDevice, thermal: 'severe' as const }];
+    fixture.close(); fixture = processorFixture(async () => states.shift() ?? healthyDevice);
+    const source = nativeSource(3);
+    const paused = await fixture.processor.process('PDF', source);
+    expect(paused.status).toBe('paused');
+    expect(paused.nextPage).toBe(2);
+    expect(paused.pages).toHaveLength(1);
+    expect(source.extractPage).toHaveBeenCalledTimes(1);
+    expect(source.release).toHaveBeenCalledTimes(1);
+    const resumedSource = nativeSource(3);
+    const resumed = await fixture.processor.process('PDF', resumedSource, paused.id);
+    expect(resumed.status).toBe('ready');
+    expect(resumedSource.extractPage).toHaveBeenNthCalledWith(1, 2, expect.objectContaining({ mode: 'conservative' }), expect.any(AbortSignal));
+  });
+
+  it('preserves a disk-full checkpoint for explicit resume without re-extracting saved pages', async () => {
+    const source = nativeSource(3);
+    const original = source.extractPage;
+    source.extractPage = jest.fn(async (page, policy, signal) => {
+      if (page === 2) {
+        throw new DocumentError('DISK_FULL');
+      }
+      return original(page, policy, signal);
+    });
+    await expect(fixture.processor.process('PDF', source)).rejects.toThrow('DISK_FULL');
+    const partial = await fixture.service.read('extracted');
+    expect(partial.status).toBe('partial'); expect(partial.nextPage).toBe(2);
+    expect(source.release).toHaveBeenCalledTimes(1);
+    const resumedSource = nativeSource(3);
+    const resumed = await fixture.processor.process('PDF', resumedSource, partial.id);
+    expect(resumed.status).toBe('ready');
+    expect(resumedSource.extractPage).toHaveBeenCalledTimes(2);
+    expect(resumed.pages[0]).toEqual(partial.pages[0]);
+  });
+
   it('keeps successfully checkpointed pages when a later page fails', async () => {
     const source = nativeSource();
     source.extractPage = jest.fn(async (page) => {
@@ -58,12 +114,20 @@ describe('foreground document processor', () => {
       return extract(page, policy, signal);
     });
     await expect(fixture.processor.process('PDF', source)).rejects.toThrow();
+    const partial = await fixture.service.read('extracted');
+    await fixture.service.savePageSelection(partial.id, partial.version, [1], partial.revision);
     const resumedSource = nativeSource();
-    const resumed = await fixture.processor.process('PDF', resumedSource, 'extracted');
+    const restartedProcessor = new DocumentProcessor({
+      store: fixture.store, session: fixture.identity, createId: () => 'unused', now: () => 1000,
+      sampleDevice: async () => healthyDevice,
+    });
+    const resumed = await restartedProcessor.process('PDF', resumedSource, 'extracted');
     expect(resumed.status).toBe('ready');
     expect(resumed.pages).toHaveLength(3);
+    expect(resumed.savedPageSelection).toBeUndefined();
     expect(resumedSource.extractPage).toHaveBeenCalledTimes(2);
     expect((resumedSource.extractPage as jest.Mock).mock.calls[0][0]).toBe(2);
+    expect((resumedSource.extractPage as jest.Mock).mock.calls[0][1].mode).toBe('conservative');
   });
 
   it('rejects a changed source without touching the saved checkpoint', async () => {

@@ -56,6 +56,16 @@ describe('document import controller', () => {
     expect(controller.busy).toBe(false);
   });
 
+  it.each([0, Number.NaN, Number.POSITIVE_INFINITY, -1])('blocks invalid or exhausted disk readings (%s) before opening a source', async (bytes) => {
+    const source = fakeSource(2);
+    const inspect = jest.spyOn(source, 'inspect');
+    const { controller } = setup({ storage: () => bytes, sources: { a: source } });
+    const items = await controller.importAll([file('a')]);
+    expect(items[0].errorCode).toBe('DISK_FULL');
+    expect(inspect).not.toHaveBeenCalled();
+    expect(await fixture.service.list()).toEqual([]);
+  });
+
   it('rejects the whole selection when any file breaks the batch rules', async () => {
     const { controller } = setup();
     await expect(controller.importAll([file('a'), file('b'), file('c'), file('d')])).rejects.toThrow('ATTACHMENTS_INVALID');

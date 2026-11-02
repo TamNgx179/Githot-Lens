@@ -10,9 +10,11 @@ import { useFeedback } from '../shared/feedback/FeedbackProvider';
 import { LocalFeatureBoundary, useLocalFeatures } from './FeatureRuntimeProvider';
 import { CloudJobsPanel } from './CloudJobsPanel';
 import type { SelectedContent } from '../features/documents/types/document.types';
+import { useForegroundChatQueue } from './use-foreground-chat-queue';
 
 export function ConnectedChatScreen() {
   const root = useLocalFeatures(), navigation = useNavigation();
+  useForegroundChatQueue(root.features, root.integration?.online);
   const review = useMemo(() => createToolProposalReviewer({ createRequestId: randomUUID, calendar: createCalendarAction({
     currentSession: () => root.features?.isCurrent() ? `${root.features.ownerId}:${root.features.epoch}` : null,
     openReview: value => { root.setCalendarReview(value); navigation.navigate('Calendar' as never); },

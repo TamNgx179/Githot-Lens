@@ -80,7 +80,7 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
         setSnapshot({ service, conversations: next, selected });
       }
     } catch {
-      if (alive.current && currentService.current === service) setError(t('Could not read local history.', 'Không đọc được lịch sử local.'));
+      if (alive.current && currentService.current === service) setError(t('Could not load history.', 'Không tải được lịch sử.'));
     }
   };
 
@@ -134,7 +134,7 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
     try { await operation(); }
     catch {
       if (alive.current && lifecycle.current === generation && currentService.current === service) {
-        setError(t('The operation did not complete. Saved partial replies are kept; review before sending again.', 'Thao tác chưa hoàn tất. Phản hồi đã lưu được giữ lại; kiểm tra trước khi gửi lại.'));
+        setError(t('Not completed. Saved replies are kept.', 'Chưa hoàn tất. Phản hồi đã lưu vẫn được giữ.'));
       }
     } finally {
       if (alive.current && lifecycle.current === generation && currentService.current === service) {
@@ -204,7 +204,7 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
     const generation = lifecycle.current;
     const selectionVersion = selectionGeneration.current;
     Alert.alert(t('Delete conversation?', 'Xóa cuộc trò chuyện?'),
-      t('This removes its questions and replies from this device. It cannot be undone.', 'Thao tác xóa câu hỏi và phản hồi khỏi thiết bị này. Không thể hoàn tác.'), [
+      t('Removes it from this device. Cannot be undone.', 'Xóa khỏi máy này, không hoàn tác được.'), [
         { text: t('Cancel', 'Hủy'), style: 'cancel' },
         { text: t('Delete', 'Xóa'), style: 'destructive', onPress: () => {
           if (!alive.current || lifecycle.current !== generation || currentService.current !== service ||
@@ -220,7 +220,7 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
                 return { service, values };
               });
               setSelection(null);
-              setNotice(t('Conversation deleted from this device.', 'Đã xóa cuộc trò chuyện khỏi thiết bị này.'));
+              setNotice(t('Conversation deleted.', 'Đã xóa cuộc trò chuyện.'));
             }
           });
         } },
@@ -230,13 +230,13 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
   return <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingLeft: insets.left + 16, paddingRight: insets.right + 16, paddingBottom: insets.bottom + 24, gap: 16, maxWidth: 720, width: '100%', alignSelf: 'center' }}>
       <Text variant="headlineMedium">{t('Chat', 'Trò chuyện')}</Text>
-      <Text>{t('History stays on this device. Saving a question does not send it to AI.', 'Lịch sử ở trên thiết bị này. Lưu câu hỏi chưa gửi nội dung đến AI.')}</Text>
-      {!requestConsent && <Text>{t('AI sending is waiting for integration. You can save questions locally.', 'Gửi AI đang chờ tích hợp. Bạn có thể lưu câu hỏi local.')}</Text>}
+      <Text>{t('Saved on this device. Sent to AI only after you confirm.', 'Lưu trên máy, chỉ gửi AI khi bạn xác nhận.')}</Text>
+      {!requestConsent && <Text>{t('AI is not connected yet.', 'Chưa kết nối AI.')}</Text>}
       {busy && <ActivityIndicator accessibilityLabel={t('Working', 'Đang xử lý')} />}
       {!!notice && <Text accessibilityLiveRegion="polite">{notice}</Text>}
       {!!error && <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
         <Text style={{ color: theme.colors.error }}>{error}</Text>
-        <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void load()}>{t('Read history again', 'Đọc lại lịch sử')}</Button>
+        <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void load()}>{t('Reload', 'Tải lại')}</Button>
       </View>}
       <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(async () => {
         const conversation = await service.create();
@@ -245,7 +245,7 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
           setSelection({ service, id: conversation.id });
         }
       })}>{t('New conversation', 'Cuộc trò chuyện mới')}</Button>
-      {conversations.length === 0 && <Text>{t('No saved conversations yet.', 'Chưa có cuộc trò chuyện đã lưu.')}</Text>}
+      {conversations.length === 0 && <Text>{t('No chats yet.', 'Chưa có cuộc trò chuyện.')}</Text>}
       <View style={{ gap: 8 }}>
         {conversations.map((conversation) => <Button key={conversation.id} mode={conversation.id === selectedId ? 'contained-tonal' : 'outlined'} contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => {
           selectionGeneration.current += 1;
@@ -260,7 +260,7 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
       {selected?.turns.map((turn) => <View key={turn.id} style={{ backgroundColor: theme.colors.surface, padding: 16, borderRadius: 16, gap: 12 }}>
         <Text variant="labelLarge">{t('You', 'Bạn')}</Text>
         <Text selectable>{turn.prompt}</Text>
-        {turn.rag && <Text variant="labelMedium">{t(`About document · version ${turn.rag.version}`, `Hỏi theo tài liệu · phiên bản ${turn.rag.version}`)}</Text>}
+        {turn.rag && <Text variant="labelMedium">{t(`Document · v${turn.rag.version}`, `Tài liệu · bản ${turn.rag.version}`)}</Text>}
         {!!turn.answer && <>
           <Text variant="labelLarge">{t('Assistant', 'Trợ lý')}</Text>
           {/* Plain Text deliberately does not execute HTML/Markdown or load remote images. */}
@@ -276,17 +276,17 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
             const generation = lifecycle.current;
             try {
               await copyText(turn.answer);
-              if (alive.current && lifecycle.current === generation && currentService.current === service) setNotice(t('Reply copied.', 'Đã sao chép câu trả lời.'));
+              if (alive.current && lifecycle.current === generation && currentService.current === service) setNotice(t('Copied.', 'Đã sao chép.'));
             } catch {
-              if (alive.current && lifecycle.current === generation && currentService.current === service) setError(t('Could not copy the reply. Try again.', 'Không sao chép được câu trả lời. Hãy thử lại.'));
+              if (alive.current && lifecycle.current === generation && currentService.current === service) setError(t('Could not copy. Try again.', 'Không sao chép được, hãy thử lại.'));
             }
-          })}>{t('Copy reply', 'Sao chép câu trả lời')}</Button>}
+          })}>{t('Copy', 'Sao chép')}</Button>}
         </>}
         {turn.sourceStatus === 'insufficient_sources' && <Text accessibilityLiveRegion="polite">
-          {t('The selected document does not contain enough information to answer. Nothing was guessed.', 'Tài liệu đã chọn không đủ thông tin để trả lời. Lens không đoán thêm.')}
+          {t('The document does not have enough information to answer.', 'Tài liệu không đủ thông tin để trả lời.')}
         </Text>}
         {turn.status === 'complete' && turn.sourceStatus === 'ok' && !turn.citations?.length && <Text>
-          {t('No valid source was cited. Check the document before relying on this answer.', 'Không có nguồn hợp lệ được trích. Hãy kiểm tra tài liệu trước khi dùng câu trả lời.')}
+          {t('No source cited. Check before relying on it.', 'Không có nguồn trích dẫn, hãy kiểm tra lại.')}
         </Text>}
         {!!turn.citations?.length && <View style={{ gap: 8 }}>
           <Text variant="labelLarge">{t('Sources', 'Nguồn')}</Text>
@@ -296,7 +296,7 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
           </Button>)}
         </View>}
         {!!turn.toolProposals?.length && <View style={{ gap: 8 }}>
-          <Text variant="labelLarge">{t('Suggested actions · nothing has been changed', 'Đề xuất · chưa thay đổi gì')}</Text>
+          <Text variant="labelLarge">{t('Suggestions · not applied', 'Đề xuất · chưa áp dụng')}</Text>
           {turn.toolProposals.map((proposal) => <Button key={proposal.callId} mode="contained-tonal" contentStyle={{ minHeight: 48 }}
             disabled={busy || !onReviewToolProposal} onPress={() => reviewProposal(proposal)}>
             {proposalLabel(proposal.name, t)}
@@ -307,25 +307,25 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
           <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={busy || !requestConsent} onPress={() => void run(() => send(turn))}>{t('Review and send', 'Xem lại và gửi')}</Button>
           {turn.approval
             ? <>
-              <Text>{t('Approved · will send when the app is open and online', 'Đã đồng ý · sẽ gửi khi mở app và có mạng')}</Text>
+              <Text>{t('Will send when online', 'Sẽ gửi khi có mạng')}</Text>
               <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(() => service.revokeApproval(selected.id, turn.id))}>{t('Withdraw approval', 'Rút lại đồng ý')}</Button>
             </>
-            : <Button contentStyle={{ minHeight: 48 }} disabled={busy || !requestConsent} onPress={() => void run(() => approve(turn))}>{t('Review and send when online', 'Xem lại và gửi khi có mạng')}</Button>}
-          <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(() => service.cancelQueued(selected.id, turn.id))}>{t('Cancel saved question', 'Hủy câu hỏi đã lưu')}</Button>
+            : <Button contentStyle={{ minHeight: 48 }} disabled={busy || !requestConsent} onPress={() => void run(() => approve(turn))}>{t('Send when online', 'Gửi khi có mạng')}</Button>}
+          <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(() => service.cancelQueued(selected.id, turn.id))}>{t('Cancel question', 'Hủy câu hỏi')}</Button>
         </View>}
-        {turn.status === 'streaming' && <Button contentStyle={{ minHeight: 48 }} onPress={() => service.cancel()}>{t('Stop response', 'Dừng phản hồi')}</Button>}
+        {turn.status === 'streaming' && <Button contentStyle={{ minHeight: 48 }} onPress={() => service.cancel()}>{t('Stop', 'Dừng')}</Button>}
       </View>)}
       {currentRag && <View style={{ backgroundColor: theme.colors.secondaryContainer, padding: 12, borderRadius: 12, gap: 8 }}>
-        <Text>{t(`Next question is about “${currentRag.name ?? currentRag.documentId}” (version ${currentRag.version}).`, `Câu hỏi tiếp theo hỏi theo “${currentRag.name ?? currentRag.documentId}” (phiên bản ${currentRag.version}).`)}</Text>
+        <Text>{t(`Asking about “${currentRag.name ?? currentRag.documentId}” (v${currentRag.version}).`, `Đang hỏi theo “${currentRag.name ?? currentRag.documentId}” (bản ${currentRag.version}).`)}</Text>
         <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => {
           updateComposer(selectedId, { text: prompt }); onClearRagSelection?.();
-        }}>{t('Ask without the document', 'Hỏi không theo tài liệu')}</Button>
+        }}>{t('Ask without document', 'Bỏ tài liệu')}</Button>
       </View>}
-      <TextInput accessibilityLabel={t('Question', 'Câu hỏi')} mode="outlined" label={t('Question', 'Câu hỏi')} placeholder={t('Write a question to save on this device', 'Nhập câu hỏi để lưu trên thiết bị')} multiline value={prompt} error={fieldError} disabled={busy || !composer} onChangeText={(text) => { updateComposer(selectedId, { ...composer, text }); setFieldError(false); }} />
-      <HelperText type={fieldError ? 'error' : 'info'} visible>{fieldError ? t('Enter 1–12,000 characters.', 'Nhập từ 1–12.000 ký tự.') : `${prompt.length}/12.000`}</HelperText>
+      <TextInput accessibilityLabel={t('Question', 'Câu hỏi')} mode="outlined" label={t('Question', 'Câu hỏi')} placeholder={t('Type a question', 'Nhập câu hỏi')} multiline value={prompt} error={fieldError} disabled={busy || !composer} onChangeText={(text) => { updateComposer(selectedId, { ...composer, text }); setFieldError(false); }} />
+      <HelperText type={fieldError ? 'error' : 'info'} visible>{fieldError ? t('Enter 1–12,000 characters.', 'Nhập từ 1–12.000 ký tự.') : t(`${prompt.length}/12,000`, `${prompt.length}/12.000`)}</HelperText>
       {!!prompt && <Text accessibilityLiveRegion="polite">{draftSaved
-        ? t('Draft saved on this device. Reopen this conversation to restore it.', 'Bản nháp đã lưu trên thiết bị. Mở lại hội thoại này để khôi phục.')
-        : t('Unsaved draft. Save it before closing the app.', 'Bản nháp chưa lưu. Hãy lưu trước khi đóng app.')}</Text>}
+        ? t('Draft saved.', 'Đã lưu nháp.')
+        : t('Draft not saved.', 'Nháp chưa lưu.')}</Text>}
       <Button contentStyle={{ minHeight: 48 }} disabled={busy || !composer || (!!selectedId && !selected) || draftSaved || !!selected?.turns.some((turn) => turn.status === 'streaming')} onPress={() => void run(async () => {
         if (!prompt.trim() || prompt.length > 12_000) { setFieldError(true); return; }
         const generation = lifecycle.current;
@@ -340,21 +340,21 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
           updateComposer(conversation.id, { text: prompt, ...(currentRag ? { rag: currentRag } : {}) });
           if (!selected) updateComposer(null, { text: '' });
           setSelection({ service, id: conversation.id });
-          setNotice(t('Draft saved locally · not sent.', 'Đã lưu bản nháp local · chưa gửi.'));
+          setNotice(t('Draft saved · not sent.', 'Đã lưu nháp · chưa gửi.'));
         }
-      })}>{t('Save draft', 'Lưu bản nháp')}</Button>
+      })}>{t('Save draft', 'Lưu nháp')}</Button>
       {savedDraft && !draftSaved && <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => {
         updateComposer(selectedId, { text: savedDraft.text, ...(savedDraft.rag ? { rag: savedDraft.rag } : {}) });
         setFieldError(false);
-      }}>{t('Restore saved draft', 'Khôi phục bản nháp đã lưu')}</Button>}
+      }}>{t('Restore draft', 'Khôi phục nháp')}</Button>}
       {savedDraft && <Button contentStyle={{ minHeight: 48 }} disabled={busy || !!selected?.turns.some((turn) => turn.status === 'streaming')} onPress={() => void run(async () => {
         const generation = lifecycle.current;
         await service.discardDraft(selected.id, selected.revision);
         if (alive.current && lifecycle.current === generation && currentService.current === service) {
-          updateComposer(selected.id, { text: '' }); setNotice(t('Saved draft removed.', 'Đã xóa bản nháp đã lưu.'));
+          updateComposer(selected.id, { text: '' }); setNotice(t('Draft deleted.', 'Đã xóa nháp.'));
         }
-      })}>{t('Discard saved draft', 'Xóa bản nháp đã lưu')}</Button>}
-      <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={busy || !composer || (!!selectedId && !selected) || !!selected?.turns.some((turn) => turn.status === 'queued' || turn.status === 'streaming')} onPress={() => void run(queue)}>{t('Save question locally', 'Lưu câu hỏi local')}</Button>
+      })}>{t('Delete draft', 'Xóa nháp')}</Button>}
+      <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={busy || !composer || (!!selectedId && !selected) || !!selected?.turns.some((turn) => turn.status === 'queued' || turn.status === 'streaming')} onPress={() => void run(queue)}>{t('Save question', 'Lưu câu hỏi')}</Button>
     </ScrollView>
   </KeyboardAvoidingView>;
 }
@@ -366,19 +366,19 @@ function proposalLabel(name: string, t: (...copy: readonly string[]) => string):
 
 function proposalErrorLabel(cause: unknown, t: (...copy: readonly string[]) => string): string {
   const code = cause && typeof cause === 'object' ? (cause as { code?: unknown }).code : undefined;
-  if (code === 'CALENDAR_DRAFT_INVALID') return t('The suggested event is missing a valid title, date or time. Ask again with those details.', 'Đề xuất lịch thiếu tiêu đề, ngày hoặc giờ hợp lệ. Hãy hỏi lại kèm đủ thông tin.');
-  if (code === 'CALENDAR_SESSION_CHANGED') return t('Your session changed. Open the suggestion again.', 'Phiên đăng nhập đã thay đổi. Hãy mở lại đề xuất.');
-  return t('This suggestion cannot be reviewed in this version.', 'Phiên bản này chưa xem được đề xuất này.');
+  if (code === 'CALENDAR_DRAFT_INVALID') return t('The event is missing a title, date or time.', 'Đề xuất lịch thiếu tiêu đề, ngày hoặc giờ.');
+  if (code === 'CALENDAR_SESSION_CHANGED') return t('Session changed. Open it again.', 'Phiên đã đổi, hãy mở lại.');
+  return t('This suggestion is not supported.', 'Chưa hỗ trợ đề xuất này.');
 }
 
 function statusLabel(status: ChatTurn['status'], t: (...copy: readonly string[]) => string): string {
   const labels: Record<ChatTurn['status'], [string, string]> = {
-    queued: ['Saved locally · not sent', 'Đã lưu local · chưa gửi'],
-    streaming: ['Receiving response', 'Đang nhận phản hồi'],
-    complete: ['Response complete', 'Phản hồi hoàn tất'],
-    interrupted: ['Interrupted · partial response', 'Gián đoạn · phản hồi một phần'],
+    queued: ['Saved · not sent', 'Đã lưu · chưa gửi'],
+    streaming: ['Answering…', 'Đang trả lời…'],
+    complete: ['Done', 'Hoàn tất'],
+    interrupted: ['Interrupted · partial', 'Bị ngắt · trả lời dở'],
     cancelled: ['Cancelled', 'Đã hủy'],
-    failed: ['Failed · review before retrying', 'Lỗi · kiểm tra trước khi thử lại'],
+    failed: ['Failed', 'Lỗi'],
   };
   return t(...labels[status]);
 }

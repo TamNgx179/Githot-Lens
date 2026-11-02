@@ -9,6 +9,7 @@ node_modules/
 apps/mobile/android/
 apps/mobile/ios/
 apps/mobile/modules/*/android/build/
+apps/mobile/modules/*/android/.gradle/
 coverage/
 **/google-services.json
 **/*firebase-adminsdk*.json

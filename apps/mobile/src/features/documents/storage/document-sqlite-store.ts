@@ -110,6 +110,14 @@ export class DocumentSqliteStore implements DocumentStore {
     if (document.pages.length) validatePages(document.pages);
     if (document.pages.some((page) => page.page > document.pageCount || typeof page.text !== 'string')) throw new DocumentError('INVALID_DOCUMENT');
     if (document.editorDrafts !== undefined) validateEditorDrafts(document.editorDrafts, document.pages.map((page) => page.page), document.version);
+    if (document.savedPageSelection !== undefined) {
+      const selection = document.savedPageSelection;
+      if (!selection || selection.version !== document.version || !Array.isArray(selection.pages) ||
+        selection.pages.length < 1 || selection.pages.length > 50 || new Set(selection.pages).size !== selection.pages.length ||
+        selection.pages.some((number) => !Number.isSafeInteger(number) || !document.pages.some((page) => page.page === number && page.text.trim()))) {
+        throw new DocumentError('INVALID_PAGE_SELECTION');
+      }
+    }
     if (document.sourceChecksum !== undefined && !/^[a-f0-9]{64}$/.test(document.sourceChecksum)) throw new DocumentError('INVALID_CHECKSUM');
     if (document.status === 'ready' && (document.pages.length !== document.pageCount || document.nextPage !== document.pageCount + 1)) {
       throw new DocumentError('INCOMPLETE_DOCUMENT');

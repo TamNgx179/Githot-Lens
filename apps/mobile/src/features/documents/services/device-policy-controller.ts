@@ -2,7 +2,7 @@ import { selectDevicePolicy, type DeviceState, type ProcessingPolicy } from './d
 
 /** Conservative recovery delay is configurable; real-device tuning remains pending. */
 export class DevicePolicyController {
-  private previous: ProcessingPolicy | null = null;
+  private recovering = false;
   private safeSince: number | null = null;
   private lastTime: number | null = null;
 
@@ -17,11 +17,11 @@ export class DevicePolicyController {
     const next = selectDevicePolicy(state);
     if (next.mode !== 'standard') {
       // Downgrade/pause immediately. Hysteresis must never defer a safety signal.
-      this.previous = next;
+      this.recovering = true;
       this.safeSince = null;
       return this.clone(next);
     }
-    if (this.previous && this.previous.mode !== 'standard') {
+    if (this.recovering) {
       if (this.safeSince === null) this.safeSince = now;
       if (now - this.safeSince < this.recoveryMs) {
         const held: ProcessingPolicy = {
@@ -29,19 +29,24 @@ export class DevicePolicyController {
           // Leaving background/thermal pause allows local work at reduced limits.
           releaseResources: false,
         };
-        this.previous = held;
         return this.clone(held);
       }
     }
-    this.previous = next;
+    this.recovering = false;
     this.safeSince = null;
     return this.clone(next);
   }
 
   reset(): void {
-    this.previous = null;
+    this.recovering = false;
     this.safeSince = null;
     this.lastTime = null;
+  }
+
+  /** Resumed work starts reduced even when the previous processor died with the app. */
+  requireRecovery(): void {
+    this.recovering = true;
+    this.safeSince = null;
   }
 
   private clone(policy: ProcessingPolicy): ProcessingPolicy {

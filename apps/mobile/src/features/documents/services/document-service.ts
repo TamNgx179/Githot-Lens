@@ -65,6 +65,16 @@ export class DocumentService {
     return this.replace(document, { editorDrafts });
   }
 
+  async savePageSelection(id: string, version: number, numbers: readonly number[], expectedRevision: number): Promise<LocalDocument> {
+    const document = await this.read(id);
+    if (document.version !== version) throw new DocumentError('DOCUMENT_VERSION_CHANGED');
+    if (document.revision !== expectedRevision) throw new DocumentError('DOCUMENT_CHANGED');
+    if (document.status === 'processing') throw new DocumentError('DOCUMENT_BUSY');
+    const pages = numbers.length ? selectPages(document.pages, numbers).map((page) => page.page).sort((a, b) => a - b) : [];
+    if (pages.some((number) => !document.pages.find((page) => page.page === number)?.text.trim())) throw new DocumentError('EMPTY_TEXT');
+    return this.replace(document, { savedPageSelection: pages.length ? { version, pages } : undefined });
+  }
+
   async discardEditorDraft(id: string, page: number, expectedRevision?: number): Promise<LocalDocument> {
     const document = await this.read(id);
     if (expectedRevision !== undefined && document.revision !== expectedRevision) throw new DocumentError('DOCUMENT_CHANGED');
@@ -89,7 +99,7 @@ export class DocumentService {
     const pages = document.pages.map((page, offset) => offset === index ? { ...page, text: normalized, method: 'edited' as const } : page);
     validatePages(pages);
     const drafts = options?.consumeEditorDraft ? (document.editorDrafts ?? []).filter((draft) => draft.page !== number) : document.editorDrafts ?? [];
-    return this.replace(document, { pages, version: version + 1, editorDrafts: drafts.length ? drafts : undefined });
+    return this.replace(document, { pages, version: version + 1, savedPageSelection: undefined, editorDrafts: drafts.length ? drafts : undefined });
   }
 
   private async replace(document: LocalDocument, changes: Partial<LocalDocument>): Promise<LocalDocument> {

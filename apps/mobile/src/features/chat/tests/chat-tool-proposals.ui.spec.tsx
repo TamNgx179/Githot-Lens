@@ -39,13 +39,13 @@ it('hands a copy of the proposal to the calendar reviewer', async () => {
 it('explains an invalid draft instead of failing silently', async () => {
   await open(async () => { throw new CalendarContractError('CALENDAR_DRAFT_INVALID'); });
   await fireEvent.press(screen.getByRole('button', { name: 'Review calendar draft' }));
-  expect(await screen.findByText('The suggested event is missing a valid title, date or time. Ask again with those details.')).toBeTruthy();
+  expect(await screen.findByText('The event is missing a title, date or time.')).toBeTruthy();
 });
 
 it('explains when review is unavailable and disables the action without a reviewer', async () => {
   await open(async () => { throw new CalendarContractError('CALENDAR_REVIEW_UNAVAILABLE'); });
   await fireEvent.press(screen.getByRole('button', { name: 'Review calendar draft' }));
-  expect(await screen.findByText('This suggestion cannot be reviewed in this version.')).toBeTruthy();
+  expect(await screen.findByText('This suggestion is not supported.')).toBeTruthy();
 });
 
 it('disables the action when no reviewer is wired', async () => {

@@ -14,21 +14,21 @@ async function open() {
   await fireEvent.press(screen.getByRole('button', { name: 'Lecture notes' }));
 }
 async function edit(text: string) {
-  await fireEvent.press(screen.getByRole('button', { name: 'Correct page text' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit page' }));
   await fireEvent.changeText(screen.getByLabelText('Page text'), text);
 }
 
 it('saves, remounts, restores and explicitly applies a correction without changing canonical content early', async () => {
   const setup = ragUiFixture(); const view = await show(setup); await open(); await edit('My restored correction');
-  await fireEvent.press(screen.getByRole('button', { name: 'Save correction draft' }));
-  await waitFor(() => expect(screen.getByText('Correction draft saved locally · page unchanged.')).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Save draft' }));
+  await waitFor(() => expect(screen.getByText('Draft saved · page unchanged.')).toBeTruthy());
   expect((await setup.documents.select(setup.document.id, 1, [1])).text).toBe('Content page one');
   expect(setup.submit).not.toHaveBeenCalled();
   await view.unmount(); await show(setup); await open();
   await fireEvent.press(screen.getByRole('button', { name: 'Resume saved edit on page 1' }));
   expect(screen.getByDisplayValue('My restored correction')).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: 'Save correction' }));
-  await waitFor(() => expect(screen.getByText('Correction applied. The saved draft for this page was removed.')).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Apply edit' }));
+  await waitFor(() => expect(screen.getByText('Edit applied.')).toBeTruthy());
   const applied = await setup.documents.read(setup.document.id);
   expect(applied.version).toBe(2); expect(applied.pages[0].text).toBe('My restored correction');
   expect(applied.editorDrafts).toBeUndefined();
@@ -37,10 +37,10 @@ it('saves, remounts, restores and explicitly applies a correction without changi
 it('keeps typed input and never shows save success if saving the correction draft fails', async () => {
   const setup = ragUiFixture(); await show(setup); await open(); await edit('Keep this edit');
   jest.spyOn(setup.documents, 'saveEditorDraft').mockRejectedValueOnce(new DocumentError('DOCUMENT_SAVE_FAILED'));
-  await fireEvent.press(screen.getByRole('button', { name: 'Save correction draft' }));
-  await waitFor(() => expect(screen.getByText(/The operation failed/)).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Save draft' }));
+  await waitFor(() => expect(screen.getByText(/Failed. Your input is kept/)).toBeTruthy());
   expect(screen.getByDisplayValue('Keep this edit')).toBeTruthy();
-  expect(screen.queryByText('Correction draft saved locally · page unchanged.')).toBeNull();
+  expect(screen.queryByText('Draft saved · page unchanged.')).toBeNull();
   expect((await setup.documents.read(setup.document.id)).editorDrafts).toBeUndefined();
 });
 
@@ -52,28 +52,28 @@ it('requires review of the latest canonical page before applying a restored stal
   await fireEvent.press(screen.getByRole('button', { name: 'Resume saved edit on page 1' }));
   expect(screen.getByDisplayValue('My old correction')).toBeTruthy();
   expect(screen.getByText('New canonical text')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Save correction' })).toBeDisabled();
-  await fireEvent.press(screen.getByRole('button', { name: 'Use my edit with the latest version' }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Save correction' }));
-  await waitFor(() => expect(screen.getByText('Correction applied. The saved draft for this page was removed.')).toBeTruthy());
+  expect(screen.getByRole('button', { name: 'Apply edit' })).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Keep my edit' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Apply edit' }));
+  await waitFor(() => expect(screen.getByText('Edit applied.')).toBeTruthy());
   expect((await setup.documents.read(setup.document.id)).pages[0].text).toBe('My old correction');
 });
 
 it('shows field errors for oversized edits and allows an empty saved correction draft', async () => {
   const setup = ragUiFixture(); await show(setup); await open(); await edit('x'.repeat(50_001));
-  expect(screen.getByText('Use at most 50,000 characters and remove binary characters.')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Save correction draft' })).toBeDisabled();
+  expect(screen.getByText('Max 50,000 characters, no binary characters.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
   await fireEvent.changeText(screen.getByLabelText('Page text'), '');
-  await fireEvent.press(screen.getByRole('button', { name: 'Save correction draft' }));
-  await waitFor(() => expect(screen.getByText('Correction draft saved locally · page unchanged.')).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Save draft' }));
+  await waitFor(() => expect(screen.getByText('Draft saved · page unchanged.')).toBeTruthy());
   expect((await setup.documents.read(setup.document.id)).editorDrafts?.[0].text).toBe('');
 });
 
 it('deletes a saved correction draft without changing the page text or document version', async () => {
   const setup = ragUiFixture(); await setup.documents.saveEditorDraft(setup.document.id, 1, 1, 'Discard draft');
   await show(setup); await open();
-  await fireEvent.press(screen.getByRole('button', { name: 'Delete saved correction draft' }));
-  await waitFor(() => expect(screen.getByText('Saved correction draft removed. Page content is unchanged.')).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Delete draft' }));
+  await waitFor(() => expect(screen.getByText('Draft deleted.')).toBeTruthy());
   const document = await setup.documents.read(setup.document.id);
   expect(document.version).toBe(1); expect(document.pages[0].text).toBe('Content page one');
   expect(document.editorDrafts).toBeUndefined();
@@ -86,14 +86,14 @@ it('retains local edits after a conflicting newer draft save and restores the ne
   await fireEvent.press(screen.getByRole('button', { name: 'Resume saved edit on page 1' }));
   await fireEvent.changeText(screen.getByLabelText('Page text'), 'My in-memory edit');
   await setup.documents.saveEditorDraft(setup.document.id, 1, 1, 'Newer persisted draft');
-  await fireEvent.press(screen.getByRole('button', { name: 'Save correction draft' }));
-  await waitFor(() => expect(screen.getByText(/The operation failed/)).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Save draft' }));
+  await waitFor(() => expect(screen.getByText(/Failed. Your input is kept/)).toBeTruthy());
   expect(screen.getByDisplayValue('My in-memory edit')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Save correction' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Apply edit' })).toBeDisabled();
   expect((await setup.documents.read(setup.document.id)).editorDrafts?.[0].text).toBe('Newer persisted draft');
-  await fireEvent.press(screen.getByRole('button', { name: 'Restore saved correction draft' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Restore draft' }));
   expect(screen.getByDisplayValue('Newer persisted draft')).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: 'Save correction' }));
-  await waitFor(() => expect(screen.getByText('Correction applied. The saved draft for this page was removed.')).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Apply edit' }));
+  await waitFor(() => expect(screen.getByText('Edit applied.')).toBeTruthy());
   expect((await setup.documents.read(setup.document.id)).pages[0].text).toBe('Newer persisted draft');
 });

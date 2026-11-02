@@ -51,7 +51,7 @@ export function DocumentRagPanel({ documents, tools, documentId, version, name, 
       if (lifecycle.current === generation && revision.current === read) { setState(next); setReady(eligible); }
     } catch {
       if (lifecycle.current === generation && revision.current === read) {
-        setReady(false); setError(t('Could not read document index status.', 'Không đọc được trạng thái chỉ mục tài liệu.'));
+        setReady(false); setError(t('Could not check the index.', 'Không kiểm tra được chỉ mục.'));
       }
     }
   };
@@ -74,33 +74,33 @@ export function DocumentRagPanel({ documents, tools, documentId, version, name, 
     lock.current = true; setBusy(true); setError('');
     try { await operation(isCurrent); }
     catch {
-      if (isCurrent()) { setReady(false); setError(t('Document action failed. Check its version, connection and consent before trying again.', 'Thao tác tài liệu thất bại. Kiểm tra phiên bản, kết nối và đồng ý trước khi thử lại.')); }
+      if (isCurrent()) { setReady(false); setError(t('Failed. Check version, connection and consent.', 'Lỗi. Kiểm tra phiên bản, mạng và quyền gửi.')); }
     } finally {
       if (isCurrent()) { lock.current = false; setBusy(false); await load(); }
     }
   };
 
   return <View style={{ gap: 8 }}>
-    <Text variant="titleMedium">{t('Ask about selected pages', 'Hỏi theo các trang đã chọn')}</Text>
-    <Text>{t(`Pages to index: ${pageKey || 'none'}. Creating an index sends their text for embedding only after your consent.`, `Trang tạo chỉ mục: ${pageKey || 'chưa chọn'}. Chỉ gửi chữ để tạo embedding sau khi bạn đồng ý.`)}</Text>
+    <Text variant="titleMedium">{t('Ask about selected pages', 'Hỏi theo trang đã chọn')}</Text>
+    <Text>{t(`Pages: ${pageKey || 'none'}. Text is sent only after you agree.`, `Trang: ${pageKey || 'chưa chọn'}. Chỉ gửi chữ khi bạn đồng ý.`)}</Text>
     <Text accessibilityLiveRegion="polite">{state?.phase === 'cleanup_pending'
-      ? t('Remote cleanup pending · questions are blocked.', 'Đang chờ dọn dữ liệu từ xa · chưa thể hỏi.')
-      : ready ? t('Selected pages are ready for questions.', 'Các trang đã chọn sẵn sàng để hỏi.')
-      : state?.phase === 'indexing' || state?.phase === 'preparing' ? t('Preparing document index…', 'Đang chuẩn bị chỉ mục tài liệu…')
-      : t('These pages need an index before asking. A changed or expired document needs new consent.', 'Cần tạo chỉ mục cho các trang này trước khi hỏi. Tài liệu đã sửa hoặc hết hạn cần đồng ý lại.')}</Text>
-    {busy && <ActivityIndicator accessibilityLabel={t('Preparing document questions', 'Đang chuẩn bị hỏi theo tài liệu')} />}
+      ? t('Cleanup pending · cannot ask yet.', 'Đang dọn dữ liệu · chưa hỏi được.')
+      : ready ? t('Ready to ask.', 'Sẵn sàng để hỏi.')
+      : state?.phase === 'indexing' || state?.phase === 'preparing' ? t('Preparing index…', 'Đang tạo chỉ mục…')
+      : t('Index these pages before asking.', 'Cần tạo chỉ mục trước khi hỏi.')}</Text>
+    {busy && <ActivityIndicator accessibilityLabel={t('Preparing', 'Đang chuẩn bị')} />}
     {!!error && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{error}</Text>}
     <Button contentStyle={{ minHeight: 48 }} disabled={disabled || busy || !pages.length || ready || state?.phase === 'indexing' || state?.phase === 'preparing' || state?.phase === 'cleanup_pending'} onPress={() => void run(async (isCurrent) => {
       const content = await documents.select(documentId, version, pages);
       if (!isCurrent()) return;
       setPreview(content);
-    })}>{t('Review and prepare selected pages', 'Xem lại và chuẩn bị các trang đã chọn')}</Button>
+    })}>{t('Prepare pages', 'Chuẩn bị trang')}</Button>
     {preview && !ready && <View style={{ gap: 8 }}>
-      <Text variant="titleSmall">{t('Review the exact text to send', 'Xem lại chính xác nội dung sẽ gửi')}</Text>
+      <Text variant="titleSmall">{t('Text to be sent', 'Nội dung sẽ gửi')}</Text>
       {preview.pages.map((page) => <View key={page.page} style={{ gap: 4 }}>
         <Text>{t(`Page ${page.page}`, `Trang ${page.page}`)}</Text><Text selectable>{page.text}</Text>
       </View>)}
-      <Text>{t('The previous index for this document may be replaced. Your question will need separate consent in chat.', 'Chỉ mục trước của tài liệu này có thể được thay thế. Câu hỏi vẫn cần đồng ý riêng trong chat.')}</Text>
+      <Text>{t('Replaces the previous index. Questions need separate consent.', 'Thay chỉ mục cũ. Câu hỏi vẫn cần đồng ý riêng.')}</Text>
       <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={disabled || busy || state?.phase === 'indexing' || state?.phase === 'preparing' || state?.phase === 'cleanup_pending'} onPress={() => void run(async (isCurrent) => {
       const consent = await tools.requestConsent({ ...preview, pages: preview.pages.map((page) => ({ ...page })) });
       if (!isCurrent() || !consent) return;
@@ -115,20 +115,20 @@ export function DocumentRagPanel({ documents, tools, documentId, version, name, 
       }
       await tools.service.index(consent);
       if (isCurrent()) setPreview(null);
-      })}>{t('Continue to consent and indexing', 'Tiếp tục đồng ý và tạo chỉ mục')}</Button>
-      <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => setPreview(null)}>{t('Keep local only', 'Chỉ giữ trên thiết bị')}</Button>
+      })}>{t('Agree and index', 'Đồng ý và tạo chỉ mục')}</Button>
+      <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => setPreview(null)}>{t('Keep on device', 'Giữ trên máy')}</Button>
     </View>}
     {state?.phase === 'cleanup_pending' && <Button contentStyle={{ minHeight: 48 }} disabled={disabled || busy} onPress={() => void run(async () => { await tools.service.forget(documentId); })}>
-      {t('Retry remote cleanup', 'Thử dọn dữ liệu từ xa lại')}
+      {t('Retry cleanup', 'Dọn lại')}
     </Button>}
     <Button contentStyle={{ minHeight: 48 }} disabled={disabled || busy} onPress={() => void run(async () => { await tools.service.refresh(documentId); })}>
-      {t('Check index status', 'Kiểm tra trạng thái chỉ mục')}
+      {t('Check status', 'Kiểm tra')}
     </Button>
     {busy && <Button contentStyle={{ minHeight: 48 }} onPress={() => {
       // Invalidate outstanding disclosure callbacks as well as the current upload.
       lifecycle.current += 1; lock.current = false; setBusy(false);
       tools.service.cancel(documentId); void load();
-    }}>{t('Cancel preparation', 'Hủy chuẩn bị')}</Button>}
+    }}>{t('Cancel', 'Hủy')}</Button>}
     <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={disabled || busy || !ready || !onAsk} onPress={() => void run(async (isCurrent) => {
       if (!await tools.service.canAsk(documentId, version, pages)) throw new Error('INDEX_NOT_READY');
       if (isCurrent()) onAsk?.({ documentId, version, name });

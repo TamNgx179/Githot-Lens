@@ -57,7 +57,10 @@ export function createDeviceSampler(options: DeviceStateReaderOptions): () => Pr
 
 /** Free bytes in app cache, or null when unknown. Unknown is treated as "not enough" by callers. */
 export function readAvailableStorage(binding: LensDocumentsBinding | null): number | null {
-  try { return finitePositive(binding?.getAvailableStorageBytes()); } catch { return null; }
+  try {
+    const bytes = binding?.getAvailableStorageBytes();
+    return typeof bytes === 'number' && Number.isFinite(bytes) && bytes >= 0 ? bytes : null;
+  } catch { return null; }
 }
 
 /** Missing method (older build), throwing binder or malformed values all read as unknown. */
