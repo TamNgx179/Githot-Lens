@@ -127,3 +127,15 @@ docker run --rm -v <secrets>/codex:/d --user 0 <backend-image> sh -c 'chown -R 1
 `CODEX_MODEL`, `CODEX_REASONING_EFFORT` (chat dùng `low`), `CODEX_AUTH_FILE=/run/secrets/codex/auth.json`,
 `AI_USER_CALLS_PER_DAY`/`AI_PROVIDER_CALLS_PER_DAY` > 0. Đổi env không đổi image thì recreate:
 `docker compose … up -d --no-deps --force-recreate backend worker`.
+
+## Admin web, cờ tính năng và thông báo "kết quả sẵn sàng" (tuần 4)
+
+- Image đã chứa bản build `apps/admin/dist`. Bật bằng `LENS_ADMIN_UI=true` trong backend.env và thêm `https://LENS_DOMAIN` vào `WEB_ORIGINS` (preflight kiểm; chế độ `tunnel` không có origin HTTPS nên bị từ chối). Trang: `https://LENS_DOMAIN/admin/`, CSP chặt, không có nút rollback/Docker.
+- Cấp vai trò (đăng ký không bao giờ cấp admin), ghi audit cùng giao dịch:
+  ```sh
+  docker compose ... exec backend node scripts/admin/grant-role.mjs --email ops@domain --role operator --by "Phat" --reason "Lý do" --confirm
+  ```
+  Bỏ `--confirm` để chạy thử; `--revoke` để thu hồi. viewer = chỉ đọc, operator/owner = đổi cờ và xử lý báo cáo.
+- Cờ (`chat`, `ragAnswer`, `ragIndex`, `calendarDraft`, `cloudJobs`, `jobReadyPush`) chỉ tắt bớt việc mới; không bật được tính năng chưa cấu hình env. Mongo lỗi > 30 giây thì mọi cờ đọc là tắt (fail closed); dọn dẹp/xóa/trạng thái không phụ thuộc cờ.
+- Worker đọc outbox `document_job_completions` mỗi 5 giây khi giữ singleton. `FCM_ENABLED=false` hoặc cờ `jobReadyPush` tắt → đánh dấu `skipped` (không gửi dồn sau); hoàn tất cũ hơn 15 phút → `stale`; lỗi FCM chỉ đánh dấu `failed`, không đổi trạng thái job.
+- `LENS_RELEASE_IMAGE` do compose đặt từ `LENS_BACKEND_IMAGE`, chỉ để admin hiển thị bản đang chạy.

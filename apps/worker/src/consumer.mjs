@@ -12,6 +12,7 @@ import { AiGateway } from '../../backend/dist/src/features/ai/ai-gateway.service
 import { RagIndexRepository } from '../../backend/dist/src/features/rag/rag.module.js';
 import { createRagIndexHandler } from '../../backend/dist/src/features/rag/rag-index.handler.js';
 import { createCalendarDocumentHandler } from '../../backend/dist/src/features/document-jobs/calendar-document.handler.js';
+import { JobReadyPushDispatcher } from '../../backend/dist/src/features/notifications/job-ready-push.dispatcher.js';
 
 async function startConsumer() {
 const app = await NestFactory.createApplicationContext(AppModule, { logger: ['warn'] });
@@ -24,7 +25,10 @@ if (process.env.LENS_RAG_INDEX_ENABLED === 'true') {
 if (process.env.LENS_DOCUMENT_CALENDAR_ENABLED === 'true') registry.register(createCalendarDocumentHandler(app.get(AiGateway)));
 const worker = new CalendarWorkerRuntime(app.get(CalendarService), app.get(CalendarQuota), app.get(CalendarWebhook), app.get(CloudJobsService));
 let stopping = false, ready = false;
-const stop = async () => { if (stopping) return; stopping = true; clearInterval(timer); await worker.stop(); await app.close(); };
+// Job-ready push (Phát): drains the completion outbox only while this process holds the worker singleton.
+const push = app.get(JobReadyPushDispatcher);
+const pushTimer = setInterval(() => { if (ready && !stopping) void worker.assertOwner().then(() => push.drain()).catch(() => undefined); }, 5000);
+const stop = async () => { if (stopping) return; stopping = true; clearInterval(timer); clearInterval(pushTimer); await worker.stop(); await app.close(); };
 const timer = setInterval(() => { if (ready && process.send) process.send({ type: 'worker-progress', ...worker.progress }); }, 1000);
 for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { void stop(); });
 if (!await worker.start()) { console.warn('WORKER_NOT_STARTED'); await stop(); process.exitCode = 1; } else ready = true;

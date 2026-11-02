@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const PRIVATE_SERVICES = ['mongo', 'mongo-init', 'redis'];
 /** Set by compose files themselves; anything else in backend/worker env must come from the prod env file. */
-const COMPOSE_SET_KEYS = new Set(['HOST', 'PORT', 'MONGODB_URI', 'REDIS_URL', 'NODE_ENV', 'NODE_OPTIONS']);
+const COMPOSE_SET_KEYS = new Set(['HOST', 'PORT', 'MONGODB_URI', 'REDIS_URL', 'NODE_ENV', 'NODE_OPTIONS', 'LENS_RELEASE_IMAGE']);
 export const PREFLIGHT_MARKER = 'LENS_PREFLIGHT_MARKER';
 
 /**
@@ -157,6 +157,18 @@ export function publicUrlIssues(backendEnv, composeEnv) {
   } catch { return ['PUBLIC_AUTH_URL không hợp lệ']; }
 }
 
+/**
+ * Admin web is served by the API at https://LENS_DOMAIN/admin/. The web session only accepts exact
+ * HTTPS origins, so that origin must be in WEB_ORIGINS; a loopback tunnel has no HTTPS origin.
+ */
+export function adminUiIssues(backendEnv, composeEnv) {
+  if (backendEnv.LENS_ADMIN_UI !== 'true') return [];
+  if (composeEnv.LENS_EDGE === 'tunnel') return ['LENS_ADMIN_UI cần origin HTTPS công khai; không bật ở chế độ tunnel'];
+  const origin = composeEnv.LENS_DOMAIN ? 'https://' + composeEnv.LENS_DOMAIN : '';
+  const origins = (backendEnv.WEB_ORIGINS ?? '').split(',').map(value => value.trim());
+  return origin && origins.includes(origin) ? [] : ['LENS_ADMIN_UI=true cần WEB_ORIGINS chứa https://LENS_DOMAIN'];
+}
+
 export function codexFileIssues(path, fs) {
   if (!fs.exists(path)) return ['Chưa có auth.json của Codex (chạy `codex login` rồi copy vào CODEX_AUTH_DIR)'];
   return (fs.mode(path) ?? 0) & 0o077 ? ['auth.json của Codex phải chmod 600'] : [];
@@ -203,7 +215,7 @@ function run(root) {
     const env = parseEnv(readFileSync(backendEnv, 'utf8'));
     const composeEnvPath = argument('--compose-env');
     const composeEnv = composeEnvPath ? parseEnv(readFileSync(composeEnvPath, 'utf8')) : {};
-    issues.push(...backendEnvIssues(env, realFs, { edge: composeEnv.LENS_EDGE }), ...publicUrlIssues(env, composeEnv));
+    issues.push(...backendEnvIssues(env, realFs, { edge: composeEnv.LENS_EDGE }), ...publicUrlIssues(env, composeEnv), ...adminUiIssues(env, composeEnv));
     if (composeEnvPath) {
       issues.push(...composeEnvIssues(composeEnv, realFs));
       if (env.AI_PROVIDER === 'codex') issues.push(...codexFileIssues(resolve(composeEnv.CODEX_AUTH_DIR || '/opt/githot-lens/secrets/codex', 'auth.json'), realFs));

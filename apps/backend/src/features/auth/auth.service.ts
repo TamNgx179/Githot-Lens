@@ -200,6 +200,9 @@ export class AuthService {
       await this.connection.collection('document_jobs').updateMany({ ownerId: principal.userId, state: { $ne: 'deleted' } }, {
         $set: { state: 'deletion_pending', outbox: false, cleanupPending: true }, $inc: { generation: 1, stateVersion: 1 }, $unset: { result: '', checksum: '' } }, { session: transaction });
       await this.connection.collection('rag_indexes').deleteMany({ ownerId: principal.userId }, { session: transaction });
+      // AI reports and job-ready push outbox are owner data too (Phát, week 4).
+      await this.connection.collection('ai_reports').deleteMany({ ownerId: principal.userId }, { session: transaction });
+      await this.connection.collection('document_job_completions').deleteMany({ ownerId: principal.userId }, { session: transaction });
       await this.connection.collection('calendar_connections').deleteMany({ userId: principal.userId }, { session: transaction });
       await this.connection.collection('calendar_jobs').deleteMany({ userId: principal.userId }, { session: transaction });
       await this.connection.collection('calendar_cache').deleteMany({ userId: principal.userId }, { session: transaction });

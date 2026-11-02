@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import { randomUUID } from 'expo-crypto';
 import { ChatScreen } from '../features/chat/screens/ChatScreen';
@@ -11,9 +11,12 @@ import { LocalFeatureBoundary, useLocalFeatures } from './FeatureRuntimeProvider
 import { CloudJobsPanel } from './CloudJobsPanel';
 import type { SelectedContent } from '../features/documents/types/document.types';
 import { useForegroundChatQueue } from './use-foreground-chat-queue';
+import { ReportAnswerDialog, type ReportableAnswer } from '../features/reports/components/ReportAnswerDialog';
 
 export function ConnectedChatScreen() {
   const root = useLocalFeatures(), navigation = useNavigation();
+  const [report, setReport] = useState<ReportableAnswer | null>(null);
+  useEffect(() => { setReport(null); }, [root.features]); // never carry a report dialog across sessions
   useForegroundChatQueue(root.features, root.integration?.online);
   const review = useMemo(() => createToolProposalReviewer({ createRequestId: randomUUID, calendar: createCalendarAction({
     currentSession: () => root.features?.isCurrent() ? `${root.features.ownerId}:${root.features.epoch}` : null,
@@ -25,7 +28,9 @@ export function ConnectedChatScreen() {
     canAskDocument={async selection => !!root.integration?.online && (await root.integration.online.capabilities()).ragAnswer &&
       await root.integration.online.rag.canAsk(selection.documentId, selection.version)}
     onOpenCitation={(selection, source) => { root.setOpenPage({ ...selection, page: source.page }); navigation.navigate('Documents' as never); }}
-    onReviewToolProposal={review} />}</LocalFeatureBoundary>;
+    onReviewToolProposal={review}
+    onReportAnswer={turn => setReport({ turnId: turn.id, answer: turn.answer, model: turn.model })} />}
+    <ReportAnswerDialog answer={report} api={root.integration?.online?.reports ?? null} createId={randomUUID} onClose={() => setReport(null)} /></LocalFeatureBoundary>;
 }
 export function ConnectedDocumentsScreen() {
   const root = useLocalFeatures(), navigation = useNavigation(), feedback = useFeedback(), { t } = usePreferences();

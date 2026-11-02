@@ -29,13 +29,15 @@ export interface ChatScreenProps {
   copyText?: (text: string) => Promise<void>;
   /** Recheck the selected document version/index before queuing or sending a document question. */
   canAskDocument?: (selection: ChatRagSelection) => Promise<boolean>;
+  /** Opens the AI-answer report flow (Phát, reports feature); chat sends nothing itself. */
+  onReportAnswer?: (turn: ChatTurn) => void;
 }
 
 type Snapshot = { service: ChatService; conversations: ConversationSummary[]; selected: Conversation | null };
 type Composer = { text: string; rag?: ChatRagSelection & { name?: string } };
 
 /** Integration-ready screen. It does not create a transport, credential or database. */
-export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSelection, onOpenCitation, onReviewToolProposal, copyText, canAskDocument }: ChatScreenProps) {
+export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSelection, onOpenCitation, onReviewToolProposal, copyText, canAskDocument, onReportAnswer }: ChatScreenProps) {
   const theme = useTheme();
   const { t } = usePreferences();
   const insets = useSafeAreaInsets();
@@ -281,6 +283,8 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
               if (alive.current && lifecycle.current === generation && currentService.current === service) setError(t('Could not copy. Try again.', 'Không sao chép được, hãy thử lại.'));
             }
           })}>{t('Copy', 'Sao chép')}</Button>}
+          {onReportAnswer && (turn.status === 'complete' || turn.status === 'interrupted') && <Button contentStyle={{ minHeight: 48 }} disabled={busy}
+            onPress={() => onReportAnswer({ ...turn })}>{t('Report answer', 'Báo cáo câu trả lời')}</Button>}
         </>}
         {turn.sourceStatus === 'insufficient_sources' && <Text accessibilityLiveRegion="polite">
           {t('The document does not have enough information to answer.', 'Tài liệu không đủ thông tin để trả lời.')}
