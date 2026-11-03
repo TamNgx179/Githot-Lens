@@ -274,10 +274,11 @@ export class CalendarService implements OnModuleInit {
   async events(userId: string, timezone?: string) {
     if (timezone !== undefined) viewTimezone(timezone);
     const c = await this.connections.findOneAndUpdate({ userId }, { $set: { lastSeenAt: new Date() } }, { returnDocument: 'after' }).lean();
-    if (!c?.viewRevision || !c.calendarId) return { items: [], ...(timezone ? { viewTimezone: viewTimezone(timezone) } : {}), ...(await this.status(userId)) };
+    if (!c?.viewRevision || !c.calendarId) return { items: [], ...(timezone ? { viewTimezone: timezone } : {}), ...(await this.status(userId)) };
     const records = await this.cache.find({ userId, generation: c.generation, kind: 'view', snapshot: c.viewRevision, expiresAt: { $gt: new Date() } }).limit(5000).lean();
     const zone = viewTimezone(timezone ?? c.timezone ?? 'UTC');
-    return { items: records.map(record => toCalendarView({ ...record.data, lensColor: this.colorCache?.items.find(color => color.key === record.data.colorId)?.color }, zone)).filter(Boolean), viewTimezone: zone, ...(await this.status(userId)) };
+    // Acknowledge the validated caller spelling: Node/ICU and Android may resolve IANA aliases differently.
+    return { items: records.map(record => toCalendarView({ ...record.data, lensColor: this.colorCache?.items.find(color => color.key === record.data.colorId)?.color }, zone)).filter(Boolean), viewTimezone: timezone ?? zone, ...(await this.status(userId)) };
   }
   async write(userId: string, dto: CalendarWriteDto) {
     const lastDate = dto.endDate || dto.date;
