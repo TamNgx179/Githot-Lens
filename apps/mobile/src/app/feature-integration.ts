@@ -65,7 +65,8 @@ export function createTextJobUploader(ports: TextUploadPorts) {
       if (snapshot.state === 'uploading') {
         const uri = await ports.writeText(manifest.files[0].fileId + '.txt', text);
         try {
-          check(); await ports.runtime.record(await ports.runtime.action.uploadInput(snapshot.jobId, { ...manifest.files[0], localUri: uri }));
+          const { fileId, byteLength, sha256 } = manifest.files[0];
+          check(); await ports.runtime.record(await ports.runtime.action.uploadInput(snapshot.jobId, { fileId, byteLength, sha256, localUri: uri }));
           check(); snapshot = await ports.runtime.record(await ports.runtime.action.submit(snapshot.jobId)); check();
         } finally { await ports.deleteFile(uri).catch(() => undefined); }
       }

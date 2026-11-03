@@ -13,6 +13,7 @@ import { KeyboardSafeDialog } from '../shared/components/KeyboardSafeDialog';
 import type { LocalFeatures } from './local-feature-runtime';
 import { localFeatures } from './local-storage';
 import { CalendarJobResult } from './CalendarJobResult';
+import { cloudUploadBytes } from './cloud-upload-input';
 import { usePushTarget } from '../features/notifications/PushTargetProvider';
 import { findPushedJob } from '../features/notifications/services/push-open';
 
@@ -29,7 +30,7 @@ export function CloudJobsPanel({ features, shared }: { features: LocalFeatures; 
   const api = useMemo(() => shared?.api ?? createCloudJobApi({ baseUrl: process.env.EXPO_PUBLIC_API_URL!, current: features.isCurrent,
     token: () => manager.authorized(async token => token), fetch: expoFetch as unknown as CloudFetch, allowHttp: __DEV__,
     sha256: text => digestStringAsync(CryptoDigestAlgorithm.SHA256, text),
-    openInput: async uri => { const file = new File(uri); if (!file.exists || file.size > 25_000_000) throw new Error('JOB_INPUT_INVALID'); return file; },
+    openInput: uri => cloudUploadBytes(new File(uri), 25_000_000),
   }), [features, manager, shared]);
   const runtime = useMemo(() => shared?.runtime ?? new CloudJobRuntime(api, localFeatures.references(features), features.isCurrent,
     () => AppState.currentState === 'active'), [api, features, shared]);

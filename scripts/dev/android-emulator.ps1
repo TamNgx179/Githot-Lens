@@ -19,6 +19,7 @@ do {
   try { $boot = & $adbPath -s $serial shell getprop sys.boot_completed 2>$null }
   catch { $boot = '' }
   if ($boot -match '^1$') {
+    & $adbPath -s $serial shell wm density 160
     & $adbPath -s $serial reverse tcp:3000 tcp:3000
     & $adbPath -s $serial reverse tcp:8081 tcp:8081
     if ($LASTEXITCODE -ne 0) { throw 'Could not configure emulator port forwarding.' }

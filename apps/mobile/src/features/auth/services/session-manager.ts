@@ -9,12 +9,13 @@ export class StaleSessionError extends Error { constructor() { super('SESSION_CH
 /** Chỉ một instance trong app; access token không bao giờ đi qua storage. */
 export class SessionManager {
   private accessToken: string | null = null;
+  private accessExpiresAt = 0;
   private generation = 0;
   private snapshot: AuthSnapshot = { user: null, status: 'signed-out' };
   private listeners = new Set<() => void>();
   private refreshing: Promise<string> | null = null;
   private writes: Promise<unknown> = Promise.resolve();
-  constructor(private readonly storage: RefreshStorage, private readonly transport: AuthTransport) {}
+  constructor(private readonly storage: RefreshStorage, private readonly transport: AuthTransport, private readonly now = Date.now) {}
   getSnapshot = () => this.snapshot;
   /** Identity lifecycle only; token refresh is not a new session. Never expose token material. */
   get sessionEpoch(): number { return this.generation; }
@@ -27,6 +28,7 @@ export class SessionManager {
   }
   private async discard(token: string) { try { await this.transport.logout(token); } catch { /* Best effort; server TTL vẫn giới hạn. */ } }
   private async accept(result: AuthTokens, generation: number) {
+    const receivedAt = this.now();
     if (generation !== this.generation) { await this.discard(result.refreshToken); throw new StaleSessionError(); }
     try {
       await this.write(async () => {
@@ -42,7 +44,9 @@ export class SessionManager {
       throw error;
     }
     if (generation !== this.generation) { await this.discard(result.refreshToken); throw new StaleSessionError(); }
-    this.accessToken = result.accessToken; this.update(result.user, 'signed-in');
+    this.accessToken = result.accessToken;
+    this.accessExpiresAt = receivedAt + (Number.isFinite(result.expiresIn) && result.expiresIn > 0 ? result.expiresIn * 1000 : 0);
+    this.update(result.user, 'signed-in');
     return result.accessToken;
   }
   async login(input: LoginInput) { return this.signIn(() => this.transport.login(input)); }
@@ -98,7 +102,9 @@ export class SessionManager {
   }
   async authorized<T>(action: (token: string) => Promise<T>) {
     const generation = this.generation;
-    const token = this.accessToken || await this.refresh();
+    // Token-only callers cannot surface an HTTP 401 through action(). Refresh before handing
+    // them an expired token; mutations still execute once with the acquired credential.
+    const token = this.accessToken && this.now() < this.accessExpiresAt - 30_000 ? this.accessToken : await this.refresh();
     if (generation !== this.generation) throw new StaleSessionError();
     try {
       const result = await action(token);
