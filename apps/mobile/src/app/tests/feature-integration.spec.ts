@@ -3,6 +3,7 @@ import { CloudJobRuntime, type CloudReference } from '../../features/document-jo
 import type { CloudJobAction, DocumentJobManifest, DocumentJobSnapshot } from '../../features/document-jobs/contracts';
 import { createCloudJobApi } from '../../features/document-jobs/cloud-job-api';
 import { createTextJobUploader, createRagJobClient, featureRequests, parseFeatureCapabilities } from '../feature-integration';
+import { parseDocumentJobUpload } from '../../features/document-jobs/contracts';
 import { setAppTimezonePreference } from '../../shared/preferences/timezone';
 afterEach(() => setAppTimezonePreference('system'));
 
@@ -18,7 +19,7 @@ function fixture() {
     deadline: new Date(Date.now() + 60000).toISOString(), expiresAt: new Date(Date.now() + 60000).toISOString() });
   const action: CloudJobAction = { mode: 'remote', create: async input => { creates++; saved = snapshot(input as DocumentJobManifest); if (unknown) { unknown = false; throw new Error('lost response'); } return saved; },
     lookup: async () => { lookups++; return saved; }, status: async () => saved,
-    uploadInput: async (_id, input) => { uploads++; expect(files.get(input.localUri)).toBeDefined(); return saved; },
+    uploadInput: async (_id, input) => { uploads++; parseDocumentJobUpload(input); expect(files.get(input.localUri)).toBeDefined(); return saved; },
     submit: async () => { submits++; saved = { ...saved, state: 'waiting_handler', accepted: true, stateVersion: 2 }; return saved; },
     remove: async () => ({ ...saved, state: 'deleted' }), cancel: async () => ({ ...saved, state: 'cancelled' }), result: async () => { throw new Error('not ready'); } };
   const runtime = new CloudJobRuntime(action, { list: async () => [...refs.values()], put: async ref => { refs.set(ref.requestId, ref); }, remove: async id => { refs.delete(id); } }, () => current, () => true);

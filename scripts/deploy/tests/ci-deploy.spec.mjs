@@ -58,6 +58,16 @@ test('repo replaces the code tree atomically and records the commit; deploy runs
   } finally { s.cleanup(); }
 });
 
+test('repo accepts valid archives with trailing padding without a SIGPIPE failure', () => {
+  const s = sandbox();
+  try {
+    const padded = Buffer.concat([archive(), Buffer.alloc(1024 * 1024)]);
+    const result = s.run(`repo ${SHA}`, padded);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(join(s.dir, 'lens/app/repo/.lens-commit'), 'utf8').trim(), SHA);
+  } finally { s.cleanup(); }
+});
+
 test('rejects anything outside the four narrow verbs', () => {
   const s = sandbox();
   try {

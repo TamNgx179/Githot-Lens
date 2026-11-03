@@ -6,9 +6,13 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.pdf.PdfDocument
 import android.os.Build
 import android.os.Bundle
+import android.os.Debug
+import org.json.JSONArray
+import org.json.JSONObject
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -18,7 +22,8 @@ import java.util.concurrent.TimeUnit
 
 /** Device-only synthetic smoke tests; no account, network, permissions or private files. */
 class DocumentSmokeInstrumentation : Instrumentation() {
-  override fun onCreate(arguments: Bundle?) { super.onCreate(arguments); start() }
+  private var benchmark = false
+  override fun onCreate(arguments: Bundle?) { benchmark = arguments?.getString("benchmark") == "true"; super.onCreate(arguments); start() }
 
   override fun onStart() {
     val results = Bundle()
@@ -58,10 +63,50 @@ class DocumentSmokeInstrumentation : Instrumentation() {
       results.putString("stream", "PASS: PDF original text, blank-page fallback, repeated renderer release, local OCR\n")
       results.putInt("checksPassed", 4)
       results.putInt("sdkInt", Build.VERSION.SDK_INT)
+      if (benchmark) results.putString("benchmark", benchmarkScan(module, file).toString())
       finish(Activity.RESULT_OK, results)
     } catch (error: Throwable) {
       results.putString("stream", "FAIL: ${error.javaClass.simpleName}: ${error.message}\n")
       finish(Activity.RESULT_CANCELED, results)
     } finally { file.delete() }
+  }
+
+  /** Same emulator/input; profiles are policy budgets, never physical-device RAM tiers. */
+  private fun benchmarkScan(module: LensDocumentsModule, file: File): JSONArray {
+    val image = Bitmap.createBitmap(1000, 250, Bitmap.Config.ARGB_8888)
+    image.eraseColor(Color.WHITE)
+    Canvas(image).drawText("Lens benchmark invoice 67890", 30f, 120f, Paint().apply { color = Color.BLACK; textSize = 44f })
+    val pdf = PdfDocument()
+    try {
+      val page = pdf.startPage(PdfDocument.PageInfo.Builder(4000, 1000, 1).create())
+      page.canvas.drawBitmap(image, null, Rect(0, 0, 4000, 1000), null)
+      pdf.finishPage(page)
+      file.outputStream().use { pdf.writeTo(it) }
+    } finally { pdf.close(); image.recycle() }
+    check(module.readPdfText(file, 1) == null) { "Benchmark must be an image-only scan" }
+    val rows = JSONArray()
+    val profiles = listOf("fixed" to 2400, "adaptive-low" to 1600, "adaptive-medium" to 2400, "adaptive-high" to 2400)
+    repeat(3) { round ->
+      for ((profile, edge) in if (round % 2 == 0) profiles else profiles.reversed()) {
+        val started = System.nanoTime()
+        val beforePss = Debug.getPss()
+        val bitmap = module.renderPdfPage(file, 1, edge, 2_000_000)
+        try {
+          val renderPss = Debug.getPss()
+          val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+          try {
+            val text = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)), 30, TimeUnit.SECONDS).text
+            check(text.contains("67890")) { "Benchmark OCR accuracy check failed" }
+            rows.put(JSONObject().put("profile", profile).put("round", round + 1)
+              .put("elapsedMs", (System.nanoTime() - started) / 1_000_000)
+              .put("width", bitmap.width).put("height", bitmap.height)
+              .put("bitmapBytes", bitmap.allocationByteCount)
+              .put("sampledMaxPssKb", maxOf(beforePss, renderPss, Debug.getPss()))
+              .put("digitsCorrect", true))
+          } finally { recognizer.close() }
+        } finally { bitmap.recycle() }
+      }
+    }
+    return rows
   }
 }

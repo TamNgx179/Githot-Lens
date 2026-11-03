@@ -296,7 +296,7 @@ class LensDocumentsModule : Module() {
       }
     }
 
-  private fun renderPdfPage(file: File, page: Int, maxLongEdge: Int, maxPixels: Int): Bitmap =
+  internal fun renderPdfPage(file: File, page: Int, maxLongEdge: Int, maxPixels: Int): Bitmap =
     openRenderer(file).use { renderer ->
       if (page > renderer.pageCount) throw LensDocumentsException("INVALID_PAGE")
       renderer.openPage(page - 1).use { pdfPage ->

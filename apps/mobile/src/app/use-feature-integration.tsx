@@ -21,6 +21,7 @@ import type { LocalFeatures } from './local-feature-runtime';
 import { nativeFeatureTools } from './native-feature-tools';
 import { createRagJobClient, createTextJobUploader, featureRequests, parseFeatureCapabilities } from './feature-integration';
 import { calendarDocumentEnvelope } from './calendar-document';
+import { cloudUploadBytes } from './cloud-upload-input';
 
 const sha256 = (text: string) => digestStringAsync(CryptoDigestAlgorithm.SHA256, text);
 type Disclosure = { title: string; text: string; demoRequired: boolean; resolve(accepted: boolean): void };
@@ -45,7 +46,7 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
       const request = featureRequests({ baseUrl, token, current: features.isCurrent, fetch: expoFetch as unknown as CloudFetch, allowHttp: __DEV__ });
       const capabilities = async () => parseFeatureCapabilities(await request('integrations/features'));
       const api = createCloudJobApi({ baseUrl, current: features.isCurrent, token, fetch: expoFetch as unknown as CloudFetch, allowHttp: __DEV__, sha256, signal: () => network.controller.signal,
-        openInput: async uri => { const file = new File(uri); if (!file.exists || file.size > 2 * 1024 * 1024) throw new Error('JOB_INPUT_INVALID'); return file; } });
+        openInput: uri => cloudUploadBytes(new File(uri), 2 * 1024 * 1024) });
       const runtime = new CloudJobRuntime(api, localFeatures.references(features), features.isCurrent, () => AppState.currentState === 'active');
       const upload = createTextJobUploader({ runtime, current: () => features.isCurrent() && AppState.currentState === 'active', id: randomUUID, sha256, writeText: native.writeText, deleteFile: native.deleteFile });
       const rag = new RagIndexService({ documents: features.documents, session: features, now: Date.now, sha256,
