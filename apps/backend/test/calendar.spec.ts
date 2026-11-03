@@ -99,6 +99,49 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     await request(app.getHttpServer()).get(url + '?timezone=UTC').expect(401);
     await post('events', a.accessToken, dto).expect(201); expect(await service.jobs.countDocuments({ _id: id })).toBe(1);
   });
+  it('acknowledges the requested timezone alias when returning a synced recurring event', async () => {
+    const a = await account(); await connect(a);
+    const timed = { ...event('alias-instance'), recurringEventId: 'alias-series',
+      originalStartTime: { dateTime: '2026-11-08T06:00:00Z' },
+      start: { dateTime: '2026-11-08T06:00:00Z', timeZone: 'Asia/Ho_Chi_Minh' },
+      end: { dateTime: '2026-11-08T07:00:00Z', timeZone: 'Asia/Ho_Chi_Minh' } };
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { viewRevision: 'alias-view' } });
+    await service.cache.create({ userId: a.user.id, generation: 2, calendarId: 'owned', kind: 'view',
+      snapshot: 'alias-view', eventId: timed.id, data: timed, expiresAt: new Date(Date.now() + 60000) });
+    const result = await request(app.getHttpServer()).get('/v1/calendar/events?timezone=Africa%2FAsmara')
+      .auth(a.accessToken, { type: 'bearer' }).expect(200);
+    expect(result.body.viewTimezone).toBe('Africa/Asmara');
+    expect(result.body.items).toHaveLength(1);
+    expect(result.body.items[0]).toMatchObject({ start: '09:00', end: '10:00', date: '2026-11-08',
+      recurringEventId: 'alias-series', originalStartTime: '2026-11-08T06:00:00Z', eventTimezone: 'Asia/Ho_Chi_Minh' });
+  });
+  it('acknowledges a valid requested alias before sync and with an empty view', async () => {
+    const a = await account(); await connect(a);
+    for (const synced of [false, true]) {
+      if (synced) await service.connections.updateOne({ userId: a.user.id }, { $set: { viewRevision: 'empty-alias-view' } });
+      const result = await request(app.getHttpServer()).get('/v1/calendar/events?timezone=Africa%2FAsmara')
+        .auth(a.accessToken, { type: 'bearer' }).expect(200);
+      expect(result.body).toMatchObject({ viewTimezone: 'Africa/Asmara', timezone: 'UTC', items: [] });
+    }
+  });
+  it.each(['Bad/Zone', '+03:00', 'UTC+03:00'])('rejects invalid event view timezone %s before provider calls', async timezone => {
+    const a = await account(); await connect(a); const baseline = calls.length;
+    const result = await request(app.getHttpServer()).get('/v1/calendar/events').query({ timezone })
+      .auth(a.accessToken, { type: 'bearer' }).expect(400);
+    expect(result.body.code).toBe('CALENDAR_TIMEZONE_INVALID');
+    expect(calls).toHaveLength(baseline);
+  });
+  it('retains legacy calendar-default projection and empty acknowledgement behavior without a requested timezone', async () => {
+    const a = await account(); await connect(a);
+    const empty = await request(app.getHttpServer()).get('/v1/calendar/events').auth(a.accessToken, { type: 'bearer' }).expect(200);
+    expect(empty.body.items).toEqual([]); expect(empty.body.viewTimezone).toBeUndefined();
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { viewRevision: 'legacy-view' } });
+    const timed = event('legacy-event');
+    await service.cache.create({ userId: a.user.id, generation: 2, calendarId: 'owned', kind: 'view',
+      snapshot: 'legacy-view', eventId: timed.id, data: timed, expiresAt: new Date(Date.now() + 60000) });
+    const result = await request(app.getHttpServer()).get('/v1/calendar/events').auth(a.accessToken, { type: 'bearer' }).expect(200);
+    expect(result.body.viewTimezone).toBe('UTC'); expect(result.body.items[0].start).toBe('09:00');
+  });
   it('projects shared cache and detail in caller zone but preserves all-day dates and recurrence zone', async () => {
     const a = await account(); await connect(a);
     const timed = { ...event('zone-series'), start: { dateTime: '2026-10-26T00:00:00Z', timeZone: 'Asia/Ho_Chi_Minh' }, end: { dateTime: '2026-10-26T01:00:00Z', timeZone: 'Asia/Ho_Chi_Minh' }, recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=MO'] };

@@ -16,6 +16,27 @@ it('refuses an older backend without explicit view-zone acknowledgement rather t
   setAppTimezonePreference('UTC'); global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ items: [] }) })) as any;
   await expect(createCalendarApi('https://example.invalid').events('synthetic')).rejects.toMatchObject({ code: 'CALENDAR_TIMEZONE_REBUILD_REQUIRED' });
 });
+it('consumes the echoed alias on Android runtimes that preserve the requested IANA spelling', async () => {
+  const DateTimeFormat = Intl.DateTimeFormat;
+  const spy = jest.spyOn(Intl, 'DateTimeFormat').mockImplementation((locales, options) => {
+    const formatter = new DateTimeFormat(locales, options), resolved = formatter.resolvedOptions();
+    // Hermes preserves Asmara; Node/ICU in the backend resolves it to Asmera.
+    formatter.resolvedOptions = () => ({ ...resolved, timeZone: options?.timeZone ?? resolved.timeZone });
+    return formatter;
+  });
+  try {
+    setAppTimezonePreference('Africa/Asmara');
+    const item = { id: 'synthetic-instance', start: '09:00', recurringEventId: 'synthetic-series' };
+    global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ viewTimezone: 'Africa/Asmara', items: [item] }) })) as any;
+    const result = await createCalendarApi('https://example.invalid').events('synthetic');
+    expect(appTimezone()).toBe('Africa/Asmara'); expect(result.items).toEqual([item]);
+  } finally { spy.mockRestore(); }
+});
+it('rejects an acknowledgement for a genuinely different timezone', async () => {
+  setAppTimezonePreference('UTC');
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ viewTimezone: 'Africa/Asmara', items: [] }) })) as any;
+  await expect(createCalendarApi('https://example.invalid').events('synthetic')).rejects.toMatchObject({ code: 'CALENDAR_TIMEZONE_REBUILD_REQUIRED' });
+});
 it('keeps bearer local to its origin and rejects route injection or unbounded query values before fetch', async () => {
   const fetcher = jest.fn(); global.fetch = fetcher;
   const call = createHttpClient('https://example.invalid', (_status, code) => new Error(code), 'UNAVAILABLE');
