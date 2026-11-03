@@ -3,6 +3,7 @@ import cookieParser from 'cookie-parser';
 import rateLimit, { MemoryStore } from 'express-rate-limit';
 import { Configuration } from './infrastructure/config/configuration.module.js';
 import { json } from 'express';
+import { mountAdminUi } from './features/platform-admin/admin-static.js';
 export function configureApp(app: INestApplication, config: Configuration) {
   app.setGlobalPrefix('v1');
   // Behind Caddy the socket peer is the proxy; without this every client shares one auth rate-limit bucket.
@@ -20,6 +21,8 @@ export function configureApp(app: INestApplication, config: Configuration) {
     message: { code: 'AUTH_RATE_LIMIT', message: 'Quá nhiều yêu cầu. Vui lòng thử lại sau.' } }));
   // Không ghi body/header token/password vào log; limiter local cần shared/perimeter nếu scale API.
   app.use('/v1/auth', (_request: unknown, response: any, next: () => void) => { response.setHeader('Cache-Control', 'no-store'); next(); });
+  // Admin web (Phát): static build only, opt-in; all data still behind /v1/admin RBAC.
+  mountAdminUi(app);
   app.enableShutdownHooks();
   return { authRateLimitStore }; // DI/test lifecycle; không có endpoint reset hoặc bỏ limiter.
 }

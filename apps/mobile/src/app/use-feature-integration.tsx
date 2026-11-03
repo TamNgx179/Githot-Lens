@@ -22,6 +22,7 @@ import { nativeFeatureTools } from './native-feature-tools';
 import { createRagJobClient, createTextJobUploader, featureRequests, parseFeatureCapabilities } from './feature-integration';
 import { calendarDocumentEnvelope } from './calendar-document';
 import { cloudUploadBytes } from './cloud-upload-input';
+import { createReportsApi, type ReportFetch } from '../features/reports/api/reports.api';
 
 const sha256 = (text: string) => digestStringAsync(CryptoDigestAlgorithm.SHA256, text);
 type Disclosure = { title: string; text: string; demoRequired: boolean; resolve(accepted: boolean): void };
@@ -51,7 +52,9 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
       const upload = createTextJobUploader({ runtime, current: () => features.isCurrent() && AppState.currentState === 'active', id: randomUUID, sha256, writeText: native.writeText, deleteFile: native.deleteFile });
       const rag = new RagIndexService({ documents: features.documents, session: features, now: Date.now, sha256,
         client: createRagJobClient({ request, capabilities, upload, runtime }) });
-      return { native, online: { api, runtime, rag, capabilities, upload, network } };
+      // AI-answer reports (Phát): independent of chat/flags so reporting stays available (AC-15).
+      const reports = createReportsApi({ baseUrl, token, current: features.isCurrent, fetch: expoFetch as unknown as ReportFetch, allowHttp: __DEV__ });
+      return { native, online: { api, runtime, rag, capabilities, upload, network, reports } };
     } catch { return { native, online: null }; }
   }, [features, manager]);
   useEffect(() => {

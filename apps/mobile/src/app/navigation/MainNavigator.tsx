@@ -1,16 +1,17 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Keyboard, Pressable, View } from 'react-native';
 import {
   NavigationContainer,
   DarkTheme,
   DefaultTheme,
+  createNavigationContainerRef,
 } from '@react-navigation/native';
 import {
   createBottomTabNavigator,
   type BottomTabBarProps,
 } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import type { MainStackParams } from './navigation.types';
+import type { MainStackParams, MainTabParams } from './navigation.types';
 import { EditProfileScreen } from '../../features/profile/screens/EditProfileScreen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -31,7 +32,10 @@ import { NotchedTabSurface } from '../../shared/components/NotchedTabSurface';
 import { navigationColors } from '../../shared/preferences/palette';
 import { FeatureRuntimeProvider } from '../FeatureRuntimeProvider';
 import { IntegratedChatScreen, IntegratedDocumentsScreen } from '../IntegratedFeatureScreens';
-const Tabs = createBottomTabNavigator();
+import { PushOpenRouter } from '../../features/notifications/services/push-open';
+import { PushTargetProvider, usePushTarget } from '../../features/notifications/PushTargetProvider';
+import { useFeedback } from '../../shared/feedback/FeedbackProvider';
+const Tabs = createBottomTabNavigator<MainTabParams>();
 const Stack = createNativeStackNavigator<MainStackParams>();
 const names = {
   Chat: ['Chat', 'Chat'],
@@ -192,32 +196,51 @@ function BottomTabs({ state, navigation }: BottomTabBarProps) {
   );
 }
 export function MainNavigator() {
-  return <FeatureRuntimeProvider><MainNavigationContent /></FeatureRuntimeProvider>;
+  return <FeatureRuntimeProvider><PushTargetProvider><MainNavigationContent /></PushTargetProvider></FeatureRuntimeProvider>;
 }
 function MainNavigationContent() {
   const theme = useTheme(),
     insets = useSafeAreaInsets(),
     [notification, setNotification] = useState(false),
-    { t } = usePreferences();
+    { t } = usePreferences(),
+    feedback = useFeedback(),
+    pushTarget = usePushTarget(),
+    navigationRef = useMemo(() => createNavigationContainerRef<MainStackParams>(), []),
+    pendingDocuments = useRef(false);
+  const openDocuments = () => {
+    if (navigationRef.isReady()) navigationRef.navigate('MainTabs', { screen: 'Documents' });
+    else pendingDocuments.current = true;
+  };
+  // Latest handlers for long-lived listeners (language can change while subscribed).
+  const handlers = useRef({ openDocuments, focus: pushTarget.focus, notice: (message: string) => feedback.show(message, 'info'), t });
+  handlers.current = { openDocuments, focus: pushTarget.focus, notice: (message: string) => feedback.show(message, 'info'), t };
   useEffect(() => {
     void refreshPushRegistration().catch(() => {});
     const rotation = Notifications.addPushTokenListener(() => {
       void refreshPushRegistration().catch(() => {});
     });
-    // Payload IDs are not authorization: no automatic document read or calendar write.
-    const sub = Notifications.addNotificationResponseReceivedListener(() =>
-      setNotification(true),
+    // Payload IDs are not authorization: focus only a job this session holds, refetched with owner checks.
+    const router = new PushOpenRouter({
+      open: (target) => { handlers.current.focus(target.jobId); handlers.current.openDocuments(); },
+      ready: () => handlers.current.notice(handlers.current.t(
+        'A cloud result is ready. Open Documents to view it.',
+        'Kết quả xử lý cloud đã sẵn sàng. Mở Tài liệu để xem.',
+      )),
+      generic: () => setNotification(true),
+    });
+    const sub = Notifications.addNotificationResponseReceivedListener((response) =>
+      router.response(response.notification.request.identifier, response.notification.request.content.data),
     );
     void Notifications.getLastNotificationResponseAsync()
       .then((response) => {
         if (response) {
-          setNotification(true);
+          router.response(response.notification.request.identifier, response.notification.request.content.data);
           void Notifications.clearLastNotificationResponseAsync();
         }
       })
       .catch(() => {});
-    const foreground = Notifications.addNotificationReceivedListener(() =>
-      setNotification(true),
+    const foreground = Notifications.addNotificationReceivedListener((received) =>
+      router.received(received.request.content.data),
     );
     const app = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
@@ -240,6 +263,10 @@ function MainNavigationContent() {
       }}
     >
       <NavigationContainer
+        ref={navigationRef}
+        onReady={() => {
+          if (pendingDocuments.current) { pendingDocuments.current = false; openDocuments(); }
+        }}
         theme={{
           ...(theme.dark ? DarkTheme : DefaultTheme),
           colors: {
