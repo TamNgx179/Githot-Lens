@@ -4,7 +4,10 @@ import { usePreferences } from '../../../shared/preferences/PreferencesProvider'
 import { translateAuth } from '../../../shared/preferences/auth-copy';
 import { useTheme } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { authApi, authManager } from '../../../app/auth-runtime';
+import { accountActions, authApi, authManager } from '../../../app/auth-runtime';
+import { AccountCleanupError } from '../../profile/services/delete-account';
+import { StaleSessionError } from '../services/session-manager';
+import { useFeedback } from '../../../shared/feedback/FeedbackProvider';
 import { authMessage, authFieldErrors, readAuthAction, validateAuthFields, showAuthenticatedHome, type AuthField, type AuthFieldErrors } from '../services/auth-flow';
 import { MainNavigator } from '../../../app/navigation/MainNavigator';
 import { signInWithGoogle } from '../services/google-sign-in';
@@ -76,6 +79,7 @@ function SessionScreen() {
 }
 function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { profile: UserProfile | null; sessionStatus: string; actionUrl?: string | null; onActionHandled?: () => void }) {
   const theme = useTheme();
+  const feedback = useFeedback(), { t } = usePreferences();
   const layout = useResponsiveLayout();
   const [keyboardOpen, setKeyboardOpen] = useState(Keyboard.isVisible());
   useEffect(() => {
@@ -118,10 +122,17 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
     lock.current = true; setBusy(true); setError('');
     const owner = identity.current;
     try { if (!authApi || !authManager) throw new Error('API_NOT_CONFIGURED'); await action(); }
-    catch (cause) { if (mounted.current && identity.current === owner) {
-      const errors = authFieldErrors(cause);
-      if (Object.keys(errors).length) setFieldErrors(errors); else setError(authMessage(cause));
-    } }
+    catch (cause) {
+      if (cause instanceof StaleSessionError) return;
+      if (cause instanceof AccountCleanupError) {
+        if (cause.canReport()) feedback.show(t('Account deletion confirmed. Local cleanup is incomplete. Reopen the app; do not delete again.', 'Máy chủ đã xác nhận xóa tài khoản. Chưa dọn xong dữ liệu hoặc phiên trên máy. Hãy mở lại app, không cần xóa lại.'), 'info');
+        return;
+      }
+      if (mounted.current && identity.current === owner) {
+        const errors = authFieldErrors(cause);
+        if (Object.keys(errors).length) setFieldErrors(errors); else setError(authMessage(cause));
+      }
+    }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   };
   useEffect(() => {
@@ -161,10 +172,15 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
         if (!linkToken) { setError('Open the reset link from your email first.'); return; }
         await authApi!.resetPassword(linkToken, password); await authManager!.logout(); changeMode('login'); onActionHandled?.(); setNotice('Password updated. Please sign in again.');
       }
-      if (mode === 'change' || mode === 'delete') {
+      if (mode === 'delete') {
+        if (!accountActions) throw new Error('API_NOT_CONFIGURED');
+        await accountActions.deleteAccount({ hasPassword: hasPassword === true, currentPassword: current },
+          () => feedback.show(t('Account deleted.', 'Đã xóa tài khoản.')));
+      }
+      if (mode === 'change') {
         const proof = { currentPassword: current };
-        await authManager!.authorized(token => mode === 'change' ? authApi!.changePassword({ ...proof, newPassword: password }, token) : authApi!.deleteAccount(proof, token));
-        await authManager!.logout(); changeMode('login'); setNotice(mode === 'change' ? 'Password updated. Please sign in again.' : 'Your current account data has been deleted.');
+        await authManager!.authorized(token => authApi!.changePassword({ ...proof, newPassword: password }, token));
+        await authManager!.logout(); changeMode('login'); setNotice('Password updated. Please sign in again.');
       }
       setPassword(''); setConfirm(''); setCurrent(''); setReauthToken('');
     });

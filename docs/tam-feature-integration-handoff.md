@@ -70,3 +70,17 @@ Kiểm tra ngày 23/10/2026 trên base `68fcdf7` + working diff của nhánh nà
 Metro và máy ảo được để chạy để chủ dự án xem. Container test đã được runner tự dọn; stack local trước đó được giữ và cập nhật. Cảnh báo Gradle deprecated APIs/Expo patch update và npm báo 1 moderate vulnerability trong dependency tree của Docker build vẫn được ghi nhận; không tự nâng phiên bản hoặc chạy audit fix ngoài phạm vi.
 
 Live AI/VPS, Google writes, benchmark thiết bị thật và bài kiểm định relevance của Phát chưa nằm trong bằng chứng này. Chưa có project e2e/device automation hoàn chỉnh. Không gọi phần này là production-ready hoặc đã triển khai tính năng mới lên VPS. Trạng thái xuất bản nhánh sẽ được xác nhận riêng sau CP2; tài liệu không khẳng định đã commit/push/merge.
+
+## Bổ sung Tâm tuần 4 — Part 4 Auth/Profile (08/11/2026)
+
+STORE-RULES: reviewed. Nền `c0f0e69`, nhánh `week4-tam`. Chỉ nối vòng đời xóa tài khoản; giữ các phần tuần 4 trước đó. Chưa xuất bản/deploy bản bổ sung này.
+
+Trước đây root `authApi.deleteAccount` tự đăng xuất và dọn local ngay trong callback `SessionManager.authorized`. Vì đăng xuất đổi mã phiên, bộ kiểm tra phiên coi chính phản hồi thành công là `SESSION_CHANGED`, làm mất thông báo xác nhận. API giờ chỉ làm request; root `accountActions` điều phối chung cho Profile và đường Auth dự phòng: nhận `{ok:true}` → thông báo một lần → vô hiệu phiên → dọn dữ liệu đúng chủ sở hữu. Không nới kiểm tra phiên hay chính sách backend, không thêm Google consent/scopes.
+
+Lỗi mạng/phản hồi không xác nhận không được coi là đã xóa, không dọn local và không tự gửi lại DELETE. Cơ chế refresh đúng một lần sau 401 hiện có được giữ. Hai thao tác đồng thời dùng chung khóa. Phản hồi hoặc lỗi đến sau khi đổi tài khoản/mã phiên không được đăng xuất phiên mới hay hiện thông báo cũ. Server đã xác nhận nhưng SecureStore/SQLite lỗi thì hiển thị thông tin dọn local chưa hoàn tất, không báo thành xóa trên server thất bại.
+
+Dọn local dùng hàng đợi ghi và journal sẵn có của `LocalFeatureRuntime`, chỉ xóa documents/chat/cloud references của owner đã xác nhận; giữ owner khác, tùy chọn cài đặt và sự kiện lịch trên máy. Journal đã ghi được sẽ được xử lý khi runtime khởi tạo lại. Nếu ghi journal thất bại thì chưa có bảo đảm tự khôi phục. Nếu cùng owner đăng nhập bằng phiên mới trong lúc chờ phản hồi cũ, hoãn dọn để tránh xóa dữ liệu của phiên mới; chưa có marker bền mới cho nhánh này. Mất phản hồi mạng cũng không chứng minh server chưa xóa. Đây là các giới hạn cần lưu ý khi hỗ trợ người dùng.
+
+Kiểm tra cục bộ: `npm run mobile:check` đạt TypeScript, 77 suites logic/746 tests và 24 suites UI/310 tests; sau ba ca biên cuối, TypeScript và 7 suites logic liên quan/55 tests chạy lại đạt. Có test actual root module, SessionManager và HTTP client với biên mạng giả; SQLite thật trong bộ nhớ; UI Auth/Profile/FeedbackProvider được render, xác nhận bằng nút/text. Các ca gồm đổi phiên khi phản hồi đến muộn, chống bấm trùng, proof mật khẩu, EN/VN, thông báo còn sau khi đóng Profile, lỗi SecureStore, journal/SQLite và khôi phục runtime. Không xóa tài khoản của người dùng trên máy ảo.
+
+`npm run api:build`, backend 23 suites/391 tests với Mongo replica set và Redis kiểm thử cô lập, dev scripts 24 tests, policy 3 tests và static rules đều đạt. Không sửa backend, module AI/OCR của Thanh/Phát, env, schema, deadline hoặc CI/deploy. Thay đổi chỉ TypeScript nên không yêu cầu build native mới; kiểm thử trên đây không phải nghiệm thu xóa tài khoản thật hoặc provider/VPS.

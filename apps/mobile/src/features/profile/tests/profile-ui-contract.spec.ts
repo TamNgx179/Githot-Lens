@@ -44,7 +44,7 @@ describe('Profile UI contract', () => {
     expect(dialog).toContain('hiddenConfirm');
     expect(dialog).toContain("(action === 'password' && !hasPassword)");
     expect(dialog).toContain("(hasPassword || action === 'delete')");
-    expect(dialog).toContain('deleteOwnAccount');
+    // Account deletion wiring/proof is exercised through the rendered dialog in account-lifecycle.ui.spec.tsx.
     expect(dialog).not.toContain('not available yet');
   });
   it('keeps edit-profile copy minimal without removing validation or read-only email', () => {
