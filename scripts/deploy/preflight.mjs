@@ -47,6 +47,12 @@ export function composeIssues(config, { edge = 'caddy' } = {}) {
     const leaked = Object.keys(environment).filter(key => key !== PREFLIGHT_MARKER && !COMPOSE_SET_KEYS.has(key));
     if (leaked.length) issues.push(`${name} còn nạp env dev (apps/backend/.env); dùng env_file: !override (${leaked.length} biến)`);
   }
+  const codexMount = codexSecretMount(backend);
+  if (codexMount && services.worker) {
+    const workerMount = codexSecretMount(services.worker);
+    if (!workerMount || workerMount.source !== codexMount.source) issues.push(`worker thiếu mount Codex ${CODEX_SECRET_TARGET} giống backend (worker gọi AI)`);
+    else if (workerMount.read_only) issues.push('worker phải mount Codex read-write như backend (refresh token xoay vòng)');
+  }
   if (!JSON.stringify(services.redis?.command ?? '').includes('--requirepass')) issues.push('redis cần --requirepass');
   const caddy = services.caddy;
   if (loopback) {
@@ -68,6 +74,12 @@ export function composeIssues(config, { edge = 'caddy' } = {}) {
     if (name !== 'caddy' && name !== 'backend-candidate' && service.ports?.length && !PRIVATE_SERVICES.includes(name) && name !== 'backend') issues.push(`${name} không được publish port`);
   }
   return issues;
+}
+
+const CODEX_SECRET_TARGET = '/run/secrets/codex';
+
+function codexSecretMount(service) {
+  return (service?.volumes ?? []).find(volume => volume?.target === CODEX_SECRET_TARGET);
 }
 
 export function parseEnv(text) {
