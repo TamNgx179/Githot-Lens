@@ -173,8 +173,20 @@ export class CalendarWorkerRuntime {
       const base = `calendars/${encodeURIComponent(job.calendarId)}/events`;
       if (job.kind === 'watch') {
         if (!this.webhook) throw new CalendarFailure('WEBHOOK_UNAVAILABLE');
-        await this.webhook.watch(c, call);
-        await this.calendar.jobs.updateOne(filter, { $set: { state: 'done' }, $unset: { lease: 1, leaseUntil: 1 } });
+        const watchOwner = async () => {
+          await this.assertOwner();
+          if (!await this.calendar.jobs.exists({ ...filter, leaseUntil: { $gt: new Date() } })) throw new CalendarFailure('JOB_LEASE_LOST');
+        };
+        await this.webhook.watch(c, call, watchOwner);
+        await watchOwner();
+        await this.calendar.db.transaction(async session => {
+          const live = await this.calendar.connections.updateOne({ userId: job.userId, generation: job.generation, calendarId: job.calendarId,
+            status: 'connected', lease, leaseUntil: { $gt: new Date() } }, { $inc: { generation: 0 } }, { session });
+          if (!live.matchedCount) throw new CalendarFailure('CONNECTION_CHANGED');
+          const done = await this.calendar.jobs.updateOne({ ...filter, leaseUntil: { $gt: new Date() } },
+            { $set: { state: 'done' }, $unset: { lease: 1, leaseUntil: 1 } }, { session });
+          if (!done.matchedCount) throw new CalendarFailure('JOB_LEASE_LOST');
+        });
       } else if (job.kind === 'delete') {
         let absent = false;
         try {

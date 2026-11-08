@@ -14,6 +14,8 @@ import { GoogleCalendarTransport, readGoogleJson } from '../src/features/calenda
 import { CalendarQuota } from '../src/features/calendar/calendar.quota.js';
 import { CalendarWorkerRuntime } from '../src/features/calendar/calendar.worker.js';
 import { CalendarWebhook } from '../src/features/calendar/calendar.webhook.js';
+import { calendarModels } from '../src/features/calendar/calendar.persistence.js';
+import type { Schema } from 'mongoose';
 import { DocumentJobHandlerRegistry } from '../src/features/document-jobs/index.js';
 import { CalendarFailure, classifyGoogle, reconcileDelay, recoveryDelay } from '../src/features/calendar/calendar.policy.js';
 import type { CalendarWriteDto } from '../src/features/calendar/calendar.dto.js';
@@ -23,6 +25,7 @@ const event = (id = 'event1') => ({ id, summary: 'Synthetic meeting', etag: '"ve
 describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
   let app: INestApplication, mongo: MongoMemoryReplSet, service: CalendarService, quota: CalendarQuota, webhook: CalendarWebhook;
   let worker: CalendarWorkerRuntime | undefined, authRuntime: ReturnType<typeof configureApp>;
+  let afterChannelRead: ((document: any) => Promise<void>) | undefined;
   let failure: CalendarFailure | undefined, handler: ((path: string, method: string, body?: any) => Promise<any>) | undefined;
   const calls: { path: string; method: string; body?: any; etag?: string; cost: number }[] = [], provider = new Map<string, any>();
   const config = Object.assign(new CalendarConfig(), { enabled: true, clientId: 'synthetic-client', clientSecret: 'synthetic-secret',
@@ -55,6 +58,11 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     if (!process.env.CALENDAR_TEST_REDIS_URL || process.env.CALENDAR_TEST_ISOLATED !== 'true') throw new Error('Run npm run api:test with its isolated Redis runner.');
     mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 }, binary: { version: '7.0.24' } });
     const auth = Object.assign(new Configuration(), { mongoUri: mongo.getUri('lens_calendar_test'), jwtSecret: randomBytes(48).toString('base64url') });
+    // A test-only schema observation barrier, not a mocked service/query: after an actual
+    // Mongo read, a controlled concurrent Mongo writer can invalidate that exact snapshot.
+    (calendarModels.find(model => model.name === 'CalendarChannel')!.schema as Schema).post('findOne', async (document: any) => {
+      if (afterChannelRead) await afterChannelRead(document);
+    });
     const module = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(Configuration).useValue(auth)
       .overrideProvider(CalendarConfig).useValue(config).overrideProvider(GoogleCalendarTransport).useValue(transport).compile();
     app = module.createNestApplication({ logger: false }); authRuntime = configureApp(app, auth); await app.init();
@@ -63,6 +71,7 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
   });
   afterAll(async () => { await worker?.stop(); await app?.close(); await mongo?.stop(); });
   beforeEach(async () => {
+    afterChannelRead = undefined;
     Object.assign(config, { webhookUrl: '', enabled: true, projectPerMinute: 10000, connectionPerMinute: 1000 });
     await worker?.stop(); worker = undefined;
     await Promise.all([service.jobs.deleteMany({}), service.connections.deleteMany({}), service.cache.deleteMany({}), service.attempts.deleteMany({}), webhook.channels.deleteMany({})]);
@@ -261,7 +270,21 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     const end = Date.now() + timeout;
     while (Date.now() < end) { const job = await service.jobs.findById(id).select('+pageToken +baseSyncToken'); if (job?.state === target) return job;
       await new Promise(resolve => setTimeout(resolve, 20)); }
-    throw new Error('Expected job state ' + target);
+    const failed = await service.jobs.findById(id);
+    throw new Error(`Expected job state ${target}; actual=${failed?.state}, kind=${failed?.kind}, code=${failed?.error}`);
+  }
+  async function scheduledDone(id: string) {
+    const end = Date.now() + 10000;
+    // tick snapshots its due cutoff before inserting jobs. The following tick dispatches
+    // newly inserted work; calling it here avoids waiting a real 60s scheduler interval.
+    while (Date.now() < end) {
+      await worker!.tick();
+      const job = await service.jobs.findById(id);
+      if (job?.state === 'done') return job;
+      if (['failed', 'cancelled', 'paused'].includes(job?.state || '')) throw new Error(`Scheduler ${job?.kind}: ${job?.state}/${job?.error}`);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    return state(id, 'done', 1);
   }
   async function jobFor(a: any, kind: 'sync' | 'view', payload?: object) {
     const c = await service.current(a.user.id); return service.jobs.create(service.makeJob(c, kind, payload));
@@ -345,7 +368,12 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
     const a = await account(); await connect(a); await startWorker();
     const refreshed = await post('sync', a.accessToken, { startDate: '2026-10-12', endDate: '2026-10-19' }); await state(refreshed.body.syncJob.id, 'done', 3000);
+    // Job completion is committed before the worker's finally releases its connection lease.
+    // Install this synthetic watch only after that real lifecycle has finished.
+    const idleUntil = Date.now() + 3000;
+    while ((await service.current(a.user.id)).lease && Date.now() < idleUntil) await new Promise(resolve => setTimeout(resolve, 10));
     const c = await service.current(a.user.id); let headers: Record<string, string> = {};
+    expect(c.lease).toBeUndefined();
     await webhook.watch(c, async (_path, _method, body: any) => { headers = { 'x-goog-channel-id': body.id, 'x-goog-channel-token': body.token, 'x-goog-resource-id': 'resource-now', 'x-goog-resource-state': 'exists' }; return { resourceId: 'resource-now', expiration: String(Date.now() + 86400000) }; });
     await service.connections.updateOne({ userId: a.user.id }, { $set: { cooldownUntil: new Date(0) } });
     handler = async () => ({ items: [], nextSyncToken: 'after-external-delete' });
@@ -683,6 +711,173 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     const renewCalls: string[] = [];
     await webhook.watch(c, async (path, _method, body: any) => { renewCalls.push(path); return path === 'channels/stop' ? {} : { resourceId: 'resource2', expiration: String(Date.now() + 86400000) }; });
     expect(renewCalls).toContain('channels/stop');
+  });
+  it('uses actual provider expiration, rotates unique channels and schedules short lifetimes before expiry', async () => {
+    Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
+    const a = await account(); await connect(a); const c = await service.current(a.user.id);
+    const ids: string[] = [], stops: string[] = [];
+    const expiration = Date.now() + 7_200_000;
+    await webhook.watch(c, async (path, _method, body: any) => {
+      ids.push(body.id); return { resourceId: 'shared-resource', expiration: String(expiration) };
+    });
+    expect((await service.current(a.user.id)).watchDueAt?.getTime()).toBe(expiration - 3_600_000);
+    const shortExpiration = Date.now() + 30_000;
+    await webhook.watch(c, async (path, _method, body: any) => {
+      if (path === 'channels/stop') { stops.push(body.id); return {}; }
+      ids.push(body.id); return { resourceId: 'shared-resource', expiration: shortExpiration };
+    });
+    expect(ids[0]).not.toBe(ids[1]); expect(stops).toEqual([ids[0]]);
+    const latest = await webhook.channels.findById(ids[1]);
+    expect(latest?.expiresAt.getTime()).toBe(shortExpiration);
+    const due = (await service.current(a.user.id)).watchDueAt!.getTime();
+    expect(due).toBeGreaterThan(Date.now()); expect(due).toBeLessThan(shortExpiration);
+  });
+  it('rejects malformed/expired replacement metadata without replacing a valid watch or stopping it', async () => {
+    Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
+    const a = await account(); await connect(a); const c = await service.current(a.user.id);
+    await webhook.watch(c, async () => ({ resourceId: 'old-valid', expiration: String(Date.now() + 86_400_000) }));
+    const due = (await service.current(a.user.id)).watchDueAt!.getTime();
+    const invalid = [null, {}, { resourceId: 123 }, { resourceId: {} }, { resourceId: ' ' }, { resourceId: 'x'.repeat(1025) },
+      { resourceId: 'bad\nresource' }, ...['NaN', '-1', '', ' ', '1.5', '1e15', '9007199254740991', '8640000000000001',
+        Date.now()-1000, Infinity, true, null, {}].map(expiration=>({ resourceId: 'new', expiration }))];
+    for (const override of invalid) {
+      const paths: string[] = [];
+      await expect(webhook.watch(c, async path => { paths.push(path); return override === null ? null
+        : { expiration: String(Date.now()+86_400_000), ...override }; })).rejects.toMatchObject({ code: 'PROVIDER_INVALID' });
+      expect(paths.some(path=>path==='channels/stop')).toBe(false);
+      expect((await service.current(a.user.id)).watchDueAt!.getTime()).toBe(due);
+      expect(await webhook.channels.countDocuments({ active: true })).toBe(1);
+      expect((await webhook.channels.findOne({ active: true }))?.resourceId).toBe('old-valid');
+    }
+  });
+  it.each(['disconnect', 'generation', 'calendar', 'lease'] as const)('refuses late watch completion after %s changes at the provider boundary', async change => {
+    Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
+    const a = await account(); await connect(a);
+    if (change === 'lease') await service.connections.updateOne({ userId: a.user.id }, { $set: { lease: 'original', leaseUntil: new Date(Date.now()+60_000) } });
+    const c = await service.current(a.user.id); const paths: string[] = [];
+    await expect(webhook.watch(c, async path => {
+      paths.push(path);
+      if (change === 'disconnect') await service.disconnect(a.user.id);
+      if (change === 'generation') await service.connections.updateOne({ userId: a.user.id }, { $inc: { generation: 1 } });
+      if (change === 'calendar') await service.connections.updateOne({ userId: a.user.id }, { $set: { calendarId: 'changed' } });
+      if (change === 'lease') await service.connections.updateOne({ userId: a.user.id }, { $set: { lease: 'replacement' } });
+      return { resourceId: 'late', expiration: String(Date.now()+86_400_000) };
+    })).rejects.toMatchObject({ code: 'CONNECTION_CHANGED' });
+    expect(await webhook.channels.countDocuments({ active: true })).toBe(0);
+    expect((await service.connections.findOne({ userId: a.user.id }))?.watchDueAt).toBeUndefined();
+    expect(paths).toHaveLength(1); expect(paths[0]).toContain('/events/watch');
+  });
+  it('refuses an already stale connection before creating a pending channel or calling Google', async () => {
+    Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
+    const a = await account(); await connect(a); const c = await service.current(a.user.id);
+    await service.disconnect(a.user.id); let invoked = false;
+    await expect(webhook.watch(c, async () => { invoked = true; return {}; })).rejects.toMatchObject({ code: 'CONNECTION_CHANGED' });
+    expect(invoked).toBe(false); expect(await webhook.channels.countDocuments({})).toBe(0);
+  });
+  it('retains valid overlap if stopping the old provider channel fails', async () => {
+    Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
+    const a = await account(); await connect(a); const c = await service.current(a.user.id);
+    await webhook.watch(c, async () => ({ resourceId: 'old', expiration: String(Date.now()+86_400_000) }));
+    await webhook.watch(c, async path => {
+      if (path === 'channels/stop') throw new CalendarFailure('PROVIDER_TEMPORARY');
+      return { resourceId: 'new', expiration: String(Date.now()+86_400_000) };
+    });
+    expect(await webhook.channels.countDocuments({ active: true })).toBe(2);
+    expect((await service.current(a.user.id)).watchDueAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(calls.some(call=>call.method==='DELETE')).toBe(false);
+  });
+  it.each(['expired', 'inactive', 'generation'] as const)('rejects %s notification bindings even before Mongo TTL removes them', async change => {
+    Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
+    const a = await account(); await connect(a); const c = await service.current(a.user.id);
+    let headers: Record<string,string> = {};
+    await webhook.watch(c, async (_path,_method,body:any) => {
+      headers = { 'x-goog-channel-id': body.id, 'x-goog-channel-token': body.token, 'x-goog-resource-id': 'source', 'x-goog-resource-state': 'exists' };
+      return { resourceId: 'source', expiration: String(Date.now()+86_400_000) };
+    });
+    if (change === 'expired') await webhook.channels.updateOne({ _id: headers['x-goog-channel-id'] }, { $set: { expiresAt: new Date(Date.now()-1000) } });
+    if (change === 'inactive') await webhook.channels.updateOne({ _id: headers['x-goog-channel-id'] }, { $set: { active: false } });
+    if (change === 'generation') await service.connections.updateOne({ userId: a.user.id }, { $inc: { generation: 1 } });
+    const before = await service.connections.findOne({ userId: a.user.id });
+    await request(app.getHttpServer()).post('/v1/integrations/google-calendar/webhook').set(headers).expect(404);
+    expect((await service.connections.findOne({ userId: a.user.id }))?.nextSyncAt).toEqual(before?.nextSyncAt);
+    expect(await service.jobs.countDocuments({})).toBe(0);
+  });
+  it.each(['expired', 'inactive'] as const)('rechecks %s binding inside the transaction after a successful authentication read', async change => {
+    Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
+    const a = await account(); await connect(a); const c = await service.current(a.user.id);
+    let headers: Record<string,string> = {};
+    await webhook.watch(c, async (_path,_method,body:any) => {
+      headers = { 'x-goog-channel-id': body.id, 'x-goog-channel-token': body.token, 'x-goog-resource-id': 'concurrent', 'x-goog-resource-state': 'exists' };
+      return { resourceId: 'concurrent', expiration: String(Date.now()+86_400_000) };
+    });
+    const before = await service.connections.findOne({ userId: a.user.id });
+    let invalidated = false;
+    afterChannelRead = async document => {
+      if (document?._id !== headers['x-goog-channel-id']) return;
+      afterChannelRead = undefined; // Only this authentication snapshot; actual writes remain real.
+      expect(document.active).toBe(true); expect(document.expiresAt.getTime()).toBeGreaterThan(Date.now());
+      await webhook.channels.collection.updateOne({ _id: document._id }, { $set: change === 'expired'
+        ? { expiresAt: new Date(Date.now()-1000) } : { active: false } });
+      invalidated = true;
+    };
+    try { await request(app.getHttpServer()).post('/v1/integrations/google-calendar/webhook').set(headers).expect(404); }
+    finally { afterChannelRead = undefined; }
+    expect(invalidated).toBe(true);
+    expect((await service.connections.findOne({ userId: a.user.id }))?.nextSyncAt).toEqual(before?.nextSyncAt);
+    expect(await service.jobs.countDocuments({})).toBe(0);
+  });
+  it.each(['singleton', 'job'] as const)('does not publish watch success after real %s lease loss while Google is in flight', async change => {
+    const a = await account(); await connect(a); await startWorker();
+    Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
+    let entered!: () => void, release!: () => void;
+    const waiting = new Promise<void>(resolve=>{ entered=resolve; }), held = new Promise<void>(resolve=>{ release=resolve; });
+    handler = async path => { if (path.endsWith('/events/watch')) { entered(); await held; return { resourceId: 'lost-lease', expiration: String(Date.now()+86_400_000) }; } return {}; };
+    const c = await service.current(a.user.id); const job = await service.jobs.create(service.makeJob(c,'watch'));
+    const running = worker!.process(job._id);
+    await waiting;
+    try {
+      if (change === 'singleton') await (await quota.connect()).set('lens-worker:singleton','replacement-owner','PX',45_000);
+      else await service.jobs.updateOne({ _id: job._id }, { $set: { lease: 'replacement-job-lease' } });
+    } finally { release(); }
+    await running;
+    expect((await service.jobs.findById(job._id))?.state).not.toBe('done');
+    expect((await service.current(a.user.id)).watchDueAt).toBeUndefined();
+    expect(await webhook.channels.countDocuments({ active: true })).toBe(0);
+    expect(calls.filter(call=>call.method==='POST').every(call=>call.path.endsWith('/events/watch'))).toBe(true);
+  });
+  it('renews only due watches and reconciles missed hints with finite next due time and no event writes', async () => {
+    const a = await account(); await connect(a); await startWorker();
+    Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
+    handler = async path => path.endsWith('/events/watch') ? { resourceId: 'scheduled', expiration: String(Date.now()+86_400_000) }
+      : { items: [event('external-after-missed-hint')], nextSyncToken: 'reconciled' };
+    const before = Date.now();
+    await service.connections.updateOne({ userId: a.user.id }, { $set: { nextSyncAt: new Date(before-1000), watchDueAt: new Date(before-1000) } });
+    await worker!.tick();
+    const jobs = await service.jobs.find({ userId: a.user.id });
+    expect(jobs.filter(job=>job.kind==='sync')).toHaveLength(1); expect(jobs.filter(job=>job.kind==='watch')).toHaveLength(1);
+    for (const job of jobs) await scheduledDone(job._id);
+    const c = await service.current(a.user.id);
+    expect(c.syncToken).toBe('reconciled'); expect(c.watchDueAt!.getTime()).toBeGreaterThan(before);
+    expect(c.nextSyncAt!.getTime()).toBeGreaterThanOrEqual(before+675_000);
+    expect(c.nextSyncAt!.getTime()).toBeLessThanOrEqual(Date.now()+1_125_000);
+    await worker!.tick(); expect(await service.jobs.countDocuments({ userId: a.user.id })).toBe(jobs.length);
+    expect(calls.every(call=>call.method==='GET'||call.path.endsWith('/events/watch'))).toBe(true);
+  });
+  it('keeps a webhook dirty hint while sync runs and schedules a follow-up pass after it finishes', async () => {
+    const a = await account(); await connect(a); await startWorker();
+    Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
+    const c = await service.current(a.user.id); let headers: Record<string,string> = {};
+    await webhook.watch(c, async (_path,_method,body:any) => { headers = { 'x-goog-channel-id': body.id, 'x-goog-channel-token': body.token,
+      'x-goog-resource-id': 'dirty', 'x-goog-resource-state': 'exists' }; return { resourceId: 'dirty', expiration: String(Date.now()+86_400_000) }; });
+    const running = await service.jobs.create({ ...service.makeJob(c,'sync'), state:'running', lease:'synthetic-inflight', leaseUntil:new Date(Date.now()+60_000) });
+    await webhook.receive(headers); await webhook.receive(headers); await worker!.tick();
+    expect(await service.jobs.countDocuments({ userId:a.user.id, kind:'sync' })).toBe(1);
+    expect((await service.current(a.user.id)).nextSyncAt!.getTime()).toBeLessThanOrEqual(Date.now());
+    await service.jobs.updateOne({ _id:running._id }, { $set:{state:'done'} });
+    await worker!.tick();
+    const next = await service.jobs.findOne({ userId:a.user.id, kind:'sync', _id:{$ne:running._id} });
+    expect(next).toBeTruthy(); await scheduledDone(next!._id);
+    expect(calls.every(call=>call.method==='GET')).toBe(true);
   });
   it('refreshes the current agenda after a bound external-change webhook without any event write', async () => {
     Object.assign(config, { webhookUrl: 'https://calendar.example/v1/integrations/google-calendar/webhook' });
