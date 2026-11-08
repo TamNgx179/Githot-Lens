@@ -12,6 +12,13 @@ const ctx = (patch: Partial<JobExecutionContext> = {}): JobExecutionContext => (
   deadline: Date.now() + 5000, inputFingerprint: 'a'.repeat(64), signal: new AbortController().signal, assertCurrent: async () => {}, checkpoint: async () => {},
   purpose: 'calendar-draft', referenceTime: reference, timezone: 'Asia/Ho_Chi_Minh', ...patch });
 describe('calendar document processor contract', () => {
+  it('preserves a bounded JSON failure code instead of losing the extraction failure cause', async () => {
+    const handler = createCalendarDocumentHandler({ providerInfo: { id: 'gemini', model: 'test' }, async *stream() {
+      yield { type: 'delta' as const, text: 'not JSON: synthetic private provider content' };
+      yield { type: 'complete' as const, finishReason: 'stop' as const, model: 'test' };
+    } } as any);
+    await expect(handler.run(input, ctx())).rejects.toMatchObject({ code: 'CALENDAR_OUTPUT_JSON_INVALID' });
+  });
   it('checks exact UTF8 source hashes and rejects reordered/duplicate pages or unknown fields', () => {
     expect(parseCalendarDocumentInput({ text: JSON.stringify(input) })).toEqual(input);
     for (const v of [{ ...input, ownerId: 'other' }, { ...input, pages: [...input.pages, ...input.pages] },
@@ -53,5 +60,15 @@ describe('calendar document processor contract', () => {
     let calls = 0;
     const handler = createCalendarDocumentHandler({ providerInfo: { id: 'codex', model: 'changed' }, async *stream() { calls++; } } as any);
     await expect(handler.run(input, ctx())).rejects.toThrow('PROVIDER_CONSENT_CHANGED'); expect(calls).toBe(0);
+  });
+  it('distinguishes invalid schema, exact-source mismatch and broken streams without accepting any of them', async () => {
+    expect(() => bindCalendarCandidates({ drafts: [], truncated: 'false' }, input, reference, 'UTC', 'gemini', 'test'))
+      .toThrow('CALENDAR_OUTPUT_SCHEMA_INVALID');
+    const wrong = raw(); wrong.drafts[0].sourceRefs[0].start = 1;
+    expect(() => bindCalendarCandidates(wrong, input, reference, 'UTC', 'gemini', 'test')).toThrow('CALENDAR_SOURCE_REF_INVALID');
+    const handler = createCalendarDocumentHandler({ providerInfo: { id: 'gemini', model: 'test' }, async *stream() {
+      yield { type: 'delta', text: '{}' };
+    } } as any);
+    await expect(handler.run(input, ctx())).rejects.toMatchObject({ code: 'CALENDAR_STREAM_INVALID' });
   });
 });

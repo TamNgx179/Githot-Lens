@@ -160,6 +160,7 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
     });
     try { await jobs.process(snapshot.jobId, async () => {}); } finally { fault.mockRestore(); }
     expect(await jobs.status(a.user.id, snapshot.jobId)).toMatchObject({ state: 'succeeded' });
+    expect((await jobs.jobs.findOne({ _id: snapshot.jobId }))).not.toHaveProperty('diagnostic');
     await jobs.process(snapshot.jobId, async () => {}); expect(handlerCalls).toBe(1);
     expect(await jobs.connection.db!.collection('document_job_completions').countDocuments({ jobId: snapshot.jobId })).toBe(1);
   });
@@ -183,6 +184,105 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
       await expect(jobs.create(a.user.id, input)).rejects.toMatchObject({ status: 503 });
     } finally { if (previous === undefined) delete process.env.LENS_DOCUMENT_CALENDAR_ENABLED; else process.env.LENS_DOCUMENT_CALENDAR_ENABLED = previous;
       if (provider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = provider; }
+  });
+  it.each([
+    ['json', 'CALENDAR_OUTPUT_JSON_INVALID'], ['schema', 'CALENDAR_OUTPUT_SCHEMA_INVALID'],
+    ['source', 'CALENDAR_SOURCE_REF_INVALID'], ['consent', 'PROVIDER_CONSENT_CHANGED'],
+    ['provider', 'AI_AUTH_REQUIRED'], ['stream', 'AI_INVALID_OUTPUT'], ['unknown', 'AI_UNAVAILABLE'],
+  ])('persists safe calendar %s diagnosis through the actual queue and owner HTTP boundary', async (scenario, code) => {
+    const a = await account(), b = await account();
+    const previous = process.env.LENS_DOCUMENT_CALENDAR_ENABLED, previousProvider = process.env.AI_PROVIDER;
+    process.env.LENS_DOCUMENT_CALENDAR_ENABLED = 'true'; process.env.AI_PROVIDER = 'codex';
+    try {
+      const source = 'Public meeting 2026-11-15 09:00-10:00'; let calls = 0;
+      const candidate = { title: 'Public meeting', date: '2026-11-15', start: '09:00', end: '10:00',
+        endDate: '2026-11-15', allDay: false, sourceRefs: [{ page: 1, quote: source, start: scenario === 'source' ? 1 : 0, end: source.length }] };
+      const provider = { id: 'codex' as const, model: scenario === 'consent' ? 'different-model' : 'synthetic-contract', async *stream() {
+        calls++;
+        if (scenario === 'provider') throw new AiProviderError('AUTH_REQUIRED', 'codex', 'SYNTHETIC_PRIVATE_PROVIDER_BODY');
+        if (scenario === 'unknown') throw Object.assign(new Error('SYNTHETIC_PRIVATE_PROVIDER_BODY'), { code: 'AI_AUTH_REQUIRED' });
+        yield { type: 'delta' as const, text: scenario === 'json' ? 'SYNTHETIC_PRIVATE_PROVIDER_BODY' :
+          JSON.stringify({ drafts: [candidate], truncated: scenario === 'schema' ? 'false' : false }) };
+        yield { type: 'complete' as const, finishReason: scenario === 'stream' ? 'length' as const : 'stop' as const, model: 'synthetic-contract' };
+      } };
+      const gateway = new AiGateway(provider, readAiConfig({ NODE_ENV: 'test', AI_PROVIDER: 'fake' }), new ProviderGate());
+      const registry = new DocumentJobHandlerRegistry(); registry.register(createCalendarDocumentHandler(gateway));
+      const service = new CloudJobsService(jobs.connection, registry);
+      const text = JSON.stringify({ version: 1, documentId: 'synthetic-calendar', documentVersion: 1,
+        provider: { id: 'codex', model: 'synthetic-contract' }, pages: [{ page: 1, text: source, sha256: createHash('sha256').update(source).digest('hex') }] });
+      const input = manifest(text, 1, 'calendar-draft'); input.consentVersion = 'calendar-draft-demo-v1'; input.fingerprint = manifestFingerprint(input);
+      const created = await service.create(a.user.id, input);
+      await service.upload(a.user.id, created.jobId, input.files[0].fileId, Readable.from([text])); await service.submit(a.user.id, created.jobId);
+      await service.dispatch(queue); expect((await service.status(a.user.id, created.jobId)).state).toBe('queued');
+      await service.process(created.jobId, async () => {});
+      const response = await request(app.getHttpServer()).get(`/v1/document-jobs/${created.jobId}`).auth(a.accessToken, { type: 'bearer' }).expect(200);
+      expect(response.body).toMatchObject({ state: 'failed', error: 'JOB_UNAVAILABLE', executions: 1,
+        diagnostic: { version: 1, phase: 'handler', code } });
+      expect(JSON.stringify(response.body)).not.toContain('SYNTHETIC_PRIVATE');
+      expect((await jobs.jobs.findOne({ _id: created.jobId }))?.diagnostic).toEqual({ version: 1, phase: 'handler', code });
+      await request(app.getHttpServer()).get(`/v1/document-jobs/${created.jobId}`).auth(b.accessToken, { type: 'bearer' }).expect(404);
+      await request(app.getHttpServer()).get(`/v1/document-jobs/${created.jobId}`).expect(401);
+      await expect(service.result(a.user.id, created.jobId)).rejects.toMatchObject({ status: 409 });
+      await service.process(created.jobId, async () => {}); expect(calls).toBe(scenario === 'consent' ? 0 : 1);
+      expect(await jobs.connection.db!.collection('document_job_completions').countDocuments({ jobId: created.jobId })).toBe(0);
+      expect(await calendar.jobs.countDocuments({ userId: a.user.id })).toBe(0); expect(calendarCalls).toBe(0);
+    } finally {
+      if (previous === undefined) delete process.env.LENS_DOCUMENT_CALENDAR_ENABLED; else process.env.LENS_DOCUMENT_CALENDAR_ENABLED = previous;
+      if (previousProvider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = previousProvider;
+    }
+  });
+  it('keeps legacy failures readable and filters forged diagnostic storage before HTTP projection', async () => {
+    const a = await account(), { snapshot } = await prepare(a.user.id);
+    await jobs.jobs.updateOne({ _id: snapshot.jobId }, { $set: { state: 'failed', error: 'JOB_UNAVAILABLE' } });
+    expect(await jobs.status(a.user.id, snapshot.jobId)).not.toHaveProperty('diagnostic');
+    for (const diagnostic of [
+      { version: 1, phase: 'handler', code: 'SYNTHETIC_PRIVATE' },
+      { version: 1, phase: 'SYNTHETIC_PRIVATE', code: 'INTERNAL' },
+      { version: 1, phase: 'handler', code: 'INTERNAL', message: 'SYNTHETIC_PRIVATE', stack: 'SYNTHETIC_PRIVATE' },
+    ]) {
+      await jobs.jobs.updateOne({ _id: snapshot.jobId }, { $set: { diagnostic: diagnostic as any } });
+      const response = await request(app.getHttpServer()).get(`/v1/document-jobs/${snapshot.jobId}`).auth(a.accessToken, { type: 'bearer' }).expect(200);
+      expect(JSON.stringify(response.body)).not.toContain('SYNTHETIC_PRIVATE');
+      expect(response.body.diagnostic).toEqual(diagnostic.code === 'INTERNAL' && diagnostic.phase === 'handler'
+        ? { version: 1, phase: 'handler', code: 'INTERNAL' } : undefined);
+    }
+    await jobs.remove(a.user.id, snapshot.jobId);
+  });
+  it('clears a retry diagnosis at the next attempt and success without losing retry fencing', async () => {
+    const a = await account(), { snapshot } = await prepare(a.user.id); await jobs.submit(a.user.id, snapshot.jobId);
+    hold = async () => { throw new AiProviderError('RATE_LIMITED', 'codex', 'SYNTHETIC_PRIVATE', 500); };
+    await jobs.process(snapshot.jobId, async () => {});
+    expect(await jobs.status(a.user.id, snapshot.jobId)).toMatchObject({ state: 'dispatch_pending', executions: 1,
+      diagnostic: { version: 1, phase: 'handler', code: 'AI_RATE_LIMITED' } });
+    await jobs.jobs.updateOne({ _id: snapshot.jobId }, { $set: { dispatchAt: new Date(0) } });
+    hold = async input => {
+      const row = await jobs.jobs.findOne({ _id: snapshot.jobId }); expect(row).not.toHaveProperty('diagnostic'); expect(row).not.toHaveProperty('error');
+      return { kind: 'extracted-text', text: input.text };
+    };
+    await jobs.process(snapshot.jobId, async () => {});
+    expect(await jobs.status(a.user.id, snapshot.jobId)).toMatchObject({ state: 'succeeded', executions: 2, error: null });
+    expect(await jobs.status(a.user.id, snapshot.jobId)).not.toHaveProperty('diagnostic');
+    expect(await jobs.connection.db!.collection('document_job_completions').countDocuments({ jobId: snapshot.jobId })).toBe(1);
+  });
+  it('does not attach a failure diagnostic after cancellation has fenced the execution', async () => {
+    const a = await account(), { snapshot } = await prepare(a.user.id); await jobs.submit(a.user.id, snapshot.jobId);
+    hold = async () => { await jobs.cancel(a.user.id, snapshot.jobId); throw new Error('SYNTHETIC_PRIVATE'); };
+    await jobs.process(snapshot.jobId, async () => {});
+    expect(await jobs.status(a.user.id, snapshot.jobId)).toMatchObject({ state: 'cancelled' });
+    expect((await jobs.jobs.findOne({ _id: snapshot.jobId }))).not.toHaveProperty('diagnostic');
+    expect(await jobs.connection.db!.collection('document_job_completions').countDocuments({ jobId: snapshot.jobId })).toBe(0);
+  });
+  it.each(['input', 'result_validation', 'commit'] as const)('records the %s phase without exposing an exception body', async phase => {
+    const a = await account(), { snapshot } = await prepare(a.user.id); await jobs.submit(a.user.id, snapshot.jobId);
+    if (phase === 'input') await jobs.jobs.updateOne({ _id: snapshot.jobId }, { $set: { 'manifest.files.0.byteLength': 1 } });
+    if (phase === 'result_validation') hold = async () => ({ kind: 'unexpected-result' } as any);
+    const fault = phase === 'commit' ? jest.spyOn(jobs.connection, 'startSession').mockRejectedValueOnce(new Error('SYNTHETIC_PRIVATE_COMMIT')) : undefined;
+    try { await jobs.process(snapshot.jobId, async () => {}); } finally { fault?.mockRestore(); }
+    const status = await jobs.status(a.user.id, snapshot.jobId);
+    expect(status).toMatchObject({ state: 'failed', diagnostic: { version: 1, phase,
+      code: phase === 'input' ? 'JOB_INPUT_INVALID' : phase === 'result_validation' ? 'JOB_RESULT_INVALID' : 'INTERNAL' } });
+    expect(JSON.stringify(status)).not.toContain('SYNTHETIC_PRIVATE');
+    expect(await jobs.connection.db!.collection('document_job_completions').countDocuments({ jobId: snapshot.jobId })).toBe(0);
   });
   it('processes approved extracted text through real gateway/handler and persisted typed result without calendar writes', async () => {
     const a = await account(), b = await account(); const previous = process.env.LENS_DOCUMENT_CALENDAR_ENABLED, previousProvider = process.env.AI_PROVIDER;
