@@ -22,6 +22,7 @@ export class CalendarWorkerRuntime {
   private readonly active = new Map<string, number>();
   private maintenanceAt = Date.now();
   get progress() { return { running: !this.stopped && !!this.consumer?.isRunning() && !this.cloud?.poisoned,
+    purposes: this.cloud?.handlers.purposes() ?? [],
     oldestMs: this.active.size ? Date.now() - Math.min(...this.active.values()) : 0, maintenanceAgeMs: Date.now() - this.maintenanceAt }; }
   constructor(private readonly calendar: CalendarService, private readonly quota: CalendarQuota, private readonly webhook?: CalendarWebhook,
     private readonly cloud?: CloudJobsService) {}
@@ -67,7 +68,10 @@ export class CalendarWorkerRuntime {
     }).catch(() => this.stop()); }, 15000);
     this.scheduler = setInterval(() => { void this.tick().catch(() => undefined); }, 60000);
     if (this.cloud) this.cloudScheduler = setInterval(() => { void this.assertOwner().then(() => this.cloud!.dispatch(this.queue!)).catch(() => undefined); }, 1000);
-    await this.tick(); return true;
+    await this.consumer.waitUntilReady();
+    await this.tick();
+    if (this.progress.running) await redis.set('lens-worker:health', JSON.stringify({ owner: this.owner, at: Date.now(), ...this.progress }), 'PX', 30_000);
+    return true;
   }
   async assertOwner() {
     if (this.stopped || await (await this.redis()).get(singletonKey) !== this.owner) throw new CalendarFailure('WORKER_LEASE_LOST');

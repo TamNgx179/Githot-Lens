@@ -23,6 +23,7 @@ function Harness() {
   const root = useFeatureIntegration(features), [result, setResult] = useState('idle');
   return <><Button onPress={() => { void root.requestConsent('conversation', turn).then(value => setResult(value ? `accepted:${value.dataClass}` : 'declined')); }}>Request AI consent</Button>
     <Button onPress={() => { void root.requestCalendarDocument({ documentId: 'doc', version: 1, text: 'Public meeting text', pages: [{ page: 1, text: 'Public meeting text' }] } as any); }}>Request calendar extraction</Button>
+    <Button onPress={() => { void root.requestIndexConsent({ documentId: 'doc', version: 1, text: 'Public source', pages: [{ page: 1, text: 'Public source' }] } as any).then(value => setResult(value ? 'index-accepted' : 'index-declined')); }}>Request index consent</Button>
     <Text>{result}</Text>{root.consentDialog}</>;
 }
 beforeEach(() => {
@@ -30,7 +31,9 @@ beforeEach(() => {
   features = { ...documents.identity, epoch: 1, documents: documents.service, chat: chat.service, onStop: () => () => {} };
   process.env.EXPO_PUBLIC_API_URL = 'https://example.invalid';
   cap = { version: 1, chat: true, privateChat: false, ragIndex: false, ragAnswer: false, provider: { id: 'fake', model: 'synthetic', blocked: false }, disclosureVersion: 'integration-v1' };
-  mockFetch.mockImplementation(async () => ({ ok: true, status: 200, json: async () => cap }));
+  mockFetch.mockImplementation(async (url: string) => ({ ok: true, status: 200, json: async () => url.endsWith('/document-jobs/capabilities')
+    ? { version: 1, available: true, intakeAvailable: true, mediaTypes: ['text/plain'], purposeSupport: Object.fromEntries(['extract-text', 'calendar-draft', 'rag-index'].map(purpose => [purpose,
+      { configured: true, workerReady: true, available: true, reason: 'ready' }])) } : cap }));
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, callback) => { onBackground = callback as any; return { remove: jest.fn() }; });
 });
 afterEach(() => { cleanup(); documents.close(); chat.close(); jest.restoreAllMocks(); jest.clearAllMocks(); delete process.env.EXPO_PUBLIC_API_URL; });
@@ -71,5 +74,15 @@ it('calendar extraction requires its own exact-text provider disclosure and canc
   await screen.findByText('Extract calendar drafts'); await screen.findByText(/Public meeting text/);
   expect(screen.getByRole('button', { name: 'Agree and send' }).props.accessibilityState.disabled).toBe(true);
   await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  expect(mockFetch.mock.calls.every(([, init]) => init.method === 'GET')).toBe(true);
+});
+it('does not request index consent or upload when only another cloud purpose is ready', async () => {
+  cap.ragIndex = true;
+  mockFetch.mockImplementation(async (url: string) => ({ ok: true, status: 200, json: async () => url.endsWith('/document-jobs/capabilities')
+    ? { version: 1, available: true, intakeAvailable: true, mediaTypes: ['text/plain'], purposeSupport: Object.fromEntries(['extract-text', 'calendar-draft', 'rag-index'].map(purpose => [purpose,
+      { configured: purpose === 'calendar-draft', workerReady: purpose === 'calendar-draft', available: purpose === 'calendar-draft', reason: purpose === 'calendar-draft' ? 'ready' : 'unsupported' }])) } : cap }));
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Request index consent' }));
+  await screen.findByText('index-declined');
+  expect(screen.queryByText('Index demo document')).toBeNull();
   expect(mockFetch.mock.calls.every(([, init]) => init.method === 'GET')).toBe(true);
 });

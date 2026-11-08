@@ -1,10 +1,11 @@
 import { DocumentJobError, parseDocumentJobUpload, type CloudJobAction, type DocumentJobSnapshot, type DocumentJobResult } from './contracts';
 import { validCalendarDocumentOutput } from '../../app/calendar-document';
+import { parseCloudCapabilities, type CloudCapabilities } from './cloud-capabilities';
 
 type Response = { ok: boolean; status: number; json(): Promise<unknown> };
 export type CloudFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: unknown; signal: AbortSignal }) => Promise<Response>;
 export function createCloudJobApi(options: { baseUrl: string; current(): boolean; token(): Promise<string | null>;
-  fetch: CloudFetch; openInput(uri: string): Promise<unknown>; sha256?(text: string): Promise<string>; allowHttp?: boolean; signal?(): AbortSignal }): CloudJobAction & { capabilities(): Promise<{ available: boolean; intakeAvailable?: boolean; mediaTypes: string[] }> } {
+  fetch: CloudFetch; openInput(uri: string): Promise<unknown>; sha256?(text: string): Promise<string>; allowHttp?: boolean; signal?(): AbortSignal }): CloudJobAction & { capabilities(): Promise<CloudCapabilities> } {
   const url = new URL(options.baseUrl);
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && options.allowHttp)) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error('INVALID_API_URL');
   const base = options.baseUrl.replace(/\/$/, '') + '/v1/document-jobs';
@@ -41,7 +42,7 @@ export function createCloudJobApi(options: { baseUrl: string; current(): boolean
       !Number.isFinite(Date.parse(value.deadline)) || !Number.isFinite(Date.parse(value.expiresAt))) throw new DocumentJobError('JOB_UNAVAILABLE');
     return value;
   };
-  return { mode: 'remote', capabilities: () => request('/capabilities'), create: async input => snapshot(await request('', 'POST', input)),
+  return { mode: 'remote', capabilities: async () => parseCloudCapabilities(await request('/capabilities')), create: async input => snapshot(await request('', 'POST', input)),
     uploadInput: async (id, input) => { const upload = parseDocumentJobUpload(input); check();
       const body = await options.openInput(upload.localUri); check(); return snapshot(await request(segment(id) + '/input?fileId=' + encodeURIComponent(upload.fileId), 'PUT', body, true)); },
     submit: async id => snapshot(await request(segment(id) + '/submit', 'POST')),

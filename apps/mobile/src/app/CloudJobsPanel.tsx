@@ -77,7 +77,7 @@ export function CloudJobsPanel({ features, shared }: { features: LocalFeatures; 
   return <ScrollView ref={scroll} style={{ maxHeight: 180 }} contentContainerStyle={{ gap: 8, padding: 16 }}>
     <Text variant="titleMedium">{t('Cloud processing', 'Xử lý cloud')}</Text>
     <Text>{available === null ? t('Checking cloud availability…', 'Đang kiểm tra cloud…') : available
-      ? t('Cloud runtime is available. Upload requires separate content review and consent.', 'Hệ thống cloud sẵn sàng. Tải lên cần xem lại nội dung và đồng ý riêng.')
+      ? t('Some cloud actions are available. Each action checks its own availability before sending.', 'Có chức năng cloud khả dụng. Mỗi chức năng được kiểm tra riêng trước khi gửi.')
       : t('Cloud processors are not available yet. Local processing remains usable.', 'Chưa có bộ xử lý cloud khả dụng. Bạn vẫn dùng được xử lý local.')}</Text>
     {refs.map(ref => <View key={ref.requestId} onLayout={event => { offsets.current.set(ref.requestId, event.nativeEvent.layout.y); }}
       style={{ gap: 4, ...(focused === ref.requestId ? { borderWidth: 2, borderColor: theme.colors.primary, borderRadius: 12, padding: 8 } : {}) }}>

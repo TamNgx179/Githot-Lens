@@ -10,6 +10,7 @@ import { RagIndexService, type RagIndexConsent } from '../features/documents/ser
 import type { SelectedContent } from '../features/documents/types/document.types';
 import type { ReadyDocumentSelection } from '../features/documents/components/DocumentRagPanel';
 import { createCloudJobApi, type CloudFetch } from '../features/document-jobs/cloud-job-api';
+import { assertCloudPurpose } from '../features/document-jobs/cloud-capabilities';
 import { CloudJobRuntime } from '../features/document-jobs/cloud-job-runtime';
 import type { CalendarDraftReview } from '../features/calendar/contracts';
 import { usePreferences } from '../shared/preferences/PreferencesProvider';
@@ -49,7 +50,7 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
       const api = createCloudJobApi({ baseUrl, current: features.isCurrent, token, fetch: expoFetch as unknown as CloudFetch, allowHttp: __DEV__, sha256, signal: () => network.controller.signal,
         openInput: uri => cloudUploadBytes(new File(uri), 2 * 1024 * 1024) });
       const runtime = new CloudJobRuntime(api, localFeatures.references(features), features.isCurrent, () => AppState.currentState === 'active');
-      const upload = createTextJobUploader({ runtime, current: () => features.isCurrent() && AppState.currentState === 'active', id: randomUUID, sha256, writeText: native.writeText, deleteFile: native.deleteFile });
+      const upload = createTextJobUploader({ runtime, assertPurpose: purpose => assertCloudPurpose(api, purpose), current: () => features.isCurrent() && AppState.currentState === 'active', id: randomUUID, sha256, writeText: native.writeText, deleteFile: native.deleteFile });
       const rag = new RagIndexService({ documents: features.documents, session: features, now: Date.now, sha256,
         client: createRagJobClient({ request, capabilities, upload, runtime }) });
       // AI-answer reports (Phát): independent of chat/flags so reporting stays available (AC-15).
@@ -89,6 +90,8 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
   const requestIndexConsent = useCallback(async (content: SelectedContent): Promise<RagIndexConsent | null> => {
     try {
       if (!features || !integration?.online || !(await integration.online.capabilities()).ragIndex) { unavailable(); return null; }
+      await assertCloudPurpose(integration.online.api, 'rag-index');
+      if (!features.isCurrent() || AppState.currentState !== 'active') return null;
       const accepted = await ask({ title: t('Index demo document', 'Lập chỉ mục tài liệu mẫu'), demoRequired: true,
         text: `${t('Only public/synthetic content. Selected pages go to Lens and the configured embedding provider for a temporary index (at most 24 hours). Uses one cloud job. Answering stays disabled until quality approval.', 'Chỉ dùng dữ liệu công khai/giả lập. Trang đã chọn được gửi tới Lens và nhà cung cấp embedding đã cấu hình để lập chỉ mục tạm (tối đa 24 giờ). Dùng một lượt cloud. Hỏi đáp vẫn khóa cho đến khi duyệt chất lượng.')}\n${content.text}` });
       if (!accepted || !features.isCurrent()) return null;
@@ -101,6 +104,8 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
       if (!features || !online) { unavailable(); return; }
       const cap = await online.capabilities();
       if (cap.calendarDraft !== true || !cap.provider || cap.provider.blocked) { unavailable(); return; }
+      await assertCloudPurpose(online.api, 'calendar-draft');
+      if (!features.isCurrent() || AppState.currentState !== 'active') return;
       const zone = appTimezone();
       const text = await calendarDocumentEnvelope(content, sha256, cap.provider);
       const accepted = await ask({ title: t('Extract calendar drafts', 'Trích bản nháp lịch'), demoRequired: true,

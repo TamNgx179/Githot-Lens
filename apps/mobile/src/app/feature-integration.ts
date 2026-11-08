@@ -37,6 +37,7 @@ export function parseFeatureCapabilities(value: any): FeatureCapabilities {
 }
 
 export type TextUploadPorts = { runtime: CloudJobRuntime; current(): boolean; id(): string; sha256(text: string): Promise<string>;
+  assertPurpose(purpose: DocumentPurpose): Promise<void>;
   writeText(name: string, text: string): Promise<string>; deleteFile(uri: string): Promise<void> };
 /** Shared exact-byte uploader, including bounded JSON envelope overhead for RAG. */
 export function createTextJobUploader(ports: TextUploadPorts) {
@@ -51,7 +52,8 @@ export function createTextJobUploader(ports: TextUploadPorts) {
     if (busy) throw new DocumentJobError('JOB_CONFLICT');
     busy = true;
     try {
-      check(); const byteLength = new TextEncoder().encode(text).length;
+      check(); await ports.assertPurpose(purpose); check();
+      const byteLength = new TextEncoder().encode(text).length;
       if (!text.trim() || byteLength > 2 * 1024 * 1024 || purpose === 'extract-text' && text.length > 50_000) throw new DocumentJobError('JOB_INPUT_INVALID');
       const sha256 = await ports.sha256(text); check();
       const existing = (await ports.runtime.list()).find(ref => !ref.deleteRequested && ref.manifest.timezone === timezone && ref.manifest.purpose === purpose &&
@@ -61,13 +63,16 @@ export function createTextJobUploader(ports: TextUploadPorts) {
         referenceTime: new Date().toISOString(), timezone,
         files: [{ fileId: ports.id(), mediaType: 'text/plain' as const, byteLength, sha256 }] };
       const manifest: DocumentJobManifest = existing?.manifest ?? { ...unsigned, fingerprint: await ports.sha256(JSON.stringify(unsigned)) };
-      check(); let snapshot = await ports.runtime.create(manifest, source); check();
+      check(); await ports.assertPurpose(purpose); check();
+      let snapshot = await ports.runtime.create(manifest, source); check();
       if (snapshot.state === 'uploading') {
         const uri = await ports.writeText(manifest.files[0].fileId + '.txt', text);
         try {
           const { fileId, byteLength, sha256 } = manifest.files[0];
-          check(); await ports.runtime.record(await ports.runtime.action.uploadInput(snapshot.jobId, { fileId, byteLength, sha256, localUri: uri }));
-          check(); snapshot = await ports.runtime.record(await ports.runtime.action.submit(snapshot.jobId)); check();
+          check(); await ports.assertPurpose(purpose); check();
+          await ports.runtime.record(await ports.runtime.action.uploadInput(snapshot.jobId, { fileId, byteLength, sha256, localUri: uri }));
+          check(); await ports.assertPurpose(purpose); check();
+          snapshot = await ports.runtime.record(await ports.runtime.action.submit(snapshot.jobId)); check();
         } finally { await ports.deleteFile(uri).catch(() => undefined); }
       }
       return snapshot;

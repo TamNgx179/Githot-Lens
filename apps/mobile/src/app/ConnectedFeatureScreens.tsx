@@ -12,6 +12,7 @@ import { CloudJobsPanel } from './CloudJobsPanel';
 import type { SelectedContent } from '../features/documents/types/document.types';
 import { useForegroundChatQueue } from './use-foreground-chat-queue';
 import { ReportAnswerDialog, type ReportableAnswer } from '../features/reports/components/ReportAnswerDialog';
+import { CloudPurposeGate } from './CloudPurposeGate';
 
 export function ConnectedChatScreen() {
   const root = useLocalFeatures(), navigation = useNavigation();
@@ -42,11 +43,12 @@ export function ConnectedDocumentsScreen() {
   } } : undefined, [online, root.features]);
   const ragTools = useMemo(() => online ? { service: online.rag, requestConsent: root.requestIndexConsent } : undefined,
     [online, root.requestIndexConsent]);
+  const documents = (available: boolean) => root.features && <DocumentsScreen service={root.features.documents} importTools={root.integration?.native.importTools}
+    readDeviceStatus={root.integration?.native.readDeviceStatus} cloudTools={available ? cloudTools : undefined} ragTools={ragTools} openPage={root.openPage}
+    onAskDocument={selection => { root.setRagSelection(selection); navigation.navigate('Chat' as never); }}
+    onSelectedContent={content => { void root.requestCalendarDocument(content); }} />;
   return <LocalFeatureBoundary>{root.features && <>
-    <DocumentsScreen service={root.features.documents} importTools={root.integration?.native.importTools}
-      readDeviceStatus={root.integration?.native.readDeviceStatus} cloudTools={cloudTools} ragTools={ragTools} openPage={root.openPage}
-      onAskDocument={selection => { root.setRagSelection(selection); navigation.navigate('Chat' as never); }}
-      onSelectedContent={content => { void root.requestCalendarDocument(content); }} />
+    {online ? <CloudPurposeGate key={`${root.features.ownerId}:${root.features.epoch}`} api={online.api} purpose="extract-text">{documents}</CloudPurposeGate> : documents(false)}
     {online && <CloudJobsPanel features={root.features} shared={online} />}
   </>}</LocalFeatureBoundary>;
 }

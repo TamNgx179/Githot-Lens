@@ -20,9 +20,12 @@ const registry = app.get(DocumentJobHandlerRegistry);
 if (process.env.LENS_RAG_INDEX_ENABLED === 'true') {
   const embedder = app.get(EMBEDDING_PROVIDER);
   if (!embedder) { await app.close(); throw new Error('RAG_EMBEDDING_UNAVAILABLE'); }
-  registry.register(createRagIndexHandler(embedder, app.get(RagIndexRepository)));
+  registry.register(createRagIndexHandler(embedder, app.get(RagIndexRepository)), ['rag-index']);
 }
-if (process.env.LENS_DOCUMENT_CALENDAR_ENABLED === 'true') registry.register(createCalendarDocumentHandler(app.get(AiGateway)));
+if (process.env.LENS_DOCUMENT_CALENDAR_ENABLED === 'true') {
+  const ai = app.get(AiGateway);
+  if (ai.providerInfo && !ai.providerInfo.blocked) registry.register(createCalendarDocumentHandler(ai), ['calendar-draft']);
+}
 const worker = new CalendarWorkerRuntime(app.get(CalendarService), app.get(CalendarQuota), app.get(CalendarWebhook), app.get(CloudJobsService));
 let stopping = false, ready = false;
 // Job-ready push (Phát): drains the completion outbox only while this process holds the worker singleton.

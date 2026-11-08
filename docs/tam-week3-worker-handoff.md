@@ -1,5 +1,12 @@
 # Bàn giao worker tuần 3 — Tâm (chưa nghiệm thu live)
 
+## Ghi chú chuyển tiếp tuần 3 sang tuần 4 — 08/11/2026
+
+- Phần triển khai của Tâm đã bàn giao; vẫn giữ mục nghiệm thu tích hợp tài liệu của Thanh → worker/provider → kết quả → duyệt bản nháp → xác nhận lưu lịch ở trạng thái chờ. Người dùng cho biết Thanh đang sửa phần của mình; đây chưa phải kết luận về nguyên nhân lỗi hoặc bằng chứng tích hợp đã đạt.
+- Khi Thanh bàn giao bản sửa, kiểm tra đúng revision mobile/API/worker và chạy lại toàn luồng bằng dữ liệu mẫu. Không đánh dấu toàn bộ tuần 3 đã nghiệm thu chỉ vì các module riêng có code hoặc tests đạt.
+- Bản sửa phản hồi múi giờ Calendar `fc0ee3b` đã merge vào main qua PR #22, merge commit `22c651a`; đã cập nhật local main và tạo nhánh `week4-tam` từ mốc này. Chưa xác minh deploy hoặc kiểm thử lại sau deploy trong lượt cập nhật này. Ca xóa chuỗi bên Google đã kiểm tra Lens hết sự kiện sau mở lại/làm mới; chưa chứng minh độ trễ webhook tự động.
+- Có thể bắt đầu các việc tuần 4 độc lập trong [kế hoạch triển khai](implementation-plan.md#tuần-4--demo-end-to-end), giữ riêng checklist nghiệm thu tuần 3 còn chờ. Không thay phân công hoặc deadline của Thanh, Phát và Nam.
+
 Bổ sung26/10/2026: quy tắc giờ lịch đích trong mô tả baseline bên dưới đã được thay bằng [múi giờ app trong Settings](tam-week3-timezone-handoff.md). Theo thiết bị mặc định hoặc chọn IANA riêng, tạo theo appzone và xem theo appzone mỗi máy; không thay instant khi đổi zone. Kết quả kiểm23/10 bên dưới là lịch sử, không thay kết quả verification bản26/10. Nhánh/PR cũ không phải yêu cầu tạo PR mới; không tạo PR nếu chưa được yêu cầu rõ.
 
 Phạm vi từ main `32a2e81`, nhánh `feat/tam-week3-worker`. Code và kiểm tra local đã hoàn tất, CP2 được người dùng duyệt để xuất bản nhánh/PR; trạng thái xuất bản được ghi riêng trong PR. Không tự xác nhận đã deploy VPS hoặc hoàn thành nghiệm thu tuần 3.
