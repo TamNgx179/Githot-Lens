@@ -81,13 +81,12 @@ class LensDocumentsModule : Module() {
     }
 
     Function("cancel") { taskId: String ->
-      if (isValidTaskId(taskId)) cancelled.add(taskId)
+      cancelTask(taskId)
       Unit
     }
 
     AsyncFunction("release") { taskId: String ->
-      tasks.remove(taskId)?.file?.delete()
-      cancelled.remove(taskId)
+      releaseTask(taskId)
       Unit
     }
 
@@ -154,12 +153,19 @@ class LensDocumentsModule : Module() {
 
   // --- Inspect ---------------------------------------------------------------------------------
 
-  private fun inspect(uri: String, taskId: String): Map<String, Any> {
+  internal fun cancelTask(taskId: String) { if (isValidTaskId(taskId)) cancelled.add(taskId) }
+
+  internal fun releaseTask(taskId: String) {
+    tasks.remove(taskId)?.file?.delete()
+    cancelled.remove(taskId)
+  }
+
+  internal fun inspect(uri: String, taskId: String, sourceContext: Context = context): Map<String, Any> {
     if (!isValidTaskId(taskId)) throw LensDocumentsException("INVALID_TASK")
     if (tasks.containsKey(taskId)) throw LensDocumentsException("TASK_EXISTS")
     val parsed = Uri.parse(uri)
     if (parsed.scheme != "content" && parsed.scheme != "file") throw LensDocumentsException("INVALID_URI")
-    val dir = File(context.cacheDir, "lens-documents").apply { mkdirs() }
+    val dir = File(sourceContext.cacheDir, "lens-documents").apply { mkdirs() }
     // Refuse before copying when the copy itself could fill the device (E-13/E-66).
     if (StatFs(dir.path).availableBytes < MAX_SOURCE_BYTES + DISK_RESERVE_BYTES) throw LensDocumentsException("DISK_FULL")
     val target = File(dir, "$taskId.bin")
@@ -168,7 +174,7 @@ class LensDocumentsModule : Module() {
     var headerLength = 0
     var size = 0L
     try {
-      val input = context.contentResolver.openInputStream(parsed) ?: throw LensDocumentsException("SOURCE_UNREADABLE")
+      val input = sourceContext.contentResolver.openInputStream(parsed) ?: throw LensDocumentsException("SOURCE_UNREADABLE")
       input.use { stream ->
         target.outputStream().use { output ->
           val buffer = ByteArray(64 * 1024)
@@ -245,12 +251,12 @@ class LensDocumentsModule : Module() {
 
   // --- Extract ---------------------------------------------------------------------------------
 
-  private fun extractPage(taskId: String, page: Int, maxLongEdge: Int, maxPixels: Int): Map<String, Any> {
+  internal fun extractPage(taskId: String, page: Int, maxLongEdge: Int, maxPixels: Int, sourceContext: Context = context): Map<String, Any> {
     val task = tasks[taskId] ?: throw LensDocumentsException("TASK_NOT_FOUND")
     if (page < 1 || page > task.pageCount) throw LensDocumentsException("INVALID_PAGE")
     if (maxLongEdge !in 256..4096 || maxPixels !in 65_536..MAX_RENDER_PIXELS) throw LensDocumentsException("INVALID_POLICY")
     checkCancelled(taskId)
-    if (context.cacheDir.usableSpace < DISK_RESERVE_BYTES) throw LensDocumentsException("DISK_FULL")
+    if (sourceContext.cacheDir.usableSpace < DISK_RESERVE_BYTES) throw LensDocumentsException("DISK_FULL")
     // API 35 reads original text without allocating a page bitmap. Older devices and scans
     // retain the existing bounded OCR path. Never merge OCR with text from the same page.
     if (task.kind == "pdf" && Build.VERSION.SDK_INT >= 35) {

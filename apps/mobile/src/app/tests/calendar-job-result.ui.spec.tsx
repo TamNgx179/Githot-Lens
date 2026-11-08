@@ -55,3 +55,20 @@ it('keeps no-events honest and refuses stale source instead of importing', async
   await fireEvent.press(screen.getByRole('button', { name: 'Review extracted drafts' }));
   await waitFor(() => expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('source changed'), 'error')); expect(mockNavigate).not.toHaveBeenCalled();
 });
+
+it('revalidates the result at confirmation and refuses an expired server result without opening Calendar', async () => {
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Review extracted drafts' }));
+  await screen.findByText('Calendar proposals — not saved');
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit and review' }));
+  action.result.mockRejectedValueOnce(new Error('JOB_EXPIRED'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose calendar and confirm' }));
+  await waitFor(() => expect(mockNotice).toHaveBeenCalledWith(expect.stringContaining('No event was saved'), 'error'));
+  expect(mockNavigate).not.toHaveBeenCalled(); expect(mockRoot.setCalendarReview).not.toHaveBeenCalled();
+});
+it('opens from an explicit parent review request only once, while ordinary rendering does not fetch', async () => {
+  const view = (request: number) => <PaperProvider settings={{ icon: () => null }}><CalendarJobResult jobId="job" action={action} reviewRequest={request} /></PaperProvider>;
+  const { rerender } = await render(view(0)); expect(action.result).not.toHaveBeenCalled();
+  await rerender(view(1)); await screen.findByText('Calendar proposals — not saved');
+  expect(action.result).toHaveBeenCalledTimes(1); expect(mockNavigate).not.toHaveBeenCalled();
+  await rerender(view(1)); expect(action.result).toHaveBeenCalledTimes(1);
+});

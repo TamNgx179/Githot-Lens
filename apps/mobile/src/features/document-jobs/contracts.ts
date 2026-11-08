@@ -22,6 +22,7 @@ export type DocumentJobSnapshot = Readonly<{
   stateVersion: number; accepted: boolean; progress: number | null; deadline: string; expiresAt: string;
   error: DocumentJobErrorCode | null; retryAt: string | null;
   runtimeVersion?: 2; executions?: number; stage?: string;
+  diagnostic?: import('./job-diagnostic').DocumentJobDiagnostic;
 }>;
 export type DocumentJobResult = Readonly<{
   version: 1; mode: 'remote' | 'fixture'; jobId: string; resultVersion: number; checksum: string;

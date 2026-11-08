@@ -12,6 +12,12 @@ android {
     versionCode 1
     versionName "0.1.0"
     testInstrumentationRunner "com.githotlens.documents.DocumentSmokeInstrumentation"
+    // Optional local acceptance build: avoid packaging unused CPU architectures on a small emulator.
+    def acceptanceAbi = project.findProperty('lensDocumentTestAbi')
+    if (acceptanceAbi != null) {
+      if (!(acceptanceAbi in ['x86_64', 'x86', 'arm64-v8a', 'armeabi-v7a'])) throw new GradleException('Invalid lensDocumentTestAbi')
+      ndk { abiFilters acceptanceAbi }
+    }
   }
 }
 
