@@ -12,7 +12,7 @@ import { assertCalendarDocumentSource, type CalendarDocumentOutput } from './cal
 import { useLocalFeatures } from './FeatureRuntimeProvider';
 import { appTimezone, wallInstant, zonedParts } from '../shared/preferences/timezone';
 
-export function CalendarJobResult({ jobId, action }: { jobId: string; action: CloudJobAction }) {
+export function CalendarJobResult({ jobId, action, reviewRequest = 0 }: { jobId: string; action: CloudJobAction; reviewRequest?: number }) {
   const root = useLocalFeatures(), navigation = useNavigation(), feedback = useFeedback(), { t, effectiveTimezone } = usePreferences();
   const [result, setResult] = useState<CalendarDocumentOutput | null>(null), [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<{ title: string; date: string; start: string; end: string; endDate: string; allDay: boolean } | null>(null);
@@ -26,9 +26,11 @@ export function CalendarJobResult({ jobId, action }: { jobId: string; action: Cl
     return value.output;
   };
   const error = () => feedback.show(t('Result unavailable or source changed. No event was saved.', 'Kết quả không khả dụng hoặc nguồn đã thay đổi. Chưa lưu sự kiện nào.'), 'error');
-  const read = async () => { setBusy(true); try { setResult(await check()); } catch { error(); } finally { setBusy(false); } };
+  const read = async () => { setResult(null); setDraft(null); setBusy(true); try { setResult(await check()); } catch { error(); } finally { setBusy(false); } };
+  // Only the caller's explicit review gesture supplies a request; notifications never do.
+  useEffect(() => { if (reviewRequest > 0) void read(); }, [reviewRequest]);
   return <View style={{ gap: 8 }}>
-    <Button disabled={busy} loading={busy} onPress={() => { void read(); }}>{t('Review extracted drafts', 'Xem bản nháp đã trích')}</Button>
+    {!reviewRequest && <Button disabled={busy} loading={busy} onPress={() => { void read(); }}>{t('Review extracted drafts', 'Xem bản nháp đã trích')}</Button>}
     <KeyboardSafeDialog visible={!!result && !draft} busy={busy} onClose={() => setResult(null)} actions={<Button onPress={() => setResult(null)}>{t('Close', 'Đóng')}</Button>}>
       <Text variant="titleLarge">{t('Calendar proposals — not saved', 'Đề xuất lịch — chưa lưu')}</Text>
       <Text>{result?.provider} · {result?.model} · {result?.timezone} · {result?.referenceTime}</Text>

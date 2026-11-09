@@ -1,1 +1,2 @@
 *.sh text eol=lf
+apps/mobile/modules/documents/android/src/androidTest/assets/*.pdf binary

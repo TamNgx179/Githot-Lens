@@ -39,3 +39,27 @@ Cập nhật sau đó cùng ngày: đã tạo/boot emulator API 36, cài app, m�
 Nghiệm thu còn lại khi có thiết bị: dùng dữ liệu tổng hợp; ghi model/API/build và checksum; chạy OCR → sửa → chọn trang → index → hỏi đáp → mở nguồn, chat → duyệt lịch → xác nhận; ngắt mạng/stream, Stop/resume và force-stop sau checkpoint. Đo cùng tài liệu ở ba tier RAM với cấu hình cố định/thích nghi: thời gian/trang, RAM đỉnh, pin và kết quả chữ. Kiểm pin <20%, battery saver, low storage, sensor thiếu và thermal qua ca kiểm soát an toàn. Không dùng test mock làm số đo thiết bị.
 
 Rollback: gỡ hook queue và lời gọi hook cùng nhau; revert thay đổi runner và native controller lifecycle nếu cần. Không đổi schema hoặc xóa dữ liệu local. Không push/deploy trong lượt này.
+
+
+## Bổ sung nghiệm thu local tuần 3/5 — 08/11/2026
+
+Theo phân công bổ sung của Tâm, đã mở rộng bộ kiểm tra native và công cụ benchmark; không sửa thuật toán AI/OCR hoặc thời hạn của thành viên khác. Phần chat/RAG tuần 4 không nằm trong lượt bổ sung này.
+
+Dùng máy ảo Android API 36 hiện có: 13 ca native đạt (PDF chữ, scan, trộn trang chữ/scan, trắng, hỏng, rỗng, khóa mật khẩu, quá 50 trang, quá 25 MB, hủy, trang không hợp lệ, policy không hợp lệ và nguồn không đọc được). Mỗi ca ghi checksum, kết quả mong đợi/thực tế và kiểm tra file cache tác vụ đã được giải phóng. Bộ test dùng implementation inspect/extract thật, không gọi AI hoặc dùng tài liệu riêng. PDF khóa là fixture tổng hợp, mật khẩu công khai dành riêng cho test.
+
+Benchmark cùng một PDF scan tổng hợp: fixed và ba **profile policy**, mỗi profile một lượt khởi động và năm lượt đo, đổi thứ tự theo vòng. Đạt kiểm chữ số tổng hợp 20/20 lượt đo. Ghi thời gian monotonic, bitmap bytes, mẫu PSS định kỳ mục tiêu 20 ms và số mẫu thực tế. PSS là mức process được lấy mẫu, **không phải RAM đỉnh chính xác** hoặc bộ nhớ riêng một tài liệu. Metadata dùng SHA-256 APK test; không lưu serial thiết bị. JSON/CSV có validator từ chối dữ liệu trùng, thiếu mẫu, sai đơn vị hoặc gán profile thành nhóm máy thật. Kết quả trên máy ảo không chứng minh tiết kiệm pin/nhiệt hay hiệu năng điện thoại.
+
+Lệnh chạy lại trong PowerShell từ thư mục dự án (thiết bị đã được mở và kết nối; không tạo AVD mới):
+
+```powershell
+Push-Location apps/mobile/android
+.\gradlew.bat :documents:assembleDebugAndroidTest :documents:testDebugUnitTest -PreactNativeArchitectures=x86_64 -PlensDocumentTestAbi=x86_64 --offline --console=plain
+Pop-Location
+node scripts/dev/document-acceptance.mjs emulator-5554 .harness/local-document-acceptance
+```
+
+Chỉ dùng `x86_64` khi thiết bị đúng kiến trúc này; điện thoại ARM dùng ABI thực tế của máy. Không chọn profile RAM để giả làm một điện thoại khác. Runner cài gói instrumentation riêng, có timeout, chỉ dừng package test của nó khi hết hạn, không clear app hoặc xóa dữ liệu người dùng. Thư mục đầu ra chứa raw instrumentation, JSON và CSV; giữ cục bộ, không commit artifact/APK. Nếu APK test thiếu chỗ, build đúng ABI trước, không xóa dữ liệu app để lấy chỗ.
+
+Các ca OOM/disk/read failure ở processor dùng lỗi **được tiêm có kiểm soát**, SQLite thật và resume/checksum/checkpoint thật; không cố làm đầy bộ nhớ/ổ đĩa hoặc giả nhiệt độ thiết bị. Test đã có tiếp tục kiểm hủy, nền/foreground, đổi phiên và cold-start. Chưa nghiệm thu đầy đủ xuyên UI sau force-stop trên máy thật.
+
+**Còn chờ:** thiết bị API <=34 cho fallback thực tế; ba nhóm điện thoại vật lý; pin/nhiệt và đánh giá chất lượng OCR trên corpus đa dạng thực tế. PDF có chữ và ảnh **cùng một trang** vẫn ưu tiên text layer như hiện có, không tuyên bố đã hợp nhất OCR phần ảnh. Không đổi các mục này thành hoàn thành chỉ từ máy ảo.

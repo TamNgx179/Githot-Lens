@@ -1,4 +1,4 @@
-import { HttpException, Injectable, OnModuleInit } from '@nestjs/common';
+import { HttpException, Injectable, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { mongo, type Connection } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
@@ -13,6 +13,7 @@ import { validateChunkBatch } from '../rag/rag-index.js';
 import { AiProviderError } from '../ai/ai-provider.error.js';
 import { JobFailureError, jobDiagnostic, publicJobDiagnostic, type JobDiagnostic, type JobFailurePhase } from './job-diagnostic.js';
 import { bindCalendarCandidates, parseCalendarDocumentInput, parseCalendarDocumentResult, type CalendarDocumentResult } from './calendar-document.handler.js';
+import { CloudAvailability } from './cloud-availability.service.js';
 
 type State = 'uploading' | 'waiting_handler' | 'dispatch_pending' | 'queued' | 'processing' | 'succeeded' | 'failed' | 'cancelled' | 'deletion_pending' | 'deleted' | 'expired';
 export interface CloudJob {
@@ -41,7 +42,8 @@ export class CloudJobsService implements OnModuleInit {
   private dispatching = false;
   /** Watchdog must replace a process with a handler ignoring cancellation. */
   poisoned = false;
-  constructor(@InjectConnection() readonly connection: Connection, readonly handlers: DocumentJobHandlerRegistry) {
+  constructor(@InjectConnection() readonly connection: Connection, readonly handlers: DocumentJobHandlerRegistry,
+    @Optional() readonly availability?: CloudAvailability) {
     this.jobs = connection.db!.collection<CloudJob>('document_jobs');
     this.quotas = connection.db!.collection<Quota>('document_job_quotas');
     this.bucket = new mongo.GridFSBucket(connection.db!, { bucketName: 'document_inputs', chunkSizeBytes: 64 * 1024 });
@@ -54,11 +56,17 @@ export class CloudJobsService implements OnModuleInit {
     await this.jobs.createIndex({ purgeAt: 1 }, { expireAfterSeconds: 0 });
     await this.connection.db!.collection('document_job_completions').createIndex({ createdAt: 1 }, { expireAfterSeconds: 30 * 86400 });
   }
-  capabilities() {
+  async capabilities() {
+    const purposeSupport = this.availability ? await this.availability.read() : null;
     return { version: 1, kinds: this.handlers.kinds(), mediaTypes: ['text/plain'], intakeAvailable: true,
       purposes: ['extract-text', ...(this.calendarDraftEnabled() ? ['calendar-draft'] : []), ...(process.env.LENS_RAG_INDEX_ENABLED === 'true' ? ['rag-index'] : [])], calendarDraft: this.calendarDraftEnabled(), resultKinds: ['extracted-text', 'rag-index', ...(this.calendarDraftEnabled() ? ['calendar-drafts'] : [])], limits: { ...JOB_LIMITS, textFileBytes: TEXT_BYTES, textCharacters: TEXT_CHARS, ragEnvelopeBytes: TEXT_BYTES, waitingMs: 900_000 },
       // Raw media cloud inspection/real processors belong to the next delivery; refuse before upload.
-      available: this.handlers.kinds().length > 0 || this.calendarDraftEnabled() };
+      purposeSupport,
+      available: !!purposeSupport && Object.values(purposeSupport).some(purpose => purpose.available) };
+  }
+  private async assertAvailable(purpose: JobManifest['purpose']) {
+    if (!this.availability) return jobError('JOB_UNAVAILABLE', 503);
+    await this.availability.assert(purpose);
   }
   private calendarDraftEnabled() { return process.env.LENS_DOCUMENT_CALENDAR_ENABLED === 'true' && ['gemini', 'codex', 'groq'].includes(process.env.AI_PROVIDER ?? ''); }
   private snapshot(job: CloudJob) {
@@ -94,6 +102,7 @@ export class CloudJobsService implements OnModuleInit {
     if (manifest.files.some(file => file.mediaType !== 'text/plain')) return jobError('JOB_UNAVAILABLE', 503);
     if (manifest.purpose === 'calendar-draft' && (!this.calendarDraftEnabled() || manifest.files.length !== 1 || manifest.consentVersion !== 'calendar-draft-demo-v1')) return jobError('JOB_UNAVAILABLE', 503);
     if (manifest.purpose === 'rag-index' && (manifest.files.length !== 1 || manifest.consentVersion !== 'rag-demo-v1' || process.env.LENS_RAG_INDEX_ENABLED !== 'true')) return jobError('JOB_UNAVAILABLE', 503);
+    await this.assertAvailable(manifest.purpose);
     // Text-only admission is intentional until real bounded media inspection is registered.
     if (manifest.files.some(file => file.byteLength > TEXT_BYTES)) return jobError('JOB_INPUT_INVALID', 413);
     const now = new Date(), day = now.toISOString().slice(0, 10), id = randomUUID();
@@ -130,6 +139,7 @@ export class CloudJobsService implements OnModuleInit {
     const file = job.manifest.files.find(file => file.fileId === fileId);
     if (!file || job.state !== 'uploading') return jobError('JOB_CONFLICT', 409);
     if (job.inputs[fileId]) return this.snapshot(job);
+    await this.assertAvailable(job.manifest.purpose);
     const token = randomUUID(), blobId = new mongo.ObjectId();
     const claimed = await this.jobs.updateOne({ _id: id, ownerId, generation: job.generation, state: 'uploading',
       [`uploads.${fileId}`]: { $exists: false }, [`inputs.${fileId}`]: { $exists: false } },
@@ -192,11 +202,12 @@ export class CloudJobsService implements OnModuleInit {
         if (!job) return jobError('JOB_NOT_FOUND', 404);
         if (job.expiresAt <= new Date() || job.deadline <= new Date()) return jobError('JOB_EXPIRED', 410);
         if (job.accepted) return;
+        await this.assertAvailable(job.manifest.purpose);
         if (job.state !== 'uploading' || job.manifest.files.some(file => !job.inputs[file.fileId])) return jobError('JOB_NOT_READY', 409);
         const quota = await this.quotas.findOne({ _id: ownerId, pending: id }, { session });
         if (!quota) return jobError('JOB_QUOTA_EXCEEDED', 429);
         await this.jobs.updateOne({ _id: id, generation: job.generation, state: 'uploading' }, { $set: {
-          accepted: true, state: this.handlers.kinds().includes(job.kind) ? 'dispatch_pending' : 'waiting_handler',
+          accepted: true, state: this.handlers.supports(job.kind, job.manifest.purpose) ? 'dispatch_pending' : 'waiting_handler',
           outbox: true, dispatchAt: new Date() }, $inc: { stateVersion: 1 } }, { session });
       });
     } finally { await session.endSession(); }
@@ -235,7 +246,7 @@ export class CloudJobsService implements OnModuleInit {
       await this.connection.db!.collection('document_inputs.files').deleteOne({ _id: files_id });
     }
     if (job.accepted && job.state !== 'succeeded' && job.executionNeverStarted !== true) {
-      if (!this.handlers.kinds().includes(job.kind)) return;
+      if (!this.handlers.supports(job.kind, job.manifest.purpose)) return;
       const cleanupLease = randomUUID();
       const claimed = await this.jobs.updateOne({ _id: job._id, generation: job.generation, state: job.state,
         $or: [{ leaseUntil: { $lte: new Date() } }, { leaseUntil: { $exists: false } }] },
@@ -267,21 +278,23 @@ export class CloudJobsService implements OnModuleInit {
   async dispatch(queue: Queue, limit = 3) {
     if (this.poisoned || this.dispatching) return; this.dispatching = true;
     try {
-      const now = new Date(), kinds = [...this.handlers.kinds()];
+      const support = await this.availability?.read();
+      const now = new Date(), kinds = [...this.handlers.kinds()], purposes = this.handlers.purposes().filter(purpose => !support || support[purpose].available);
       // Park missing handlers in Mongo, not a delayed/retrying Redis execution loop.
-      const unavailable = await this.jobs.find({ accepted: true, outbox: true, kind: { $nin: kinds },
+      const unavailable = await this.jobs.find({ accepted: true, outbox: true,
+        $or: [{ kind: { $nin: kinds } }, { 'manifest.purpose': { $nin: purposes } }],
         state: { $in: ['dispatch_pending', 'queued'] }, expiresAt: { $gt: now }, deadline: { $gt: now } }).sort({ createdAt: 1 }).limit(30).toArray();
       for (const job of unavailable) await this.jobs.updateOne({ _id: job._id, generation: job.generation, state: job.state, outbox: true },
         { $set: { state: 'waiting_handler' }, $inc: { stateVersion: 1 } });
       const ready = kinds.length ? await this.jobs.find({ state: 'waiting_handler', accepted: true, outbox: true,
-        kind: { $in: kinds }, expiresAt: { $gt: now }, deadline: { $gt: now } }).sort({ createdAt: 1 }).limit(30).toArray() : [];
+        kind: { $in: kinds }, 'manifest.purpose': { $in: purposes }, expiresAt: { $gt: now }, deadline: { $gt: now } }).sort({ createdAt: 1 }).limit(30).toArray() : [];
       for (const job of ready) await this.jobs.updateOne({ _id: job._id, generation: job.generation, state: 'waiting_handler',
         outbox: true, expiresAt: { $gt: new Date() }, deadline: { $gt: new Date() } },
         { $set: { state: 'dispatch_pending', dispatchAt: now }, $inc: { stateVersion: 1 } });
       // Bound document queue backlog independently of Calendar load. Do not use limit(0), which means unlimited in Mongo.
       const alreadyQueued = await this.jobs.countDocuments({ state: 'queued', dispatchAt: { $gt: new Date() } });
       const slots = Math.max(0, Math.min(3, limit) - alreadyQueued);
-      const due = slots && kinds.length ? await this.jobs.find({ outbox: true, kind: { $in: kinds }, state: { $in: ['dispatch_pending', 'queued'] },
+      const due = slots && kinds.length ? await this.jobs.find({ outbox: true, kind: { $in: kinds }, 'manifest.purpose': { $in: purposes }, state: { $in: ['dispatch_pending', 'queued'] },
         dispatchAt: { $lte: new Date() }, expiresAt: { $gt: new Date() }, deadline: { $gt: new Date() } }).sort({ createdAt: 1 }).limit(slots).toArray() : [];
       for (const job of due) {
         if (job.runtimeVersion === 2 && (job.dispatches ?? 0) >= 5) {
@@ -340,7 +353,8 @@ export class CloudJobsService implements OnModuleInit {
     if (delivery && (delivery.generation !== pending.generation || delivery.execution !== (pending.executions ?? 0))) return;
     const resumeOnly = (pending.checkpoint as any)?.phase === 'validated_result';
     if (pending.runtimeVersion === 2 && ((pending.executions ?? 0) >= 3 && !resumeOnly || pending.dispatchAt && pending.dispatchAt > new Date() && pending.state === 'dispatch_pending')) return;
-    if (!this.handlers.kinds().includes(pending.kind)) {
+    if (!this.handlers.supports(pending.kind, pending.manifest.purpose) ||
+      this.availability && !(await this.availability.read())[pending.manifest.purpose].available) {
       await this.jobs.updateOne({ _id: id, generation: pending.generation, state: { $in: ['dispatch_pending', 'queued'] }, outbox: true },
         { $set: { state: 'waiting_handler' }, $inc: { stateVersion: 1 } });
       return;
@@ -376,6 +390,7 @@ export class CloudJobsService implements OnModuleInit {
           resumeCheckpoint: job.checkpoint,
           beforeProvider: async () => { await assertCurrent();
             if (resumeOnly) throw new Error('JOB_FENCED');
+            await this.assertAvailable(job.manifest.purpose);
             const changed = await this.jobs.updateOne({ _id: id, generation: job.generation, state: 'processing', lease, providerStarted: false, leaseUntil: { $gt: new Date() } }, { $set: { providerStarted: true } });
             if (!changed.modifiedCount) throw new Error('JOB_FENCED');
           },

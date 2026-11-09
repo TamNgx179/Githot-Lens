@@ -1,5 +1,12 @@
 # Bàn giao worker tuần 3 — Tâm (chưa nghiệm thu live)
 
+## Ghi chú chuyển tiếp tuần 3 sang tuần 4 — 08/11/2026
+
+- Phần triển khai của Tâm đã bàn giao; vẫn giữ mục nghiệm thu tích hợp tài liệu của Thanh → worker/provider → kết quả → duyệt bản nháp → xác nhận lưu lịch ở trạng thái chờ. Người dùng cho biết Thanh đang sửa phần của mình; đây chưa phải kết luận về nguyên nhân lỗi hoặc bằng chứng tích hợp đã đạt.
+- Khi Thanh bàn giao bản sửa, kiểm tra đúng revision mobile/API/worker và chạy lại toàn luồng bằng dữ liệu mẫu. Không đánh dấu toàn bộ tuần 3 đã nghiệm thu chỉ vì các module riêng có code hoặc tests đạt.
+- Bản sửa phản hồi múi giờ Calendar `fc0ee3b` đã merge vào main qua PR #22, merge commit `22c651a`; đã cập nhật local main và tạo nhánh `week4-tam` từ mốc này. Chưa xác minh deploy hoặc kiểm thử lại sau deploy trong lượt cập nhật này. Ca xóa chuỗi bên Google đã kiểm tra Lens hết sự kiện sau mở lại/làm mới; chưa chứng minh độ trễ webhook tự động.
+- Có thể bắt đầu các việc tuần 4 độc lập trong [kế hoạch triển khai](implementation-plan.md#tuần-4--demo-end-to-end), giữ riêng checklist nghiệm thu tuần 3 còn chờ. Không thay phân công hoặc deadline của Thanh, Phát và Nam.
+
 Bổ sung26/10/2026: quy tắc giờ lịch đích trong mô tả baseline bên dưới đã được thay bằng [múi giờ app trong Settings](tam-week3-timezone-handoff.md). Theo thiết bị mặc định hoặc chọn IANA riêng, tạo theo appzone và xem theo appzone mỗi máy; không thay instant khi đổi zone. Kết quả kiểm23/10 bên dưới là lịch sử, không thay kết quả verification bản26/10. Nhánh/PR cũ không phải yêu cầu tạo PR mới; không tạo PR nếu chưa được yêu cầu rõ.
 
 Phạm vi từ main `32a2e81`, nhánh `feat/tam-week3-worker`. Code và kiểm tra local đã hoàn tất, CP2 được người dùng duyệt để xuất bản nhánh/PR; trạng thái xuất bản được ghi riêng trong PR. Không tự xác nhận đã deploy VPS hoặc hoàn thành nghiệm thu tuần 3.
@@ -49,3 +56,20 @@ Trên main32a2e81 + working diff (chưa commit): api:build exit0; api:test19suit
 - Test process local không thay diễn tập Linux/VPS/rootless/CPU-RAM thực tế; cần Phát xác nhận footprint/health wiring trước deploy.
 
 Tài liệu kết quả verification/CP2 phải ghi đúng lệnh/count/revision và lỗi đã sửa; không dùng các giới hạn trên để tự đánh dấu toàn bộ tuần3 done.
+
+
+## Bổ sung tuần 4 Part 3 — vòng đời webhook (08/11/2026)
+
+Phần này dùng lại endpoint `POST /v1/integrations/google-calendar/webhook`, lịch công việc Mongo và consumer chung. Không thêm env, schema, dependency hoặc đổi deadline của nhóm. Chưa deploy/đăng ký watch thật trong lượt này.
+
+Phản hồi `events.watch` phải có `resourceId` là chuỗi hữu hạn không chứa ký tự điều khiển, thời hạn Unix milliseconds nguyên còn hiệu lực và biểu diễn được bằng Date. Thời điểm gia hạn dựa expiration thực tế; thời hạn ngắn không đặt lịch gia hạn sau khi kênh hết hạn. Pending binding vẫn được lưu trước gọi Google để nhận `sync` đến sớm.
+
+Tạo/bind kênh và cập nhật `watchDueAt` kiểm lại owner/generation/calendar/status, cùng lease nếu được worker giữ. Worker kiểm singleton/job lease trước ghi nhận và chỉ hoàn tất watch job sau transaction kiểm cả connection/job. Kết nối đã đổi/ngắt hoặc lease mất trong lúc chờ không được ghi thành gia hạn thành công. Webhook nhận vào kiểm lại active/expiration và binding trong transaction, không dựa việc Mongo TTL đã xóa bản ghi hay chưa.
+
+Giữ kênh cũ tới khi kênh mới bind thành công; `channels/stop` lỗi có thể để hai kênh chồng lấp tới hết hạn. Không xóa event, không dùng message number làm cursor. Mất credentials/lease sau Google nhận watch vẫn có thể để kênh remote tồn tại tới expiration; không hứa cleanup tức thì hoặc dùng credentials của kết nối mới để dọn kênh cũ. Các hint từ kênh không còn hợp lệ không được coi là dữ liệu sự kiện.
+
+Chạy lại: `npm run api:build`, `node scripts/dev/backend-tests.mjs` (Mongo replica set/Redis test cô lập), `npm run rules:check`, `npm run dev:check`, `node --test apps/worker/tests/*.spec.mjs`. Ca Google được kiểm soát ở transport boundary, các service/DB/queue/limiter thật; không dùng kết quả test này thay nghiệm thu provider/VPS.
+
+Sau khi có quyết định deploy riêng: xác nhận API/worker cùng revision, HTTPS webhook đúng route và config đang nạp; tài khoản thử liên kết lịch, tạo/sửa/xóa dữ liệu mẫu **sau khi được phép**, kiểm app refetch theo múi giờ đang chọn, duplicate/missed-hint và renew theo thời hạn thật. Thiết bị dùng observer của Android, không đi qua webhook Google trực tiếp. Không bật flag hoặc thay cấu hình VPS trong lượt Part3 này.
+
+Kết quả local Part3: backend build đạt; toàn bộ backend 23 suites/389 tests đạt trước hai ca race cuối; sau bổ sung hai ca đó, Calendar chạy lại 90/90 đạt. Worker supervisor 3 tests; rules 3 tests/static; dev tooling 24 tests; mobile regression 36 logic +106 UI đạt. Hai ca race dùng DB thật xác nhận kênh hết hạn/vô hiệu hóa sau auth read vẫn bị từ chối trong transaction. Chưa ép DB/Redis thật outage trong lượt Part3; có chạy regression outbox/410/pagination và dirty-hint. UI regression có cảnh báo act từ timer Paper có sẵn; không sửa UI để che cảnh báo.

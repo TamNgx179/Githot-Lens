@@ -1,10 +1,12 @@
 import { DocumentJobError, parseDocumentJobUpload, type CloudJobAction, type DocumentJobSnapshot, type DocumentJobResult } from './contracts';
 import { validCalendarDocumentOutput } from '../../app/calendar-document';
+import { parseCloudCapabilities, type CloudCapabilities } from './cloud-capabilities';
+import { parseJobDiagnostic } from './job-diagnostic';
 
 type Response = { ok: boolean; status: number; json(): Promise<unknown> };
 export type CloudFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: unknown; signal: AbortSignal }) => Promise<Response>;
 export function createCloudJobApi(options: { baseUrl: string; current(): boolean; token(): Promise<string | null>;
-  fetch: CloudFetch; openInput(uri: string): Promise<unknown>; sha256?(text: string): Promise<string>; allowHttp?: boolean; signal?(): AbortSignal }): CloudJobAction & { capabilities(): Promise<{ available: boolean; intakeAvailable?: boolean; mediaTypes: string[] }> } {
+  fetch: CloudFetch; openInput(uri: string): Promise<unknown>; sha256?(text: string): Promise<string>; allowHttp?: boolean; signal?(): AbortSignal }): CloudJobAction & { capabilities(): Promise<CloudCapabilities> } {
   const url = new URL(options.baseUrl);
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && options.allowHttp)) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error('INVALID_API_URL');
   const base = options.baseUrl.replace(/\/$/, '') + '/v1/document-jobs';
@@ -39,9 +41,17 @@ export function createCloudJobApi(options: { baseUrl: string; current(): boolean
       !['uploading', 'waiting_handler', 'dispatch_pending', 'queued', 'processing', 'succeeded', 'failed', 'cancel_requested', 'cancelled', 'deletion_pending', 'deleted', 'expired'].includes(value.state) ||
       !Number.isSafeInteger(value.stateVersion) || value.stateVersion < 1 || typeof value.accepted !== 'boolean' ||
       !Number.isFinite(Date.parse(value.deadline)) || !Number.isFinite(Date.parse(value.expiresAt))) throw new DocumentJobError('JOB_UNAVAILABLE');
-    return value;
+    return { version: 1, mode: 'remote', jobId: value.jobId, clientRequestId: value.clientRequestId,
+      state: value.state, stateVersion: value.stateVersion, accepted: value.accepted,
+      deadline: value.deadline, expiresAt: value.expiresAt,
+      progress: typeof value.progress === 'number' && Number.isFinite(value.progress) && value.progress >= 0 && value.progress <= 1 ? value.progress : null,
+      error: ['JOB_UNAVAILABLE', 'JOB_INPUT_INVALID', 'JOB_NOT_FOUND', 'JOB_CONFLICT', 'JOB_NOT_READY', 'JOB_EXPIRED', 'JOB_QUOTA_EXCEEDED', 'JOB_PERMISSION_REQUIRED', 'JOB_CANCELLED'].includes(value.error) ? value.error : null,
+      retryAt: typeof value.retryAt === 'string' && Number.isFinite(Date.parse(value.retryAt)) ? value.retryAt : null,
+      ...(value.runtimeVersion === 2 ? { runtimeVersion: 2 as const, executions: Number.isSafeInteger(value.executions) && value.executions >= 0 ? value.executions : 0 } : {}),
+      ...(typeof value.stage === 'string' && /^[a-z_]{1,40}$/.test(value.stage) ? { stage: value.stage } : {}),
+      ...(parseJobDiagnostic(value.diagnostic) ? { diagnostic: parseJobDiagnostic(value.diagnostic) } : {}) };
   };
-  return { mode: 'remote', capabilities: () => request('/capabilities'), create: async input => snapshot(await request('', 'POST', input)),
+  return { mode: 'remote', capabilities: async () => parseCloudCapabilities(await request('/capabilities')), create: async input => snapshot(await request('', 'POST', input)),
     uploadInput: async (id, input) => { const upload = parseDocumentJobUpload(input); check();
       const body = await options.openInput(upload.localUri); check(); return snapshot(await request(segment(id) + '/input?fileId=' + encodeURIComponent(upload.fileId), 'PUT', body, true)); },
     submit: async id => snapshot(await request(segment(id) + '/submit', 'POST')),
