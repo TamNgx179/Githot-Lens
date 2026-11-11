@@ -1,9 +1,12 @@
+import { surfaceDepth } from '../../../shared/components/surface-depth';
+import { ScreenHeader } from '../../../shared/components/ScreenHeader';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Notifications from 'expo-notifications';
-import { ActivityIndicator, Avatar, Button, Divider, Snackbar, Text, useTheme } from 'react-native-paper';
+import { ActivityIndicator, Avatar, Divider, Snackbar, Text, useTheme } from 'react-native-paper';
+import { Button } from '../../../shared/components/DepthControls';
 import { useAuth } from '../../auth/context/AuthProvider';
 import { authMessage } from '../../auth/services/auth-flow';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
@@ -44,7 +47,7 @@ export function ProfileScreen() {
       : t(authMessage(e), 'Thao tác thất bại. Kiểm tra kết nối rồi thử lại.')); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   };
-  const section = { backgroundColor: theme.colors.surface, borderRadius: 20, overflow: 'hidden' as const };
+  const section = { ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.surface, borderRadius: 20, overflow: 'hidden' as const };
   const row = (title: string, icon: string, action: () => void) => <Pressable
     disabled={busy} onPress={action} accessibilityRole="button" accessibilityLabel={title}
     style={({ pressed }) => [styles.accountRow, { opacity: busy ? .5 : pressed ? .65 : 1 }]}>
@@ -53,8 +56,8 @@ export function ProfileScreen() {
     <AppIcon name="chevron-right" size={18} color={theme.colors.primary} />
   </Pressable>;
   return <>
+    <ScreenHeader title={t('Profile', 'Hồ sơ')} />
     <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: layout.gutter, paddingBottom: 24, gap: layout.settingsGap }]} refreshControl={<RefreshControl refreshing={loading && Boolean(profile)} onRefresh={() => void load()} tintColor={theme.colors.primary} colors={[theme.colors.primary]} />}>
-      <Text variant="headlineLarge" style={{ fontWeight: '700', ...(layout.compact ? { fontSize: 24, lineHeight: 32 } : {}) }}>{t('Profile', 'Hồ sơ')}</Text>
       <View style={[section, styles.identity, { padding: layout.compact ? 12 : 20, gap: layout.settingsGap }]}>
         {profile?.avatar ? <Avatar.Image size={layout.settingsAvatarSize} source={{ uri: profile.avatar }} />
           : <Avatar.Text size={layout.settingsAvatarSize} label={(profile?.displayName || user?.email || 'L').slice(0, 1).toUpperCase()} />}
