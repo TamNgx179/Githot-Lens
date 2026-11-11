@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react';
 import { View } from 'react-native';
-import { Text, TextInput, useTheme } from 'react-native-paper';
+import { Text, useTheme } from 'react-native-paper';
+import { TextInput } from '../../../shared/components/DepthControls';
 import { useResponsiveLayout } from '../../../shared/layout/useResponsiveLayout';
 export function ProfileField({ label, ...props }: ComponentProps<typeof TextInput> & { label: string }) {
   const theme = useTheme();

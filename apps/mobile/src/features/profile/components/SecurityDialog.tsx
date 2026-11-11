@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, HelperText, Text, TextInput, useTheme } from 'react-native-paper';
+import { HelperText, Text, useTheme } from 'react-native-paper';
+import { Button, TextInput } from '../../../shared/components/DepthControls';
 import { KeyboardSafeDialog } from '../../../shared/components/KeyboardSafeDialog';
 import { useAuth } from '../../auth/context/AuthProvider';
 import { accountActions, authApi } from '../../../app/auth-runtime';

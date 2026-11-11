@@ -16,12 +16,15 @@ beforeEach(()=>{
 afterEach(()=>{restoreFetch.mockRestore();if(savedUrl===undefined)delete process.env.EXPO_PUBLIC_API_URL;else process.env.EXPO_PUBLIC_API_URL=savedUrl;});
 it('actual root API returns a receipt inside authorized without logging out or cleaning local data',async()=>{
   const root=await import('../auth-runtime');const manager=root.authManager as SessionManager;
+  expect(manager.getSnapshot().status).toBe('restoring');
+  await manager.restore();
+  expect(manager.getSnapshot().status).toBe('signed-out');
   await manager.login({email:'synthetic',password:'synthetic'});const epoch=manager.sessionEpoch;
   await expect(manager.authorized(token=>root.authApi!.deleteAccount({},token))).resolves.toEqual({ok:true});
   expect(manager.sessionEpoch).toBe(epoch);expect(manager.getSnapshot().status).toBe('signed-in');expect(mockCleanup).not.toHaveBeenCalled();
 });
 it('actual root account action owns notice/teardown/cleanup instead of hiding them in the transport',async()=>{
-  const root=await import('../auth-runtime');await root.authManager!.login({email:'synthetic',password:'synthetic'});
+  const root=await import('../auth-runtime');await root.authManager!.restore();await root.authManager!.login({email:'synthetic',password:'synthetic'});
   const notice=jest.fn(()=>expect(root.authManager!.getSnapshot().status).toBe('signed-in'));
   await expect(root.accountActions!.deleteAccount({hasPassword:false,currentPassword:''},notice)).resolves.toMatchObject({serverConfirmed:true,localDataCleared:true});
   expect(notice).toHaveBeenCalledTimes(1);expect(mockCleanup).toHaveBeenCalledWith('owner');expect(root.authManager!.getSnapshot().status).toBe('signed-out');

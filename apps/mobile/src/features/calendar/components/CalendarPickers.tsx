@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
-import { Button, Text, useTheme } from 'react-native-paper';
+import { Text, useTheme } from 'react-native-paper';
+import { Button } from '../../../shared/components/DepthControls';
 import { AppIcon } from '../../../shared/components/AppIcon';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { dateKey, monthDays, parseDate, shiftMonth, wheelIndex } from '../model/calendar-model';

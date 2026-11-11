@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
-import { Button, Checkbox, RadioButton, Text, useTheme } from 'react-native-paper';
+import { Checkbox, RadioButton, Text, useTheme } from 'react-native-paper';
+import { Button } from '../../../shared/components/DepthControls';
 import { AppIcon } from '../../../shared/components/AppIcon';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { accountKey, calendarLabel, sameCalendar } from '../model/device-selection';

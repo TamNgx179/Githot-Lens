@@ -1,5 +1,32 @@
 import type { SelectedContent } from '../features/documents/types/document.types';
 import { parseDate } from '../features/calendar/model/calendar-model';
+import type { CalendarDraft } from '../features/calendar/model/calendar-model';
+
+/** Prefill only explicit, unambiguous dates and time ranges from checked pages. */
+export function calendarDraftFromText(text: string): CalendarDraft {
+  if (text.length > 50_000) return { title: '', date: '', endDate: '', start: '', end: '', allDay: false };
+  const matches = [...text.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b|\b(\d{1,2})[/.](\d{1,2})[/.](\d{4})\b/g)];
+  const dates = new Set(matches
+    .map(([, year, month, day, localDay, localMonth, localYear]) =>
+      year ? `${year}-${month}-${day}` : `${localYear}-${localMonth.padStart(2, '0')}-${localDay.padStart(2, '0')}`)
+    .filter(date => parseDate(date) && date >= '2026-01-01' && date <= '2100-12-31'));
+  const date = dates.size === 1 ? [...dates][0] : '';
+  const time = '(\\d{1,2})(?::([0-5]\\d)|h([0-5]\\d)?)\\s*(sáng|sang|chiều|chieu|tối|toi|am|pm)?';
+  const ranges = [...text.matchAll(new RegExp(`(?<![\\d:])${time}\\s*(?:[-–—]|đến|den|tới|toi|to)\\s*${time}(?![\\d:])`, 'giu'))];
+  const clock = (hour: string, colon: string, minutes: string, meridiem?: string) => {
+    const value = Number(hour), period = meridiem?.toLowerCase();
+    if (value > 23 || (period && (value < 1 || value > 12))) return '';
+    const hours = !period ? value : value % 12 + (['chiều', 'chieu', 'tối', 'toi', 'pm'].includes(period) ? 12 : 0);
+    return `${String(hours).padStart(2, '0')}:${colon ?? minutes ?? '00'}`;
+  };
+  const [, h1, m1, hm1, p1, h2, m2, hm2, p2] = ranges.length === 1 ? ranges[0] : [];
+  const start = h1 ? clock(h1, m1, hm1, p1) : '', end = h2 ? clock(h2, m2, hm2, p2) : '';
+  const leading = date && ranges.length === 1 && !/[\r\n]/.test(text.trim())
+    ? text.slice(0, matches[0].index).trim().replace(/\s+(?:ngày|ngay|on)$/i, '') : '';
+  const title = text.match(/^\s*(?:tiêu đề|title|sự kiện|event)\s*:\s*([^\r\n]{1,120})\s*$/im)?.[1].trim()
+    ?? (leading.length <= 80 ? leading : '');
+  return { title, date, endDate: date, start, end, allDay: false };
+}
 
 export type CalendarDocumentOutput = { kind: 'calendar-drafts'; schemaVersion: 1;
   source: { documentId: string; documentVersion: number; contentSha256: string; pages: number[] };

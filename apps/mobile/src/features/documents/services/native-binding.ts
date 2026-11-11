@@ -9,6 +9,7 @@ export interface LensDocumentsBinding {
   /** Optional: older development builds lack it and read as unknown connectivity. */
   getNetworkState?(): unknown;
   inspect(uri: string, taskId: string): Promise<unknown>;
+  readWordText?(uri: string): Promise<string>;
   extractPage(taskId: string, page: number, maxLongEdge: number, maxPixels: number): Promise<unknown>;
   cancel(taskId: string): void;
   release(taskId: string): Promise<void>;

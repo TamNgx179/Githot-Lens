@@ -64,6 +64,40 @@ beforeEach(() => {
   removed = jest.fn(); (deviceCalendar.observe as jest.Mock).mockImplementation(callback => { nativeChanged = callback; return { remove: removed }; });
 });
 afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
+it('keeps the same Google week visible on tab return while the cache reloads', async () => {
+  const event = { id: 'keep', title: 'Saved appointment', date: '2026-10-17', start: '09:00' };
+  (calendarApi.events as jest.Mock).mockResolvedValueOnce({ ...status, items: [event] });
+  const hook = await renderHook(() => useCalendar('2026-10-17'));
+  await waitFor(() => expect(hook.result.current.events).toEqual([event]));
+  mockFocused = false;
+  await hook.rerender(undefined);
+  expect(hook.result.current.events).toEqual([event]);
+  let finish!: (value: unknown) => void;
+  (calendarApi.events as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  mockFocused = true;
+  await hook.rerender(undefined);
+  expect(hook.result.current.events).toEqual([event]);
+  await act(async () => finish({ ...status, items: [] }));
+  expect(hook.result.current.events).toEqual([]);
+});
+
+it('keeps the same device week visible while it refreshes on tab return', async () => {
+  const event = { id: 'keep', title: 'Saved appointment', date: '2026-10-17', start: '09:00' };
+  (deviceCalendar.events as jest.Mock).mockResolvedValueOnce({ calendar: binding, items: [event] });
+  const hook = await renderHook(() => useDeviceCalendar('2026-10-17', true));
+  await waitFor(() => expect(hook.result.current.events).toHaveLength(1));
+  mockFocused = false;
+  await hook.rerender(undefined);
+  expect(hook.result.current.events).toHaveLength(1);
+  let finish!: (value: unknown) => void;
+  (deviceCalendar.events as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  mockFocused = true;
+  await hook.rerender(undefined);
+  expect(hook.result.current.events).toHaveLength(1);
+  await act(async () => finish({ calendar: binding, items: [] }));
+  expect(hook.result.current.events).toEqual([]);
+});
+
 it('authorizes Google once then selects its actual primary, without disconnect or Lens sign-in', async () => {
   const hook = await renderHook(() => useCalendar('2026-10-17', false));
   let result: any; await act(async () => { result = await hook.result.current.connect(); });

@@ -10,9 +10,27 @@ import { AppState, Platform } from 'react-native';
 import { MD3DarkTheme, MD3LightTheme, PaperProvider } from 'react-native-paper';
 import { AppIcon } from '../components/AppIcon';
 import { defaultPreferences, normalizePreferences, type Preferences } from './preference-values';
+import { useFonts } from 'expo-font';
 import * as SQLite from 'expo-sqlite';
 import { darkPalette, lightPalette } from './palette';
 import { canonicalTimezone, setAppTimezonePreference, systemTimezone } from './timezone';
+const fontAssets = {
+  'BeVietnamPro-Regular': require('../../../assets/fonts/BeVietnamPro-Regular.ttf'),
+  'BeVietnamPro-SemiBold': require('../../../assets/fonts/BeVietnamPro-SemiBold.ttf'),
+  'BeVietnamPro-Bold': require('../../../assets/fonts/BeVietnamPro-Bold.ttf'),
+};
+const appFonts = Object.fromEntries(Object.entries(MD3LightTheme.fonts).map(([variant, style]) => {
+  const weight = /^(display|headline|title)/.test(variant) ? 'Bold'
+    : variant.startsWith('label') || Number(style.fontWeight) >= 500 ? 'SemiBold' : 'Regular';
+  return [variant, {
+    ...style,
+    fontFamily: `BeVietnamPro-${weight}`,
+    fontWeight: 'normal',
+    letterSpacing: Platform.OS === 'android' ? 0 : style.letterSpacing,
+    ...('fontSize' in style && { lineHeight: Math.max(style.lineHeight, Math.ceil(style.fontSize * 1.3)) }),
+  }];
+})) as typeof MD3LightTheme.fonts;
+
 const defaults = defaultPreferences;
 const Context = createContext({
   ...defaults,
@@ -25,6 +43,7 @@ const Context = createContext({
   t: (...copy: readonly string[]) => copy[0],
 });
 export function PreferencesProvider({ children }: PropsWithChildren) {
+  const [fontsLoaded] = useFonts(fontAssets);
   const [prefs, setPrefs] = useState(defaults),
     [ready, setReady] = useState(false);
   const writes = useRef<Promise<unknown>>(Promise.resolve());
@@ -102,6 +121,7 @@ export function PreferencesProvider({ children }: PropsWithChildren) {
   const theme = {
     ...base,
     roundness: 5,
+    fonts: fontsLoaded ? appFonts : base.fonts,
     colors: {
       ...base.colors,
       ...(dark ? darkPalette : lightPalette),

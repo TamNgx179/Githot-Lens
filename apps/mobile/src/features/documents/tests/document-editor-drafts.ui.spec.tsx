@@ -17,11 +17,26 @@ async function edit(text: string) {
   await fireEvent.press(screen.getByRole('button', { name: 'Edit page' }));
   await fireEvent.changeText(screen.getByLabelText('Page text'), text);
 }
+it('keeps unsaved page edits in the open reader and enables Apply only after a change', async () => {
+  const setup = ragUiFixture();
+  await render(<PaperProvider settings={{ icon: () => null }}><DocumentsScreen inlineLibrary service={setup.documents} /></PaperProvider>);
+  await open();
+  await fireEvent.press(screen.getByRole('button', { name: 'View document' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit page' }));
+  expect(screen.getByRole('button', { name: 'Apply edit' })).toBeDisabled();
+  expect(screen.queryByText('Draft not saved.')).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('Page text'), 'Unapplied change');
+  await fireEvent.press(screen.getByRole('button', { name: 'Next page' }));
+  expect(screen.getByRole('button', { name: 'Apply edit' })).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Previous page' }));
+  expect(screen.getByDisplayValue('Unapplied change')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Apply edit' })).not.toBeDisabled();
+});
 
 it('saves, remounts, restores and explicitly applies a correction without changing canonical content early', async () => {
   const setup = ragUiFixture(); const view = await show(setup); await open(); await edit('My restored correction');
   await fireEvent.press(screen.getByRole('button', { name: 'Save draft' }));
-  await waitFor(() => expect(screen.getByText('Draft saved · page unchanged.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Draft saved. The page is unchanged.')).toBeTruthy());
   expect((await setup.documents.select(setup.document.id, 1, [1])).text).toBe('Content page one');
   expect(setup.submit).not.toHaveBeenCalled();
   await view.unmount(); await show(setup); await open();
@@ -40,7 +55,7 @@ it('keeps typed input and never shows save success if saving the correction draf
   await fireEvent.press(screen.getByRole('button', { name: 'Save draft' }));
   await waitFor(() => expect(screen.getByText(/Failed. Your input is kept/)).toBeTruthy());
   expect(screen.getByDisplayValue('Keep this edit')).toBeTruthy();
-  expect(screen.queryByText('Draft saved · page unchanged.')).toBeNull();
+  expect(screen.queryByText('Draft saved. The page is unchanged.')).toBeNull();
   expect((await setup.documents.read(setup.document.id)).editorDrafts).toBeUndefined();
 });
 
@@ -65,7 +80,7 @@ it('shows field errors for oversized edits and allows an empty saved correction 
   expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
   await fireEvent.changeText(screen.getByLabelText('Page text'), '');
   await fireEvent.press(screen.getByRole('button', { name: 'Save draft' }));
-  await waitFor(() => expect(screen.getByText('Draft saved · page unchanged.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Draft saved. The page is unchanged.')).toBeTruthy());
   expect((await setup.documents.read(setup.document.id)).editorDrafts?.[0].text).toBe('');
 });
 

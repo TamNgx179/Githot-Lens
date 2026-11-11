@@ -1,13 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { AppState, View } from 'react-native';
-import { Button, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../shared/components/DepthControls';
 import type { CloudCapabilities } from '../features/document-jobs/cloud-capabilities';
 import type { DocumentPurpose } from '../features/document-jobs/contracts';
 import { usePreferences } from '../shared/preferences/PreferencesProvider';
 
 /** Root composition only: no changes to Thanh's document UI/consent implementation. */
-export function CloudPurposeGate({ api, purpose, children }: { api: { capabilities(): Promise<CloudCapabilities> };
-  purpose: DocumentPurpose; children(available: boolean): ReactNode }) {
+export function CloudPurposeGate({ api, purpose, children, inlineNotice = false }: { api: { capabilities(): Promise<CloudCapabilities> };
+  purpose: DocumentPurpose; children(available: boolean, notice?: ReactNode): ReactNode; inlineNotice?: boolean }) {
   const { t } = usePreferences();
   const [attempt, setAttempt] = useState(0), [state, setState] = useState<'checking' | 'ready' | 'unsupported' | 'unavailable' | 'error'>('checking');
   useEffect(() => {
@@ -25,11 +26,12 @@ export function CloudPurposeGate({ api, purpose, children }: { api: { capabiliti
     const sub = AppState.addEventListener('change', next => { if (next === 'active') void read(); else { ++sequence; if (alive) setState('unavailable'); } });
     return () => { alive = false; ++sequence; sub.remove(); };
   }, [api, purpose, attempt]);
-  return <>{children(state === 'ready')}{state !== 'ready' && <View style={{ gap: 8, padding: 16 }}>
-    <Text accessibilityLiveRegion="polite">{state === 'checking' ? t('Checking cloud action…', 'Đang kiểm tra chức năng cloud…')
-      : state === 'unsupported' ? t('This cloud action is not supported yet. Local processing and other available cloud actions are unchanged.', 'Chức năng cloud này chưa được hỗ trợ. Bạn vẫn có thể xử lý trên máy và dùng các chức năng cloud khả dụng khác.')
-      : state === 'error' ? t('Cannot check cloud availability. Check your connection and try again.', 'Chưa kiểm tra được cloud. Kiểm tra kết nối rồi thử lại.')
-      : t('This cloud action is temporarily unavailable. Your local document is kept.', 'Chức năng cloud này tạm thời chưa khả dụng. Tài liệu trên máy vẫn được giữ nguyên.')}</Text>
+  const notice = state !== 'ready' && <View style={{ gap: 8, padding: 16 }}>
+    <Text accessibilityLiveRegion="polite">{state === 'checking' ? t('Checking server processing…', 'Đang kiểm tra dịch vụ xử lý…')
+      : state === 'unsupported' ? t('General document processing on the server is not available yet.', 'Máy chủ chưa hỗ trợ xử lý tài liệu thông thường.')
+      : state === 'error' ? t('Could not check server processing. Check your connection and try again.', 'Chưa kiểm tra được dịch vụ xử lý. Kiểm tra kết nối rồi thử lại.')
+      : t('Server processing is temporarily unavailable. You can still read documents on this device.', 'Máy chủ tạm thời chưa xử lý được. Bạn vẫn có thể đọc tài liệu trên máy.')}</Text>
     {state !== 'checking' && <Button onPress={() => setAttempt(value => value + 1)}>{t('Check again', 'Kiểm tra lại')}</Button>}
-  </View>}</>;
+  </View>;
+  return inlineNotice ? children(state === 'ready', notice) : <>{children(state === 'ready')}{notice}</>;
 }

@@ -48,13 +48,13 @@ export function DeviceStatusBanner({ readStatus, intervalMs = 15_000 }: DeviceSt
 
 function warningLabel(code: DeviceWarningCode, t: (...copy: readonly string[]) => string): string {
   const labels: Record<DeviceWarningCode, [string, string]> = {
-    'thermal-paused': ['Device too hot · paused.', 'Máy quá nóng · tạm dừng.'],
-    thermal: ['Device warm · reduced quality.', 'Máy nóng · giảm chất lượng.'],
+    'thermal-paused': ['Device too hot. paused.', 'Máy quá nóng. tạm dừng.'],
+    thermal: ['Device warm. reduced quality.', 'Máy nóng. giảm chất lượng.'],
     'low-storage': ['Storage almost full.', 'Bộ nhớ gần đầy.'],
-    'low-memory': ['Low RAM · close other apps.', 'RAM thấp · hãy đóng bớt app.'],
-    'low-battery': ['Low battery · reduced processing.', 'Pin yếu · giảm mức xử lý.'],
-    'battery-saver': ['Battery saver on · reduced processing.', 'Tiết kiệm pin · giảm mức xử lý.'],
-    offline: ['Offline · AI and cloud unavailable.', 'Mất mạng · không dùng được AI và cloud.'],
+    'low-memory': ['Low memory. Close other apps.', 'RAM còn ít. Hãy đóng bớt ứng dụng.'],
+    'low-battery': ['Low battery. reduced processing.', 'Pin yếu. giảm mức xử lý.'],
+    'battery-saver': ['Battery saver on. reduced processing.', 'Tiết kiệm pin. giảm mức xử lý.'],
+    offline: ['Offline. Online processing is unavailable.', 'Mất kết nối. Bạn vẫn có thể xem tài liệu trên máy.'],
   };
   return t(...labels[code]);
 }

@@ -11,6 +11,7 @@ async function open(setup: ReturnType<typeof ragUiFixture>) {
   await render(<PaperProvider settings={{ icon: () => null }}><DocumentsScreen service={setup.documents} ragTools={setup.tools} /></PaperProvider>);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Lecture notes' })).toBeTruthy());
   await fireEvent.press(screen.getByRole('button', { name: 'Lecture notes' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Document options' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Delete document' }));
 }
 

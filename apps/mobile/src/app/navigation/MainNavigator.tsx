@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Keyboard, Pressable, View } from 'react-native';
+import { glossyPrimary, surfaceDepth } from '../../shared/components/surface-depth';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Keyboard, useWindowDimensions, Pressable, View } from 'react-native';
 import {
   NavigationContainer,
   DarkTheme,
@@ -14,22 +15,14 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { MainStackParams, MainTabParams } from './navigation.types';
 import { EditProfileScreen } from '../../features/profile/screens/EditProfileScreen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  Button,
-  Icon,
-  IconButton,
-  Text,
-  useTheme,
-} from 'react-native-paper';
+import { Icon, IconButton, Text, useTheme,  } from 'react-native-paper';
+import { Button } from '../../shared/components/DepthControls';
 import * as Notifications from 'expo-notifications';
 import { ProfileScreen } from '../../features/profile/screens/ProfileScreen';
 import { ConnectedCalendarScreen as CalendarScreen } from '../ConnectedCalendarScreen';
 import { usePreferences } from '../../shared/preferences/PreferencesProvider';
 import { refreshPushRegistration } from '../../features/notifications/services/push';
-import { useResponsiveLayout } from '../../shared/layout/useResponsiveLayout';
 import { KeyboardSafeDialog } from '../../shared/components/KeyboardSafeDialog';
-import { NotchedTabSurface } from '../../shared/components/NotchedTabSurface';
-import { navigationColors } from '../../shared/preferences/palette';
 import { FeatureRuntimeProvider } from '../FeatureRuntimeProvider';
 import { IntegratedChatScreen, IntegratedDocumentsScreen } from '../IntegratedFeatureScreens';
 import { PushOpenRouter } from '../../features/notifications/services/push-open';
@@ -50,151 +43,55 @@ const icons = {
   Profile: 'account-outline',
 } as const;
 function BottomTabs({ state, navigation }: BottomTabBarProps) {
-  const theme = useTheme(),
-    insets = useSafeAreaInsets(),
-    { t } = usePreferences(),
-    [create, setCreate] = useState(false);
-  const layout = useResponsiveLayout();
+  const { colors, dark } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { t } = usePreferences();
+  const { width, fontScale } = useWindowDimensions();
+  const availableWidth = Math.min(width - insets.left - insets.right - 24, 560);
+  const twoRows = availableWidth / fontScale < 240;
   const [keyboard, setKeyboard] = useState(false);
   useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', () =>
-      setKeyboard(true),
-    );
-    const hide = Keyboard.addListener('keyboardDidHide', () =>
-      setKeyboard(false),
-    );
-    return () => {
-      show.remove();
-      hide.remove();
-    };
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboard(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboard(false));
+    return () => { show.remove(); hide.remove(); };
   }, []);
   if (keyboard) return null;
+
   return (
-    <>
-      <View
-        style={{
-          width: '100%',
-          backgroundColor: 'transparent',
-          flexDirection: 'row',
-          paddingLeft: insets.left + 8,
-          paddingRight: insets.right + 8,
-          minHeight: 78,
-          paddingTop: 22,
-          paddingBottom: insets.bottom + 8,
-          alignItems: 'flex-start',
-        }}
-      >
-        <NotchedTabSurface color={theme.dark ? navigationColors.dark : navigationColors.light} outlineColor={theme.colors.outlineVariant} centerOffset={(insets.left - insets.right) / 2} />
+    <View style={{ backgroundColor: colors.background, paddingTop: 6,
+      paddingLeft: insets.left + 12, paddingRight: insets.right + 12, paddingBottom: insets.bottom + 8 }}>
+      <View accessibilityRole="tablist" style={{ width: '100%', maxWidth: 560, alignSelf: 'center',
+        flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 4, paddingVertical: 4,
+        borderRadius: 32, backgroundColor: colors.surface, borderWidth: 1,
+        borderColor: colors.outlineVariant, ...surfaceDepth(dark, 'navigation') }}>
         {state.routes.map((route, index) => {
-          const selected = state.index === index,
-            name = route.name as keyof typeof names;
-          const tab = (
-            <Pressable
-              key={route.key}
-              accessibilityRole="tab"
-              accessibilityLabel={t(...names[name])}
+          const selected = state.index === index;
+          const name = route.name as keyof typeof names;
+          const label = t(...names[name]);
+          const color = selected ? colors.primary : colors.onSurfaceVariant;
+          return (
+            <Pressable key={route.key} accessibilityRole="tab" accessibilityLabel={label}
               accessibilityState={{ selected }}
-              onLongPress={() =>
-                navigation.emit({ type: 'tabLongPress', target: route.key })
-              }
+              onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}
               onPress={() => {
-                const event = navigation.emit({
-                  type: 'tabPress',
-                  target: route.key,
-                  canPreventDefault: true,
-                });
-                if (!selected && !event.defaultPrevented)
-                  navigation.navigate(route.name);
+                const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+                if (!selected && !event.defaultPrevented) navigation.navigate(route.name, route.params);
               }}
-              style={({ pressed }) => ({
-                flex: 1,
-                minWidth: 48,
-                minHeight: 48,
-                justifyContent: 'flex-start',
-                alignItems: 'center',
-                gap: 2,
-                opacity: pressed ? 0.65 : 1,
-              })}
-            >
-              <View style={{ height: 24, justifyContent: 'center', alignItems: 'center' }}><Icon
-                source={icons[name]}
-                size={24}
-                color={
-                  selected
-                    ? theme.colors.primary
-                    : theme.colors.onSurfaceVariant
-                }
-              /></View>
-              {layout.tabLabelVisible && <Text
-                style={{
-                  textAlign: 'center',
-                  flexShrink: 1,
-                  fontSize: 10,
-                  lineHeight: 14,
-                  fontWeight: '500',
-                  color: selected
-                    ? theme.colors.primary
-                    : theme.colors.onSurfaceVariant,
-                }}
-              >
-                {t(...names[name])}
-              </Text>}
+              style={({ pressed }) => ({ flexBasis: twoRows ? '50%' : 0, flexGrow: 1, minHeight: 52, minWidth: 48,
+                alignItems: 'center', justifyContent: 'center', gap: 2, paddingVertical: 4,
+                opacity: pressed ? 0.65 : 1 })}>
+              <View style={{ width: 44, height: 26, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon source={icons[name]} size={21} color={color} />
+              </View>
+              <Text variant="labelSmall" style={{ alignSelf: 'stretch', color, textAlign: 'center', paddingHorizontal: 3 }}>{label}</Text>
             </Pressable>
-          );
-          return index === 2 ? (
-            <Fragment key={route.key}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('Create new', 'Tạo mới')}
-                onPress={() => setCreate(true)}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  minWidth: 48,
-                  minHeight: 48,
-                  gap: 2,
-                  alignItems: 'center',
-                  justifyContent: 'flex-start',
-                  opacity: pressed ? 0.75 : 1,
-                })}
-              >
-                <View style={{ height: 24, justifyContent: 'center', alignItems: 'center' }}>
-                  <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: theme.colors.primary, justifyContent: 'center', alignItems: 'center' }}>
-                    <Icon source="plus" size={26} color={theme.colors.onPrimary} />
-                  </View>
-                </View>
-                {layout.tabLabelVisible && <View style={{ height: 14 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />}
-              </Pressable>
-              {tab}
-            </Fragment>
-          ) : (
-            tab
           );
         })}
       </View>
-      <KeyboardSafeDialog visible={create} busy={false} onClose={() => setCreate(false)}
-        actions={<View style={{ width: '100%' }}>
-          {(['Chat', 'Documents', 'Calendar'] as const).map((name) => (
-              <Button
-                key={name}
-                icon={icons[name]}
-                onPress={() => {
-                  setCreate(false);
-                  navigation.navigate(name);
-                }}
-              >
-                {t(...names[name])}
-              </Button>
-            ))}
-</View>}>
-        <Text variant="titleLarge">{t('Start something new', 'Bắt đầu điều mới')}</Text>
-        <Text>{t(
-          'Choose Chat, local documents or Calendar. Sending content to AI always requires your confirmation.',
-          'Chọn Chat, tài liệu local hoặc Lịch. Gửi nội dung tới AI luôn cần bạn xác nhận.',
-        )}</Text>
-      </KeyboardSafeDialog>
-    </>
+    </View>
   );
 }
+
 export function MainNavigator() {
   return <FeatureRuntimeProvider><PushTargetProvider><MainNavigationContent /></PushTargetProvider></FeatureRuntimeProvider>;
 }
@@ -224,7 +121,7 @@ function MainNavigationContent() {
       open: (target) => { handlers.current.focus(target.jobId); handlers.current.openDocuments(); },
       ready: () => handlers.current.notice(handlers.current.t(
         'A cloud result is ready. Open Documents to view it.',
-        'Kết quả xử lý cloud đã sẵn sàng. Mở Tài liệu để xem.',
+        'Đã xử lý xong. Mở Tài liệu để xem kết quả.',
       )),
       generic: () => setNotification(true),
     });
@@ -269,6 +166,12 @@ function MainNavigationContent() {
         }}
         theme={{
           ...(theme.dark ? DarkTheme : DefaultTheme),
+          fonts: {
+            regular: { ...theme.fonts.bodyMedium, fontWeight: theme.fonts.bodyMedium.fontWeight ?? 'normal' },
+            medium: { ...theme.fonts.labelLarge, fontWeight: theme.fonts.labelLarge.fontWeight ?? 'normal' },
+            bold: { ...theme.fonts.titleMedium, fontWeight: theme.fonts.titleMedium.fontWeight ?? 'normal' },
+            heavy: { ...theme.fonts.headlineSmall, fontWeight: theme.fonts.headlineSmall.fontWeight ?? 'normal' },
+          },
           colors: {
             ...(theme.dark ? DarkTheme : DefaultTheme).colors,
             background: theme.colors.background,
@@ -278,11 +181,11 @@ function MainNavigationContent() {
           },
         }}
       >
-        <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.colors.background } }}>
+        <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }}>
         <Stack.Screen name="MainTabs">{() => <Tabs.Navigator
           screenOptions={{
             headerShown: false,
-            sceneStyle: { backgroundColor: theme.colors.background },
+            sceneStyle: { backgroundColor: 'transparent' },
             tabBarHideOnKeyboard: true,
           }}
           tabBar={(props) => <BottomTabs {...props} />}
@@ -296,7 +199,7 @@ function MainNavigationContent() {
           headerShown: true,
           title: t('Edit profile', 'Sửa hồ sơ'),
           headerStyle: { backgroundColor: theme.colors.background },
-          headerTintColor: theme.colors.onSurface,
+          headerTintColor: theme.dark ? theme.colors.primary : glossyPrimary,
           headerShadowVisible: false,
           headerLeft: () => <IconButton icon="arrow-left" iconColor={theme.colors.primary} accessibilityLabel={t('Back', 'Quay lại')} onPress={() => navigation.goBack()} />,
         })} />

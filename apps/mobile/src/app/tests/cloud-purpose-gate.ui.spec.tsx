@@ -19,15 +19,15 @@ it('keeps local documents visible while checking or unsupported; never exposes a
   const api = { capabilities: () => new Promise<any>(done => { resolve = done; }) };
   await render(view(api));
   expect(screen.getByText('Local documents stay usable')).toBeTruthy();
-  expect(screen.getByText('Checking cloud action…')).toBeTruthy();
+  expect(screen.getByText('Checking server processing…')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Send checked text' })).toBeNull();
   await act(async () => resolve(available(false)));
-  await screen.findByText(/This cloud action is not supported yet/);
+  await screen.findByText(/General document processing on the server is not available yet/);
   expect(screen.queryByRole('button', { name: 'Send checked text' })).toBeNull(); expect(action).not.toHaveBeenCalled();
 });
 it('offers explicit retry after a read error and enables only the ready action', async () => {
   const api = { capabilities: jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(available(true)) };
-  await render(view(api)); await screen.findByText(/Cannot check cloud availability/);
+  await render(view(api)); await screen.findByText(/Could not check server processing/);
   expect(api.capabilities).toHaveBeenCalledTimes(1);
   await fireEvent.press(screen.getByRole('button', { name: 'Check again' }));
   await screen.findByRole('button', { name: 'Send checked text' });
@@ -38,7 +38,7 @@ it('ignores a previous session response after its API object has been replaced',
   const old = { capabilities: () => new Promise<any>(done => { resolve = done; }) };
   const { rerender } = await render(view(old));
   await rerender(view({ capabilities: async () => available(false) }));
-  await screen.findByText(/This cloud action is not supported yet/);
+  await screen.findByText(/General document processing on the server is not available yet/);
   await act(async () => resolve(available(true)));
   expect(screen.queryByRole('button', { name: 'Send checked text' })).toBeNull();
 });
@@ -51,6 +51,6 @@ it('checks again on foreground and removes send while backgrounded', async () =>
   await act(async () => change('background'));
   expect(screen.queryByRole('button', { name: 'Send checked text' })).toBeNull();
   await act(async () => change('active'));
-  await screen.findByText(/This cloud action is not supported yet/);
+  await screen.findByText(/General document processing on the server is not available yet/);
   await unmount(); expect(remove).toHaveBeenCalledTimes(1);
 });

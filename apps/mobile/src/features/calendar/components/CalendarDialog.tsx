@@ -1,3 +1,4 @@
+import { surfaceDepth } from '../../../shared/components/surface-depth';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
 import { ActivityIndicator, Text, useTheme } from 'react-native-paper';
@@ -28,7 +29,7 @@ export function CalendarDialog({ children, actions, overlay, onOverlayClose, onC
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1, justifyContent: 'center', paddingTop: insets.top + 8, paddingBottom: insets.bottom + 8, paddingHorizontal: 8 }} pointerEvents="box-none">
         <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 480, alignSelf: 'center', maxHeight: '100%', flexShrink: 1,
-          borderRadius: 24, backgroundColor: theme.colors.surface }}>
+          borderRadius: 24, ...surfaceDepth(theme.dark, 'dialog'), backgroundColor: theme.colors.surface }}>
           <View pointerEvents={savingLabel || overlay ? 'none' : 'auto'} accessibilityElementsHidden={Boolean(savingLabel || overlay)} importantForAccessibility={savingLabel || overlay ? 'no-hide-descendants' : 'auto'} style={{ flexShrink: 1 }}>
           <ScrollView ref={scrollRef} onContentSizeChange={() => { if (revealBottom) scrollRef.current?.scrollToEnd({ animated: false }); }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flexShrink: 1 }}
             contentContainerStyle={{ padding: 12, gap: 14 }}>{children}</ScrollView>
@@ -36,7 +37,7 @@ export function CalendarDialog({ children, actions, overlay, onOverlayClose, onC
           </View>
           {overlay && !savingLabel && <View accessibilityViewIsModal style={{ position: 'absolute', inset: 0, borderRadius: 24, justifyContent: 'center', padding: 12 }}>
             <Pressable accessibilityRole="button" accessibilityLabel={t('Dismiss event colors', 'Đóng bảng màu')} onPress={onOverlayClose} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.18)', borderRadius: 24 }} />
-            <View style={{ maxHeight: '100%', backgroundColor: theme.colors.surface, borderRadius: 16, elevation: 8 }}>
+            <View style={{ maxHeight: '100%', backgroundColor: theme.colors.surface, borderRadius: 16, ...surfaceDepth(theme.dark, 'dialog') }}>
               <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 12, gap: 10 }}>{overlay}</ScrollView>
             </View>
           </View>}

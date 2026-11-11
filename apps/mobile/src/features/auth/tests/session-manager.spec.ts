@@ -9,6 +9,22 @@ function setup(now?: () => number) {
   return { manager: new SessionManager(storage, transport, now), storage, transport, saved: () => saved };
 }
 describe('Mobile session — access memory / refresh secure adapter', () => {
+  it('keeps an unchecked sign-in in memory across refreshes and signs out on a cold start', async () => {
+    const { manager, storage, transport, saved } = setup();
+    await manager.login({ email: 'synthetic@example.com', password: 'synthetic' }, false);
+    expect(manager.getSnapshot().status).toBe('signed-in');
+    expect(saved()).toBeNull();
+    (transport.refresh as jest.Mock).mockResolvedValueOnce(tokens('2'));
+    await manager.refresh();
+    expect(transport.refresh).toHaveBeenCalledWith('refresh-1');
+    expect(storage.set).not.toHaveBeenCalled();
+    const reopened = new SessionManager(storage, transport, Date.now, true);
+    expect(reopened.getSnapshot().status).toBe('restoring');
+    await reopened.restore();
+    expect(reopened.getSnapshot().status).toBe('signed-out');
+    await manager.logout();
+    expect(transport.logout).toHaveBeenCalledWith('refresh-2');
+  });
   it('refreshes token-only callers before expiry without replaying their action', async () => {
     let now = 1000;
     const { manager, transport } = setup(() => now);
