@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.StatFs
+import android.util.Xml
 import androidx.exifinterface.media.ExifInterface
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
@@ -26,6 +27,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.zip.ZipFile
+import org.xmlpull.v1.XmlPullParser
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
@@ -76,6 +79,8 @@ class LensDocumentsModule : Module() {
 
     AsyncFunction("inspect") { uri: String, taskId: String -> inspect(uri, taskId) }
 
+    AsyncFunction("readWordText") { uri: String -> readWordText(uri) }
+
     AsyncFunction("extractPage") { taskId: String, page: Int, maxLongEdge: Int, maxPixels: Int ->
       extractPage(taskId, page, maxLongEdge, maxPixels)
     }
@@ -94,6 +99,49 @@ class LensDocumentsModule : Module() {
       for (task in tasks.values) task.file.delete()
       tasks.clear()
       cancelled.clear()
+    }
+  }
+
+  private fun readWordText(uri: String): String {
+    val parsed = Uri.parse(uri)
+    if (parsed.scheme != "file") throw LensDocumentsException("INVALID_URI")
+    val source = File(parsed.path ?: throw LensDocumentsException("INVALID_URI")).canonicalFile
+    if (!source.toPath().startsWith(context.cacheDir.canonicalFile.toPath())) throw LensDocumentsException("INVALID_URI")
+    if (!source.isFile || source.length() > MAX_SOURCE_BYTES) throw LensDocumentsException("FILE_TOO_LARGE")
+    return ZipFile(source).use { zip ->
+      val entry = zip.getEntry("word/document.xml") ?: throw LensDocumentsException("UNSUPPORTED_TYPE")
+      val maxXmlBytes = 2_000_000
+      val xml = zip.getInputStream(entry).use { input ->
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+          val count = input.read(buffer)
+          if (count < 0) break
+          if (output.size() + count > maxXmlBytes) throw LensDocumentsException("TEXT_TOO_LONG")
+          output.write(buffer, 0, count)
+        }
+        output.toByteArray()
+      }
+      val parser = Xml.newPullParser()
+      parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
+      parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
+      parser.setInput(xml.inputStream(), null)
+      val text = StringBuilder()
+      val wordNamespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+      val strictNamespace = "http://purl.oclc.org/ooxml/wordprocessingml/main"
+      while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+        if (parser.namespace == wordNamespace || parser.namespace == strictNamespace) {
+          if (parser.eventType == XmlPullParser.START_TAG) when (parser.name) {
+            "t" -> text.append(parser.nextText())
+            "tab" -> text.append('\t')
+            "br" -> text.append('\n')
+          }
+          if (parser.eventType == XmlPullParser.END_TAG && parser.name == "p") text.append('\n')
+          if (text.length > 50_000) throw LensDocumentsException("TEXT_TOO_LONG")
+        }
+        parser.next()
+      }
+      text.toString().trim()
     }
   }
 

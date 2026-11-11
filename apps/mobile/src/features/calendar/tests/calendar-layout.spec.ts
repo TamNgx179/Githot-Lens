@@ -15,11 +15,13 @@ it('places the account checkbox after the flexible email label in a 48dp row', (
   expect(row.indexOf('{title}')).toBeLessThan(row.indexOf('<Checkbox'));
   expect(row).toContain('flex: 1');
 });
-it('keeps the create-task icon and label in one centered group with symmetric padding', () => {
-  const cta = screen.slice(screen.indexOf("{connected && <Pressable"), screen.indexOf("{!connected && <Button"));
-  expect(cta).toContain('paddingHorizontal: 16, paddingVertical: 12');
-  expect(cta).toContain("justifyContent: 'center'"); expect(cta).toContain('includeFontPadding: false');
-  expect(cta).toContain("textAlignVertical: 'center'"); expect(cta).not.toContain("flexWrap: 'wrap'");
+it('gives the create-task label the full inner width without sharing it with the icon', () => {
+  const cta = screen.slice(screen.indexOf("{connected && <Pressable"), screen.indexOf("{!awaitingSource && !connected && <Button"));
+  expect(cta).toContain("position: 'absolute', left: 16");
+  expect(cta).toContain("width: '100%'");
+  expect(cta).toContain("textAlign: 'center'");
+  expect(cta).not.toContain('numberOfLines={1}');
+  expect(cta).not.toContain('allowFontScaling={false}');
 });
 it('uses equal-width source color cells instead of fixed-width wrapping dots and retains 48dp targets', () => {
   const source = readFileSync(resolve(__dirname, '../components/EventOptions.tsx'), 'utf8');

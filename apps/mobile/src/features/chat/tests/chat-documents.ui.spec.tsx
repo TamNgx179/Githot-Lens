@@ -49,6 +49,7 @@ async function prepareDocument(setup: ReturnType<typeof fixture>) {
   await setup.show();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Lecture notes' })).toBeTruthy());
   await fireEvent.press(screen.getByRole('button', { name: 'Lecture notes' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Use pages' }));
   await fireEvent.press(screen.getByRole('checkbox', { name: 'Select page 2' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Prepare pages' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Agree and index' }));

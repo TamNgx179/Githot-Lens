@@ -44,7 +44,7 @@ it('explains quota and keeps the reviewed text for a later retry', async () => {
   const { view } = show(submit); await view;
   await review(); await screen.findByText('Exact page two text');
   await fireEvent.press(screen.getByRole('button', { name: 'Agree and send' }));
-  expect(await screen.findByText('Cloud limit reached (5/day, 1 pending).')).toBeTruthy();
+  expect(await screen.findByText('Processing limit reached (5/day, 1 pending).')).toBeTruthy();
   expect(screen.getByText('Exact page two text')).toBeTruthy();
 });
 

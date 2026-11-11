@@ -5,9 +5,17 @@ import { IntegratedChatScreen, IntegratedDocumentsScreen, NativeImport } from '.
 import { documentFixture, chatFixture } from '../../features/documents/tests/fixtures';
 import { AppState } from 'react-native';
 import { getDocumentAsync } from 'expo-document-picker';
+import { DocumentsScreen } from '../../features/documents/screens/DocumentsScreen';
+import type { RagIndexService } from '../../features/documents/services/rag-index-service';
 jest.mock('../FeatureRuntimeProvider', () => ({ useLocalFeatures: () => mockContext,
   LocalFeatureBoundary: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock('../CloudJobsPanel', () => ({ CloudJobsPanel: () => null }));
+jest.mock('../../features/calendar/screens/CalendarScreen', () => ({
+  CalendarScreen: ({ externalReview }: { externalReview: { draft: { date: string } } }) => {
+    const { Text } = require('react-native');
+    return <Text>{externalReview.draft.date}</Text>;
+  },
+}));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../../../modules/documents', () => ({ get LensDocuments() { return mockNative; } }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
@@ -54,28 +62,66 @@ it('mounts the real Chat UI and saves a question locally without asking consent 
   expect((await chat.service.list())).toHaveLength(1);
 });
 it('keeps text import usable without native OCR and never converts document selection to ordinary chat', async () => {
-  await documents.service.importText('Synthetic notes', 'Public selected text');
+  await documents.service.importText('Synthetic notes', 'Event: Team meeting\n15/11/2026 09:00-10:00');
   await show(<IntegratedDocumentsScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
   expect(screen.getByText('File import is not available yet.')).toBeTruthy();
   await fireEvent.press(await screen.findByRole('button', { name: 'Synthetic notes' }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Use this page' }));
+  expect(screen.getByRole('button', { name: 'Delete document' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Use document' })).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'View document' }));
+  expect(screen.queryByRole('button', { name: 'Document options' })).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Use pages' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Draft an event' }));
+  await screen.findByText('2026-11-15');
   expect(await chat.service.list()).toEqual([]);
-  expect(mockContext.requestCalendarDocument).toHaveBeenCalledWith(expect.objectContaining({ text: 'Public selected text' }));
+  expect(mockContext.requestCalendarDocument).not.toHaveBeenCalled();
   expect(mockNavigate).not.toHaveBeenCalled(); expect(await chat.service.list()).toEqual([]);
   expect(mockContext.requestConsent).not.toHaveBeenCalled();
 });
-it('preserves Thanh documents text layout without configured adapters', async () => {
+it('opens text entry on demand without configured adapters', async () => {
   mockNative = { getCapabilities: () => ({ sdkInt: 36, ocr: true, pdfRender: true }) };
   await show(<IntegratedDocumentsScreen />);
   expect(screen.getByText('Paste text')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Paste text' }));
   expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Add file' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Process on device' })).toBeNull();
   expect(screen.queryByText('Cloud processing')).toBeNull();
 });
+it('lets one document feed Calendar or Chat only after the user chooses a task', async () => {
+  const file = await documents.service.importText('Shared notes', 'Public selected text');
+  const onSelectedContent = jest.fn(), onAskDocument = jest.fn(), requestConsent = jest.fn();
+  const service = { state: async () => ({ phase: 'ready' }), canAsk: jest.fn(async () => true),
+    subscribe: () => () => {}, cancel: () => {} } as unknown as RagIndexService;
+  await show(<DocumentsScreen inlineLibrary service={documents.service} onSelectedContent={onSelectedContent}
+    onAskDocument={onAskDocument} ragTools={{ service, requestConsent }} />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Shared notes' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'View document' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Use pages' }));
+  expect(screen.queryByText('1 page selected')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Draft an event' }));
+  expect(onSelectedContent).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Draft a calendar event' }));
+  expect(onSelectedContent).toHaveBeenCalledWith(expect.objectContaining({ documentId: file.id }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'View document' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Use pages' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Ask in Chat' }));
+  expect(onAskDocument).toHaveBeenCalledWith(expect.objectContaining({ documentId: file.id }));
+  expect(requestConsent).not.toHaveBeenCalled();
+});
 it('mounts Thanh native import panel through root-supplied tools without uploading', async () => {
-  mockContext.integration = { native: { importTools: { pickFiles: jest.fn(async () => []), createController: () => ({ importAll: jest.fn(), resume: jest.fn(), cancel: jest.fn() }) } }, online: null };
+  const pickFiles = jest.fn(async () => []);
+  mockContext.integration = { native: { importTools: { pickFiles, createController: () => ({ importAll: jest.fn(), resume: jest.fn(), cancel: jest.fn() }) } }, online: null };
   await show(<IntegratedDocumentsScreen />);
-  expect(screen.getByRole('button', { name: 'Choose files' })).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
+  expect(pickFiles).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  expect(pickFiles).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue to file picker' }));
+  expect(pickFiles).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('header', { name: 'Documents' })).toBeTruthy();
   expect(screen.getByText('Paste text')).toBeTruthy(); expect(mockContext.requestConsent).not.toHaveBeenCalled();
 });

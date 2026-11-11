@@ -1,3 +1,4 @@
+import { surfaceDepth } from '../../../shared/components/surface-depth';
 import { Pressable, View } from 'react-native';
 import { ActivityIndicator, Text, useTheme } from 'react-native-paper';
 import { AppIcon } from '../../../shared/components/AppIcon';
@@ -17,7 +18,7 @@ export function RecurringScopePicker({ deleting, title, when, source, repeat, lo
       <Text accessibilityRole="header" variant="titleLarge" style={{ flex: 1, fontWeight: '700' }}>{deleting ? t('Delete repeating event', 'Xóa lịch lặp') : t('Edit repeating event', 'Sửa lịch lặp')}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={t('Close', 'Đóng')} accessibilityState={{ disabled: loading }} disabled={loading} onPress={onClose} style={{ minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center' }}><AppIcon name="close" size={22} color={theme.colors.onSurfaceVariant} /></Pressable>
     </View>
-    <View style={{ padding: 12, gap: 5, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>
+    <View style={{ ...surfaceDepth(theme.dark, 'card'), padding: 12, gap: 5, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>
       <Text style={{ fontSize: 12, color: theme.colors.onSurfaceVariant }}>{t('Event', 'Sự kiện')}</Text>
       <Text style={{ fontSize: 17, lineHeight: 24, fontWeight: '700' }}>{title || t('Untitled event', 'Sự kiện chưa đặt tên')}</Text>
       <Text style={{ fontSize: 13, lineHeight: 20 }}>{when}</Text>

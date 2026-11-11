@@ -1,7 +1,11 @@
+import { ScreenHeader } from '../../../shared/components/ScreenHeader';
+import { surfaceDepth } from '../../../shared/components/surface-depth';
+import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ActivityIndicator, Button, HelperText, Text, TextInput, useTheme } from 'react-native-paper';
+import { HelperText, ProgressBar, Text, useTheme } from 'react-native-paper';
+import { Button, TextInput } from '../../../shared/components/DepthControls';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import type { ChatService } from '../services/chat-service';
 import { segmentAnswer } from '../services/citation-display';
@@ -28,6 +32,7 @@ export interface ChatScreenProps {
   /** Resolves only after the platform clipboard has accepted the plain text. */
   copyText?: (text: string) => Promise<void>;
   /** Recheck the selected document version/index before queuing or sending a document question. */
+  renderAttachmentSetup?: (selection: ChatRagSelection) => ReactNode;
   canAskDocument?: (selection: ChatRagSelection) => Promise<boolean>;
   /** Opens the AI-answer report flow (Phát, reports feature); chat sends nothing itself. */
   onReportAnswer?: (turn: ChatTurn) => void;
@@ -37,7 +42,7 @@ type Snapshot = { service: ChatService; conversations: ConversationSummary[]; se
 type Composer = { text: string; rag?: ChatRagSelection & { name?: string } };
 
 /** Integration-ready screen. It does not create a transport, credential or database. */
-export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSelection, onOpenCitation, onReviewToolProposal, copyText, canAskDocument, onReportAnswer }: ChatScreenProps) {
+export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSelection, onOpenCitation, onReviewToolProposal, copyText, canAskDocument, onReportAnswer, renderAttachmentSetup }: ChatScreenProps) {
   const theme = useTheme();
   const { t } = usePreferences();
   const insets = useSafeAreaInsets();
@@ -151,7 +156,11 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
     if (selectedId && !selected) return;
     if (!prompt.trim() || prompt.length > 12_000) { setFieldError(true); return; }
     const generation = lifecycle.current;
-    if (currentRag && canAskDocument && !await canAskDocument(currentRag)) throw new Error('DOCUMENT_NOT_READY');
+    if (currentRag && canAskDocument && !await canAskDocument(currentRag)) {
+      if (!renderAttachmentSetup) throw new Error('DOCUMENT_NOT_READY');
+      setError(t('Prepare the attached document before saving the question.', 'Hãy chuẩn bị tài liệu đính kèm trước khi lưu câu hỏi.'));
+      return;
+    }
     if (!alive.current || lifecycle.current !== generation || currentService.current !== service) return;
     const conversation = selected ?? await service.create();
     if (!alive.current || lifecycle.current !== generation || currentService.current !== service) return;
@@ -170,11 +179,17 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
   const send = async (turn: ChatTurn) => {
     if (!selected || !requestConsent) return;
     const generation = lifecycle.current;
-    if (turn.rag && canAskDocument && !await canAskDocument(turn.rag)) throw new Error('DOCUMENT_NOT_READY');
+    if (turn.rag && canAskDocument && !await canAskDocument(turn.rag)) {
+      setError(t('Prepare the attached document before sending.', 'Hãy chuẩn bị tài liệu đính kèm trước khi gửi.'));
+      return;
+    }
     if (!alive.current || lifecycle.current !== generation || currentService.current !== service) return;
     const consent = await requestConsent(selected.id, { ...turn });
     if (!alive.current || lifecycle.current !== generation || currentService.current !== service || !consent) return;
-    if (turn.rag && canAskDocument && !await canAskDocument(turn.rag)) throw new Error('DOCUMENT_NOT_READY');
+    if (turn.rag && canAskDocument && !await canAskDocument(turn.rag)) {
+      setError(t('Prepare the attached document before sending.', 'Hãy chuẩn bị tài liệu đính kèm trước khi gửi.'));
+      return;
+    }
     if (!alive.current || lifecycle.current !== generation || currentService.current !== service) return;
     await service.send(selected.id, turn.id, consent);
   };
@@ -182,11 +197,17 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
   const approve = async (turn: ChatTurn) => {
     if (!selected || !requestConsent) return;
     const generation = lifecycle.current;
-    if (turn.rag && canAskDocument && !await canAskDocument(turn.rag)) throw new Error('DOCUMENT_NOT_READY');
+    if (turn.rag && canAskDocument && !await canAskDocument(turn.rag)) {
+      setError(t('Prepare the attached document before sending.', 'Hãy chuẩn bị tài liệu đính kèm trước khi gửi.'));
+      return;
+    }
     if (!alive.current || lifecycle.current !== generation || currentService.current !== service) return;
     const consent = await requestConsent(selected.id, { ...turn });
     if (!alive.current || lifecycle.current !== generation || currentService.current !== service || !consent) return;
-    if (turn.rag && canAskDocument && !await canAskDocument(turn.rag)) throw new Error('DOCUMENT_NOT_READY');
+    if (turn.rag && canAskDocument && !await canAskDocument(turn.rag)) {
+      setError(t('Prepare the attached document before sending.', 'Hãy chuẩn bị tài liệu đính kèm trước khi gửi.'));
+      return;
+    }
     if (!alive.current || lifecycle.current !== generation || currentService.current !== service) return;
     await service.approve(selected.id, turn.id, consent);
   };
@@ -230,11 +251,11 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
   };
 
   return <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <ScreenHeader title={t('Chat', 'Trò chuyện')} />
+    {busy && <ProgressBar indeterminate accessibilityRole="progressbar" accessibilityLabel={t('Working', 'Đang xử lý')} />}
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingLeft: insets.left + 16, paddingRight: insets.right + 16, paddingBottom: insets.bottom + 24, gap: 16, maxWidth: 720, width: '100%', alignSelf: 'center' }}>
-      <Text variant="headlineMedium">{t('Chat', 'Trò chuyện')}</Text>
       <Text>{t('Saved on this device. Sent to AI only after you confirm.', 'Lưu trên máy, chỉ gửi AI khi bạn xác nhận.')}</Text>
       {!requestConsent && <Text>{t('AI is not connected yet.', 'Chưa kết nối AI.')}</Text>}
-      {busy && <ActivityIndicator accessibilityLabel={t('Working', 'Đang xử lý')} />}
       {!!notice && <Text accessibilityLiveRegion="polite">{notice}</Text>}
       {!!error && <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
         <Text style={{ color: theme.colors.error }}>{error}</Text>
@@ -259,7 +280,7 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
       {selected && <Button contentStyle={{ minHeight: 48 }} textColor={theme.colors.error} disabled={busy} onPress={confirmDelete}>
         {t('Delete conversation', 'Xóa cuộc trò chuyện')}
       </Button>}
-      {selected?.turns.map((turn) => <View key={turn.id} style={{ backgroundColor: theme.colors.surface, padding: 16, borderRadius: 16, gap: 12 }}>
+      {selected?.turns.map((turn) => <View key={turn.id} style={{ ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.surface, padding: 16, borderRadius: 16, gap: 12 }}>
         <Text variant="labelLarge">{t('You', 'Bạn')}</Text>
         <Text selectable>{turn.prompt}</Text>
         {turn.rag && <Text variant="labelMedium">{t(`Document · v${turn.rag.version}`, `Tài liệu · bản ${turn.rag.version}`)}</Text>}
@@ -319,12 +340,13 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
         </View>}
         {turn.status === 'streaming' && <Button contentStyle={{ minHeight: 48 }} onPress={() => service.cancel()}>{t('Stop', 'Dừng')}</Button>}
       </View>)}
-      {currentRag && <View style={{ backgroundColor: theme.colors.secondaryContainer, padding: 12, borderRadius: 12, gap: 8 }}>
+      {currentRag && <View style={{ ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.secondaryContainer, padding: 12, borderRadius: 12, gap: 8 }}>
         <Text>{t(`Asking about “${currentRag.name ?? currentRag.documentId}” (v${currentRag.version}).`, `Đang hỏi theo “${currentRag.name ?? currentRag.documentId}” (bản ${currentRag.version}).`)}</Text>
         <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => {
           updateComposer(selectedId, { text: prompt }); onClearRagSelection?.();
         }}>{t('Ask without document', 'Bỏ tài liệu')}</Button>
       </View>}
+      {currentRag && renderAttachmentSetup?.(currentRag)}
       <TextInput accessibilityLabel={t('Question', 'Câu hỏi')} mode="outlined" label={t('Question', 'Câu hỏi')} placeholder={t('Type a question', 'Nhập câu hỏi')} multiline value={prompt} error={fieldError} disabled={busy || !composer} onChangeText={(text) => { updateComposer(selectedId, { ...composer, text }); setFieldError(false); }} />
       <HelperText type={fieldError ? 'error' : 'info'} visible>{fieldError ? t('Enter 1–12,000 characters.', 'Nhập từ 1–12.000 ký tự.') : t(`${prompt.length}/12,000`, `${prompt.length}/12.000`)}</HelperText>
       {!!prompt && <Text accessibilityLiveRegion="polite">{draftSaved

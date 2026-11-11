@@ -1,6 +1,9 @@
 import { createContext, useContext, useEffect, useState, type PropsWithChildren } from 'react';
 import { View } from 'react-native';
-import { ActivityIndicator, Button, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../shared/components/DepthControls';
+import { ListLoading } from '../shared/components/ListLoading';
+import { ScreenHeader } from '../shared/components/ScreenHeader';
 import { useAuth } from '../features/auth/context/AuthProvider';
 import type { ChatTransport } from '../features/chat/types/chat.types';
 import { usePreferences } from '../shared/preferences/PreferencesProvider';
@@ -40,12 +43,15 @@ export function FeatureRuntimeProvider({ children }: PropsWithChildren) {
   return <Context.Provider value={value}>{children}{integration.consentDialog}</Context.Provider>;
 }
 
-export function LocalFeatureBoundary({ children }: PropsWithChildren) {
+export function LocalFeatureBoundary({ children, title }: PropsWithChildren<{ title?: string }>) {
   const { features, error, retry } = useLocalFeatures();
   const { t } = usePreferences();
   if (features) return <>{children}</>;
-  return <View style={{ flex: 1, padding: 24, gap: 16, justifyContent: 'center', alignItems: 'center' }}>
-    {error ? <><Text>{t('Local storage could not be opened. Your data has not been reset.', 'Không mở được dữ liệu local. Dữ liệu của bạn không bị xóa.')}</Text>
-      <Button onPress={retry}>{t('Retry', 'Thử lại')}</Button></> : <ActivityIndicator accessibilityLabel={t('Opening local data', 'Đang mở dữ liệu local')} />}
-  </View>;
+  return <>
+    {title && <ScreenHeader title={title} />}
+    <View style={{ flex: 1, padding: 16, gap: 12 }}>
+      {error ? <><Text>{t('Could not open saved data.', 'Không mở được dữ liệu đã lưu.')}</Text>
+        <Button onPress={retry}>{t('Retry', 'Thử lại')}</Button></> : <ListLoading label={t('Opening local data', 'Đang mở dữ liệu trên máy')} />}
+    </View>
+  </>;
 }

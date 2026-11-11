@@ -1,6 +1,9 @@
+import { surfaceDepth } from '../../../shared/components/surface-depth';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { ActivityIndicator, Button, Text, useTheme } from 'react-native-paper';
+import { Text, useTheme } from 'react-native-paper';
+import { Button } from '../../../shared/components/DepthControls';
+import { DocumentProcessingIndicator } from './DocumentProcessingIndicator';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import type { DocumentJobSnapshot } from '../../document-jobs';
 import type { DocumentService } from '../services/document-service';
@@ -49,15 +52,15 @@ export function CloudSubmitPanel({ documents, tools, documentId, version, pages,
   };
 
   return <View style={{ gap: 8 }}>
-    <Text variant="titleMedium">{t('Cloud processing', 'Xử lý cloud')}</Text>
+    <Text variant="titleMedium">{t('Process on the server', 'Xử lý trên máy chủ')}</Text>
     {!preview && <Button mode="outlined" contentStyle={{ minHeight: 48 }} disabled={disabled || busy || !pages.length} onPress={() => void run(async (isCurrent) => {
       const content = await documents.select(documentId, version, [...pages]);
       if (isCurrent()) { setResult(null); setPreview(content); }
     })}>{t('Review before sending', 'Xem lại trước khi gửi')}</Button>}
-    {preview && <View style={{ gap: 8, padding: 12, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>
+    {preview && <View style={{ ...surfaceDepth(theme.dark, 'card'), gap: 8, padding: 12, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>
       <Text variant="titleSmall">{t('This text will be uploaded to Lens', 'Nội dung này sẽ tải lên máy chủ Lens')}</Text>
-      <Text>{t(`Pages ${preview.pages.map((page) => page.page).join(', ')} · ${preview.text.length.toLocaleString()} characters. Uses 1 of your daily cloud jobs. The server keeps it at most 24 hours while waiting and deletes it after processing.`,
-        `Trang ${preview.pages.map((page) => page.page).join(', ')} · ${preview.text.length.toLocaleString()} ký tự. Dùng 1 lượt cloud trong ngày. Máy chủ giữ tối đa 24 giờ khi chờ xử lý và xóa sau khi xử lý.`)}</Text>
+      <Text>{t(`Pages ${preview.pages.map((page) => page.page).join(', ')}. ${preview.text.length.toLocaleString()} characters. Uses one processing request from your daily limit. The server keeps it at most 24 hours while waiting and deletes it after processing.`,
+        `Trang ${preview.pages.map((page) => page.page).join(', ')}. ${preview.text.length.toLocaleString()} ký tự. Dùng một lượt xử lý trong ngày. Máy chủ giữ tối đa 24 giờ khi chờ xử lý và xóa sau khi xử lý.`)}</Text>
       <Text selectable numberOfLines={12}>{preview.text}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={disabled || busy} onPress={() => void run(async (isCurrent) => {
@@ -67,7 +70,7 @@ export function CloudSubmitPanel({ documents, tools, documentId, version, pages,
         <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => { setPreview(null); setError(''); }}>{t('Cancel', 'Hủy')}</Button>
       </View>
     </View>}
-    {busy && <ActivityIndicator accessibilityLabel={t('Sending…', 'Đang gửi…')} />}
+    {busy && <DocumentProcessingIndicator label={preview ? t('Sending text', 'Đang gửi nội dung') : t('Preparing preview', 'Đang chuẩn bị bản xem trước')} />}
     {result && <Text accessibilityLiveRegion="polite">{receiptLabel(result, t)}</Text>}
     {!!error && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{error}</Text>}
   </View>;
@@ -76,7 +79,7 @@ export function CloudSubmitPanel({ documents, tools, documentId, version, pages,
 function receiptLabel(snapshot: DocumentJobSnapshot, t: (...copy: readonly string[]) => string): string {
   if (snapshot.state === 'waiting_handler') return t('Received. Waiting for processing (up to 24h).', 'Máy chủ đã nhận, đang chờ xử lý (tối đa 24 giờ).');
   if (snapshot.state === 'uploading') return t('Upload unfinished. Retry to continue.', 'Chưa tải xong, thử lại để tiếp tục.');
-  if (snapshot.accepted) return t('Received. Track it in cloud jobs.', 'Máy chủ đã nhận, xem ở mục job cloud.');
+  if (snapshot.accepted) return t('Received. Follow it in Processing history.', 'Máy chủ đã nhận. Bạn có thể theo dõi trong Lịch sử xử lý.');
   return t('Not confirmed by the server.', 'Máy chủ chưa xác nhận.');
 }
 
@@ -85,9 +88,9 @@ function cloudErrorLabel(cause: unknown, t: (...copy: readonly string[]) => stri
   switch (code) {
     case 'CLOUD_TEXT_EMPTY': return t('Selected pages have no text.', 'Trang đã chọn không có chữ.');
     case 'CLOUD_TEXT_TOO_LARGE': return t('Too much text (max 50,000). Select fewer pages.', 'Quá dài (tối đa 50.000 ký tự). Chọn ít trang hơn.');
-    case 'JOB_QUOTA_EXCEEDED': return t('Cloud limit reached (5/day, 1 pending).', 'Hết lượt cloud (5/ngày, 1 đang chờ).');
+    case 'JOB_QUOTA_EXCEEDED': return t('Processing limit reached (5/day, 1 pending).', 'Đã hết lượt xử lý (5/ngày, 1 đang chờ).');
     case 'JOB_PERMISSION_REQUIRED': return t('Sign in again.', 'Hãy đăng nhập lại.');
-    case 'JOB_UNAVAILABLE': return t('Cloud is unavailable right now.', 'Cloud đang không khả dụng.');
+    case 'JOB_UNAVAILABLE': return t('Cloud is unavailable right now.', 'Máy chủ tạm thời chưa thể xử lý tài liệu.');
     case 'DOCUMENT_VERSION_CHANGED': return t('The document changed. Review it again.', 'Tài liệu đã đổi, hãy xem lại.');
     default: return t('Cannot reach the server. Retry continues the same request.', 'Không kết nối được máy chủ. Thử lại sẽ tiếp tục yêu cầu cũ.');
   }

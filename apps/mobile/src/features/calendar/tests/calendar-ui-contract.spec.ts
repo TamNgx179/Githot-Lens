@@ -18,7 +18,7 @@ it('has permanent field label, example, errors and explicit provider confirmatio
 it('uses compact source details, existing tokens, clear errors and no fake success', () => {
   expect(screen).toContain('Boolean(detail.location)'); expect(screen).toContain('Boolean(detail.note)'); expect(screen).toContain("calendar.operation.state === 'done'");
   expect(screen).toContain("calendar.operation.state === 'cancelled'"); expect(screen).toContain('Thay đổi đã được hủy.');
-  expect(screen).toContain('Chưa có công việc được tải'); expect(screen).toContain('Dữ liệu lịch không gửi cho AI.');
+  expect(screen).toContain('Chưa có công việc trong ngày này'); expect(screen).toContain('Dữ liệu lịch không gửi cho AI.');
   expect(screen).not.toMatch(/SAMPLE EVENT|Source: temporary|#[a-f0-9]{6}/i);
 });
 it('keeps native consent outside HTTP retry and uses durable operation ID recovery', () => {

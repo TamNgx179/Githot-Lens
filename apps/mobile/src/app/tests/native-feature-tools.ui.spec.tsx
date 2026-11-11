@@ -23,7 +23,9 @@ it('processes a system-picked PDF through the real local import controller, neve
   (getDocumentAsync as jest.Mock).mockResolvedValue({ canceled: false, assets: [{ name: 'Demo.pdf', uri: 'file:///cache/demo.pdf', mimeType: 'application/pdf', size: 100 }] });
   const tools = nativeFeatureTools(features()), changed = jest.fn();
   const files = await tools.importTools.pickFiles();
-  const result = await tools.importTools.createController(changed).importAll(files);
+  const result = await tools.importTools.createController(changed).importAll(files.filter(file => file.kind === 'pdf' || file.kind === 'image').map(file => ({
+    ...file, kind: file.kind === 'pdf' ? 'pdf' : 'image',
+  })));
   expect(result[0].status).toBe('ready'); expect((await fixture.service.list())[0].pages[0].text).toBe('Synthetic OCR page');
   tools.dispose(); expect(mockDeleted).toEqual(['file:///cache/demo.pdf']);
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { Button, Checkbox, Text } from 'react-native-paper';
+import { Checkbox, Text } from 'react-native-paper';
+import { Button } from '../shared/components/DepthControls';
 import { fetch as expoFetch } from 'expo/fetch';
 import { File } from 'expo-file-system';
 import { randomUUID, digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto';
@@ -12,7 +13,7 @@ import type { ReadyDocumentSelection } from '../features/documents/components/Do
 import { createCloudJobApi, type CloudFetch } from '../features/document-jobs/cloud-job-api';
 import { assertCloudPurpose } from '../features/document-jobs/cloud-capabilities';
 import { CloudJobRuntime } from '../features/document-jobs/cloud-job-runtime';
-import type { CalendarDraftReview } from '../features/calendar/contracts';
+import type { CalendarEditorRequest } from '../features/calendar/contracts';
 import { usePreferences } from '../shared/preferences/PreferencesProvider';
 import { appTimezone } from '../shared/preferences/timezone';
 import { useFeedback } from '../shared/feedback/FeedbackProvider';
@@ -33,7 +34,9 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
   const { manager } = useAuth(), { t } = usePreferences(), feedback = useFeedback();
   const [ragSelection, setRagSelection] = useState<ReadyDocumentSelection | null>(null);
   const [openPage, setOpenPage] = useState<(ChatRagSelection & { page: number }) | null>(null);
-  const [calendarReview, setCalendarReview] = useState<CalendarDraftReview | null>(null);
+  const [calendarReview, setCalendarReview] = useState<CalendarEditorRequest | null>(null);
+  const [calendarUpload, setCalendarUpload] = useState<{ owner: LocalFeatures; documentId: string } | null>(null);
+  const activeCalendarUpload = useRef<typeof calendarUpload>(null);
   const [disclosure, setDisclosure] = useState<Disclosure | null>(null), [demo, setDemo] = useState(false);
   const pending = useRef<Disclosure | null>(null);
   const settle = useCallback((accepted: boolean) => { const old = pending.current; pending.current = null; setDisclosure(null); old?.resolve(accepted); }, []);
@@ -99,6 +102,7 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
     } catch { if (features?.isCurrent()) unavailable(); return null; }
   }, [features, integration, ask, unavailable, t]);
   const requestCalendarDocument = useCallback(async (content: SelectedContent) => {
+    if (activeCalendarUpload.current?.owner === features) return;
     try {
       const online = integration?.online;
       if (!features || !online) { unavailable(); return; }
@@ -114,8 +118,22 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
       if (appTimezone() !== zone) throw new Error('CALENDAR_TIMEZONE_CHANGED');
       const latest = await features.documents.select(content.documentId, content.version, content.pages.map(p => p.page));
       if (await calendarDocumentEnvelope(latest, sha256, cap.provider) !== text) throw new Error('DOCUMENT_VERSION_CHANGED');
-      await online.upload(text, 'calendar-draft', 'calendar-draft-demo-v1', undefined, { documentId: content.documentId, version: content.version }, zone);
-      if (features.isCurrent()) feedback.show(t('Request received. Follow cloud job status below.', 'Đã nhận yêu cầu. Theo dõi trạng thái cloud bên dưới.'), 'info');
+      if (!features.isCurrent() || activeCalendarUpload.current?.owner === features) return;
+      const upload = { owner: features, documentId: content.documentId };
+      activeCalendarUpload.current = upload;
+      setCalendarUpload(upload);
+      try {
+        const job = await online.upload(text, 'calendar-draft', 'calendar-draft-demo-v1', undefined, { documentId: content.documentId, version: content.version }, zone);
+        if (features.isCurrent()) {
+          if (job.state === 'failed') feedback.show(t('Could not extract calendar drafts. Try again.', 'Chưa trích được bản nháp lịch. Bạn có thể thử lại.'), 'error');
+          else feedback.show(t('Request sent. Check Processing history.', 'Đã gửi yêu cầu. Xem tiến độ trong Lịch sử xử lý.'), 'info');
+        }
+      } finally {
+        if (activeCalendarUpload.current === upload) {
+          activeCalendarUpload.current = null;
+          setCalendarUpload(null);
+        }
+      }
     } catch { if (features?.isCurrent()) feedback.show(t('Cannot send calendar extraction. Your local document is unchanged.', 'Chưa gửi được yêu cầu trích lịch. Tài liệu local vẫn được giữ nguyên.'), 'error'); }
   }, [features, integration, ask, unavailable, t, feedback]);
   const consentDialog = <KeyboardSafeDialog visible={!!disclosure} busy={false} onClose={() => settle(false)} actions={<>
@@ -124,5 +142,7 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
   </>}><Text variant="titleLarge">{disclosure?.title}</Text><Text selectable>{disclosure?.text}</Text>
     {disclosure?.demoRequired && <Checkbox.Item label={t('All content/history is public or synthetic; no private data', 'Toàn bộ nội dung/lịch sử là công khai hoặc giả lập, không có dữ liệu riêng tư')} status={demo ? 'checked' : 'unchecked'} onPress={() => setDemo(!demo)} />}
   </KeyboardSafeDialog>;
-  return { integration, requestConsent, requestIndexConsent, requestCalendarDocument, ragSelection, setRagSelection, openPage, setOpenPage, calendarReview, setCalendarReview, consentDialog };
+  return { integration, requestConsent, requestIndexConsent, requestCalendarDocument,
+    uploadingCalendarDocumentId: calendarUpload?.owner === features ? calendarUpload?.documentId : undefined,
+    ragSelection, setRagSelection, openPage, setOpenPage, calendarReview, setCalendarReview, consentDialog };
 }

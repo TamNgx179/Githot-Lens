@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { ActivityIndicator, Button, Text, useTheme } from 'react-native-paper';
+import { ActivityIndicator, Text, useTheme } from 'react-native-paper';
+import { Button } from '../../../shared/components/DepthControls';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import type { DocumentService } from '../services/document-service';
 import type { RagIndexConsent, RagIndexService, RagIndexState } from '../services/rag-index-service';
@@ -16,6 +17,7 @@ export interface ReadyDocumentSelection {
   documentId: string;
   version: number;
   name: string;
+  pages?: readonly number[];
 }
 
 interface Props {
@@ -26,10 +28,12 @@ interface Props {
   name: string;
   pages: readonly number[];
   disabled?: boolean;
+  compact?: boolean;
+  prepareOnly?: boolean;
   onAsk?: (selection: ReadyDocumentSelection) => void;
 }
 
-export function DocumentRagPanel({ documents, tools, documentId, version, name, pages, disabled, onAsk }: Props) {
+export function DocumentRagPanel({ documents, tools, documentId, version, name, pages, disabled, onAsk, compact = false, prepareOnly = false }: Props) {
   const { t } = usePreferences();
   const theme = useTheme();
   const [state, setState] = useState<RagIndexState | null>(null);
@@ -80,21 +84,22 @@ export function DocumentRagPanel({ documents, tools, documentId, version, name, 
     }
   };
 
+  if (prepareOnly && ready) return null;
   return <View style={{ gap: 8 }}>
-    <Text variant="titleMedium">{t('Ask about selected pages', 'Hỏi theo trang đã chọn')}</Text>
-    <Text>{t(`Pages: ${pageKey || 'none'}. Text is sent only after you agree.`, `Trang: ${pageKey || 'chưa chọn'}. Chỉ gửi chữ khi bạn đồng ý.`)}</Text>
-    <Text accessibilityLiveRegion="polite">{state?.phase === 'cleanup_pending'
-      ? t('Cleanup pending · cannot ask yet.', 'Đang dọn dữ liệu · chưa hỏi được.')
+    {!prepareOnly && <Text variant="titleMedium">{compact ? t('Ask about this document', 'Hỏi về tài liệu') : t('Ask about selected pages', 'Hỏi theo trang đã chọn')}</Text>}
+    {!compact && <Text>{t(`Pages: ${pageKey || 'none'}. Text is sent only after you agree.`, `Trang: ${pageKey || 'chưa chọn'}. Chỉ gửi chữ khi bạn đồng ý.`)}</Text>}
+    {(!compact || state?.phase === 'cleanup_pending' || state?.phase === 'indexing' || state?.phase === 'preparing') && <Text accessibilityLiveRegion="polite">{state?.phase === 'cleanup_pending'
+      ? t('Waiting to remove the previous data before you can ask.', 'Chờ xóa dữ liệu cũ trước khi đặt câu hỏi.')
       : ready ? t('Ready to ask.', 'Sẵn sàng để hỏi.')
-      : state?.phase === 'indexing' || state?.phase === 'preparing' ? t('Preparing index…', 'Đang tạo chỉ mục…')
-      : t('Index these pages before asking.', 'Cần tạo chỉ mục trước khi hỏi.')}</Text>
+      : state?.phase === 'indexing' || state?.phase === 'preparing' ? t('Preparing pages…', 'Đang chuẩn bị trang…')
+      : t('Index these pages before asking.', 'Cần tạo chỉ mục trước khi hỏi.')}</Text>}
     {busy && <ActivityIndicator accessibilityLabel={t('Preparing', 'Đang chuẩn bị')} />}
     {!!error && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{error}</Text>}
-    <Button contentStyle={{ minHeight: 48 }} disabled={disabled || busy || !pages.length || ready || state?.phase === 'indexing' || state?.phase === 'preparing' || state?.phase === 'cleanup_pending'} onPress={() => void run(async (isCurrent) => {
+    {(!compact || (!preview && !ready && state?.phase !== 'indexing' && state?.phase !== 'preparing' && state?.phase !== 'cleanup_pending')) && <Button mode={compact ? 'contained-tonal' : 'text'} contentStyle={{ minHeight: 48 }} disabled={disabled || busy || !pages.length || ready || state?.phase === 'indexing' || state?.phase === 'preparing' || state?.phase === 'cleanup_pending'} onPress={() => void run(async (isCurrent) => {
       const content = await documents.select(documentId, version, pages);
       if (!isCurrent()) return;
       setPreview(content);
-    })}>{t('Prepare pages', 'Chuẩn bị trang')}</Button>
+    })}>{t('Prepare pages', 'Chuẩn bị để hỏi')}</Button>}
     {preview && !ready && <View style={{ gap: 8 }}>
       <Text variant="titleSmall">{t('Text to be sent', 'Nội dung sẽ gửi')}</Text>
       {preview.pages.map((page) => <View key={page.page} style={{ gap: 4 }}>
@@ -121,17 +126,17 @@ export function DocumentRagPanel({ documents, tools, documentId, version, name, 
     {state?.phase === 'cleanup_pending' && <Button contentStyle={{ minHeight: 48 }} disabled={disabled || busy} onPress={() => void run(async () => { await tools.service.forget(documentId); })}>
       {t('Retry cleanup', 'Dọn lại')}
     </Button>}
-    <Button contentStyle={{ minHeight: 48 }} disabled={disabled || busy} onPress={() => void run(async () => { await tools.service.refresh(documentId); })}>
+    {(!compact || state?.phase === 'indexing' || state?.phase === 'preparing') && <Button contentStyle={{ minHeight: 48 }} disabled={disabled || busy} onPress={() => void run(async () => { await tools.service.refresh(documentId); })}>
       {t('Check status', 'Kiểm tra')}
-    </Button>
+    </Button>}
     {busy && <Button contentStyle={{ minHeight: 48 }} onPress={() => {
       // Invalidate outstanding disclosure callbacks as well as the current upload.
       lifecycle.current += 1; lock.current = false; setBusy(false);
       tools.service.cancel(documentId); void load();
     }}>{t('Cancel', 'Hủy')}</Button>}
-    <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={disabled || busy || !ready || !onAsk} onPress={() => void run(async (isCurrent) => {
+    {(!compact || ready) && <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={disabled || busy || !ready || !onAsk} onPress={() => void run(async (isCurrent) => {
       if (!await tools.service.canAsk(documentId, version, pages)) throw new Error('INDEX_NOT_READY');
       if (isCurrent()) onAsk?.({ documentId, version, name });
-    })}>{t('Ask in chat', 'Hỏi trong chat')}</Button>
+    })}>{t('Ask in chat', 'Hỏi trong chat')}</Button>}
   </View>;
 }

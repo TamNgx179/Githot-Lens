@@ -6,6 +6,7 @@ import { DocumentImportController, type PickedFile } from '../services/document-
 import { DocumentProcessor, type NativeDocumentSource } from '../services/document-processor';
 import { cloneDocument, type DocumentStore, type LocalDocument } from '../types/document.types';
 
+jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('../../../shared/preferences/PreferencesProvider', () => ({ usePreferences: () => ({ t: (en: string) => en }) }));
 
 const file = (id: string): PickedFile => ({ id, name: `${id}.pdf`, uri: `content://synthetic/${id}`, kind: 'pdf', sizeBytes: 100, pdfPages: 2 });
@@ -199,4 +200,25 @@ it('requires exactly one original file when resuming a saved document', async ()
   await fireEvent.press(screen.getByRole('button', { name: 'Choose original file' }));
   await waitFor(() => expect(screen.getByText('Choose only the original file.')).toBeTruthy());
   expect(setup.createSource).not.toHaveBeenCalled(); expect(setup.saved.size).toBe(1);
+});
+
+it('lets the user replace a staged file before starting extraction', async () => {
+  const setup = fixture();
+  const picker = React.createRef<{ open(): void; resume(): void }>();
+  await render(<PaperProvider settings={{ icon: () => null }}><DocumentImportPanel tools={setup.tools}
+    scope={scope} onSettled={() => {}} pickerRef={picker} /></PaperProvider>);
+  await act(async () => picker.current!.open());
+  expect(screen.getByText('one.pdf')).toBeTruthy();
+  expect(setup.picked).toHaveBeenCalledWith(true);
+  expect(screen.queryByRole('button', { name: 'Preview one.pdf' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Remove one.pdf' })).toBeTruthy();
+  expect(setup.createSource).not.toHaveBeenCalled();
+  setup.picked.mockResolvedValueOnce([file('replacement')]);
+  await fireEvent.press(screen.getByRole('button', { name: 'Replace' }));
+  await screen.findByText('replacement.pdf');
+  expect(screen.queryByText('one.pdf')).toBeNull();
+  expect(setup.createSource).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Confirm and process' }));
+  await waitFor(() => expect([...setup.saved.values()][0]?.status).toBe('ready'));
+  expect(setup.createSource).toHaveBeenCalledWith(expect.objectContaining({ name: 'replacement.pdf' }));
 });

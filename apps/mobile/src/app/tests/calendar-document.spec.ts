@@ -1,6 +1,12 @@
-import { calendarDocumentEnvelope, assertCalendarDocumentSource, validCalendarDocumentOutput } from '../calendar-document';
+import { calendarDocumentEnvelope, assertCalendarDocumentSource, validCalendarDocumentOutput, calendarDraftFromText } from '../calendar-document';
 import { createHash } from 'node:crypto';
 const sha = async (s: string) => createHash('sha256').update(s).digest('hex');
+it('prefills explicit document dates and times and leaves ambiguous dates for review', () => {
+  expect(calendarDraftFromText('Demo lens 20/11/2026 7h sang toi 7h toi')).toMatchObject({
+    title: 'Demo lens', date: '2026-11-20', endDate: '2026-11-20', start: '07:00', end: '19:00',
+  });
+  expect(calendarDraftFromText('20/11/2026 or 21/11/2026')).toMatchObject({ date: '', endDate: '', start: '', end: '' });
+});
 it('binds selected pages and version to exact hash and rejects stale/forged sources', async () => {
   const content = { documentId: 'doc', version: 1, text: '📚 Họp', pages: [{ page: 1, text: '📚 Họp' }] } as any;
   const output: any = { kind: 'calendar-drafts', schemaVersion: 1, source: { documentId: 'doc', documentVersion: 1, pages: [1], contentSha256: await sha(await calendarDocumentEnvelope(content, sha, { id: 'gemini', model: 'test' })) },
