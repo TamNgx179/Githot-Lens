@@ -30,7 +30,7 @@ export class GoogleOAuthService {
       if (!payload?.sub || !payload.email || !payload.email_verified ||
         createHash('sha256').update(String((payload as any).nonce || '')).digest('hex') !== nonceHash) throw new UnauthorizedException({ code: 'GOOGLE_NONCE_INVALID' });
       // Chỉ dùng danh tính. Không lưu token Google hay Calendar scope.
-      return { subject: payload.sub, email: payload.email.toLowerCase().trim() };
+      return { subject: payload.sub, email: payload.email.toLowerCase().trim(), ...(typeof payload.name === 'string' ? { displayName: payload.name } : {}) };
     } catch (error: any) {
       if (error.getStatus) throw error;
       if (['TimeoutError', 'AbortError', 'TypeError'].includes(error.name) || error.code || error.response?.status >= 500) throw new ServiceUnavailableException({ code: 'GOOGLE_UNAVAILABLE' });
@@ -44,7 +44,7 @@ export class GoogleOAuthService {
       const payload = ticket.getPayload();
       if (!payload?.sub || !payload.email || !payload.email_verified) throw new Error('Invalid identity');
       if (expectedNonce && (payload as any).nonce !== expectedNonce) throw new Error('Invalid nonce');
-      return { subject: payload.sub, email: payload.email.toLowerCase().trim() };
+      return { subject: payload.sub, email: payload.email.toLowerCase().trim(), ...(typeof payload.name === 'string' ? { displayName: payload.name } : {}) };
     } catch (error: any) {
       if (['ETIMEDOUT', 'ENOTFOUND', 'ECONNRESET', 'EAI_AGAIN'].includes(error.code) || error.response?.status >= 500) throw new ServiceUnavailableException({ code: 'GOOGLE_UNAVAILABLE' });
       throw new UnauthorizedException({ code: 'GOOGLE_TOKEN_INVALID' });

@@ -79,14 +79,16 @@ export class AuthService {
     const user = await this.resolveGoogle(identity);
     return this.sessionService.issue(String(user._id), client, user.authVersion);
   }
-  async resolveGoogle(identity: { subject: string; email: string }) {
+  async resolveGoogle(identity: { subject: string; email: string; displayName?: string }) {
+    const displayName = Array.from(identity.displayName?.replace(/[\u0000-\u001f\u007f]/g, ' ').trim() ?? '')
+      .reduce((name, character) => name.length + character.length <= 80 ? name + character : name, '');
     let user: any;
     try {
       await this.connection.transaction(async transaction => {
         const existing = await this.identities.findOne({ provider: 'google', subject: identity.subject }).session(transaction);
         if (existing) { user = await this.users.findById(existing.userId).session(transaction); return; }
         if (await this.users.exists({ normalizedEmail: identity.email }).session(transaction)) throw new ConflictException({ code: 'ACCOUNT_LINK_REQUIRED', message: 'Không tự ghép tài khoản trùng email. Hãy đăng nhập bằng phương thức đã đăng ký.' });
-        [user] = await this.users.create([{ normalizedEmail: identity.email, status: 'active', emailVerified: true }], { session: transaction });
+        [user] = await this.users.create([{ normalizedEmail: identity.email, status: 'active', emailVerified: true, displayName }], { session: transaction });
         await this.identities.create([{ userId: String(user._id), provider: 'google', subject: identity.subject }], { session: transaction });
       });
     } catch (error: any) {
@@ -96,6 +98,11 @@ export class AuthService {
       user = await this.users.findById(existing.userId);
     }
     if (!user || user.status !== 'active' || !user.emailVerified) throw new UnauthorizedException();
+    if (displayName && !user.displayName) {
+      // Backfill Google accounts created before name support without overwriting a concurrent profile edit.
+      await this.users.updateOne({ _id: user._id, status: 'active', $or: [{ displayName: '' }, { displayName: { $exists: false } }] },
+        { $set: { displayName } });
+    }
     return user;
   }
   async googleForAccount(identity: { subject: string; email: string }, principal: Principal, purpose: 'link' | 'reauth', commit = true) {

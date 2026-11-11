@@ -9,13 +9,16 @@ export class StaleSessionError extends Error { constructor() { super('SESSION_CH
 /** Chỉ một instance trong app; access token không bao giờ đi qua storage. */
 export class SessionManager {
   private accessToken: string | null = null;
+  private transientRefreshToken: string | null = null;
   private accessExpiresAt = 0;
   private generation = 0;
   private snapshot: AuthSnapshot = { user: null, status: 'signed-out' };
   private listeners = new Set<() => void>();
   private refreshing: Promise<string> | null = null;
   private writes: Promise<unknown> = Promise.resolve();
-  constructor(private readonly storage: RefreshStorage, private readonly transport: AuthTransport, private readonly now = Date.now) {}
+  constructor(private readonly storage: RefreshStorage, private readonly transport: AuthTransport, private readonly now = Date.now, startupRestore = false) {
+    if (startupRestore) this.snapshot = { user: null, status: 'restoring' };
+  }
   getSnapshot = () => this.snapshot;
   /** Identity lifecycle only; token refresh is not a new session. Never expose token material. */
   get sessionEpoch(): number { return this.generation; }
@@ -27,13 +30,13 @@ export class SessionManager {
     const next = this.writes.then(action, action); this.writes = next.catch(() => undefined); return next;
   }
   private async discard(token: string) { try { await this.transport.logout(token); } catch { /* Best effort; server TTL vẫn giới hạn. */ } }
-  private async accept(result: AuthTokens, generation: number) {
+  private async accept(result: AuthTokens, generation: number, remember: boolean) {
     const receivedAt = this.now();
     if (generation !== this.generation) { await this.discard(result.refreshToken); throw new StaleSessionError(); }
     try {
       await this.write(async () => {
         if (generation !== this.generation) throw new StaleSessionError();
-        await this.storage.set(result.refreshToken);
+        if (remember) await this.storage.set(result.refreshToken);
       });
     } catch (error) {
       await this.discard(result.refreshToken);
@@ -44,20 +47,21 @@ export class SessionManager {
       throw error;
     }
     if (generation !== this.generation) { await this.discard(result.refreshToken); throw new StaleSessionError(); }
+    this.transientRefreshToken = remember ? null : result.refreshToken;
     this.accessToken = result.accessToken;
     this.accessExpiresAt = receivedAt + (Number.isFinite(result.expiresIn) && result.expiresIn > 0 ? result.expiresIn * 1000 : 0);
     this.update(result.user, 'signed-in');
     return result.accessToken;
   }
-  async login(input: LoginInput) { return this.signIn(() => this.transport.login(input)); }
-  async google(idToken: string) { return this.signIn(() => this.transport.google(idToken)); }
-  async completeOAuth(action: () => Promise<AuthTokens>) { return this.signIn(action); }
-  private async signIn(action: () => Promise<AuthTokens>) {
+  async login(input: LoginInput, remember = true) { return this.signIn(() => this.transport.login(input), remember); }
+  async google(idToken: string) { return this.signIn(() => this.transport.google(idToken), true); }
+  async completeOAuth(action: () => Promise<AuthTokens>, remember = true) { return this.signIn(action, remember); }
+  private async signIn(action: () => Promise<AuthTokens>, remember: boolean) {
     // Không switch account ngầm; phải logout hoàn tất trước.
     if (this.snapshot.status !== 'signed-out' || this.refreshing) throw new Error('LOGOUT_REQUIRED');
     const generation = ++this.generation;
     this.accessToken = null; await this.write(() => this.storage.clear());
-    return this.accept(await action(), generation);
+    return this.accept(await action(), generation, remember);
   }
   async restore() {
     this.update(null, 'restoring');
@@ -73,17 +77,18 @@ export class SessionManager {
     const task = (async () => {
       await this.writes;
       let token: string | null;
-      try { token = await this.storage.get(); }
+      const transient = this.transientRefreshToken;
+      try { token = transient ?? await this.storage.get(); }
       catch (error) {
         if (generation === this.generation) { this.accessToken = null; this.update(null, 'storage-error'); }
         throw error;
       }
       if (generation !== this.generation) throw new StaleSessionError();
       if (!token) { this.accessToken = null; this.update(null, 'signed-out'); throw new AuthFailure(401); }
-      try { return await this.accept(await this.transport.refresh(token), generation); }
+      try { return await this.accept(await this.transport.refresh(token), generation, !transient); }
       catch (error) {
         if (generation === this.generation && error instanceof AuthFailure && error.status === 401) {
-          this.accessToken = null; this.update(null, 'signed-out'); await this.write(() => this.storage.clear());
+          this.accessToken = null; this.transientRefreshToken = null; this.update(null, 'signed-out'); await this.write(() => this.storage.clear());
         }
         throw error;
       }
@@ -93,10 +98,11 @@ export class SessionManager {
     return task;
   }
   async logout() {
-    ++this.generation; this.accessToken = null; this.update(null, 'signed-out');
-    let token: string | null = null;
+    const transient = this.transientRefreshToken;
+    ++this.generation; this.accessToken = null; this.transientRefreshToken = null; this.update(null, 'signed-out');
+    let token: string | null = transient;
     try {
-      await this.write(async () => { try { token = await this.storage.get(); } finally { await this.storage.clear(); } });
+      await this.write(async () => { try { token = transient ?? await this.storage.get(); } finally { await this.storage.clear(); } });
     } catch (error) { this.update(null, 'storage-error'); throw error; }
     if (token) await this.discard(token);
   }
