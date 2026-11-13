@@ -40,6 +40,22 @@ it('retains a durable offline deletion intent until the server acknowledges phys
   await s.runtime.refresh(s.values.get(id)!);
   expect(s.values.has(id)).toBe(false);
 });
+it('retries an offline deletion after restart without restoring a completed result', async () => {
+  const s = setup();
+  await s.runtime.create(manifest);
+  await s.runtime.record({ ...snapshot, state: 'succeeded', stateVersion: 2 });
+  s.action.remove.mockRejectedValueOnce(new Error('offline'));
+  await expect(s.runtime.remove(id)).rejects.toThrow('offline');
+
+  const resumed = new CloudJobRuntime(s.action, s.refs, () => true, () => true);
+  const [pending] = await resumed.list();
+  expect(pending.deleteRequested).toBe(true);
+  s.action.remove.mockResolvedValueOnce({ ...snapshot, state: 'deleted', stateVersion: 3 });
+  await resumed.refresh(pending);
+  expect(await resumed.list()).toEqual([]);
+  expect(await resumed.refresh(pending, true)).toBeNull();
+  expect(s.action.create).toHaveBeenCalledTimes(1);
+});
 it('refuses late reads/writes after session invalidation', async () => {
   const s = setup(); let resolve!: (value: DocumentJobSnapshot) => void;
   s.action.create.mockImplementationOnce(() => new Promise(accept => { resolve = accept; }));

@@ -584,6 +584,25 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
     await expect(runtime.retriever.retrieve({ ...query, ownerId: other }, signal)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
+  it('rejects a late RAG submission for an older document version', async () => {
+    const owner = (await account()).user.id;
+    const runtime = ragRuntime();
+    await (await quota.connect()).del('lens-worker:singleton');
+    await runtime.start();
+    const current = await runtime.submit(owner, 2);
+    await until(async () => (await jobs.jobs.findOne({ _id: current.jobId }))?.reserved === false);
+    expect((await runtime.service.result(owner, current.jobId)).output).toMatchObject({ version: 2 });
+
+    const stale = await runtime.submit(owner, 1);
+    await until(async () => (await jobs.jobs.findOne({ _id: stale.jobId }))?.reserved === false);
+    expect((await runtime.service.status(owner, stale.jobId)).state).toBe('failed');
+    await expect(runtime.service.result(owner, stale.jobId)).rejects.toMatchObject({ status: 409 });
+    expect((await runtime.service.remove(owner, stale.jobId)).state).toBe('deleted');
+    expect(await runtime.retriever.status(owner, runtime.documentId, 1)).toEqual({ status: 'missing' });
+    expect(await runtime.retriever.status(owner, runtime.documentId, 2)).toMatchObject({ status: 'ready' });
+    expect(await runtime.store.indexes.countDocuments({ ownerId: owner })).toBe(1);
+  });
+
   it('executes twelve mixed jobs through one real consumer with globally at most three active', async () => {
     const owners = await Promise.all(Array.from({ length: 6 }, () => account()));
     for (let index = 0; index < owners.length; index++) {

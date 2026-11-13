@@ -65,3 +65,11 @@ Trên máy ảo, tạo mẫu qua Lịch trên máy cho 14:19 và chọn nhắc t
 Hủy không ghi đè trạng thái đang xóa. Yêu cầu xóa lặp giữ generation để worker đang dọn có thể hoàn tất. Backend build thành công, 55 test tác vụ tài liệu đạt, gồm ca hủy và xóa lặp khi upload đang giữ lease.
 
 Ca nhắc mới trên APK có bản sửa đọc cột: xác minh ô tiêu đề đã focus trước khi nhập, đóng bàn phím rồi chọn giờ. Lens lưu một sự kiện và không hiện cảnh báo xác nhận sai. Android lưu một lời nhắc 15 phút. Giờ nhắc ban đầu đã trôi qua khi lưu, nên dời riêng mẫu thử trong Android Calendar Provider tới mốc nhắc 16:39. Quan sát đúng một thông báo lúc 16:39:01 và xác minh đã xóa mẫu. Chưa xác định nguyên nhân chính xác của các lần quay về Chat trước đó, và lần thành công không cần sửa navigation. Ca Google Calendar API thật vẫn ở Part 5.
+
+
+## Part 5 — Kiểm thử trước phát hành
+
+- Tái hiện bản RAG cũ báo thành công khi được gửi sau bản mới. Kho chỉ mục giờ từ chối ghi phiên bản thấp hơn khi đã có phiên bản mới. Ca tích hợp dùng worker chung và MongoDB/Redis kiểm thử, xác nhận việc dọn job cũ vẫn giữ đúng một chỉ mục mới.
+- Bổ sung ca mobile mất kết nối mạng khi đang xóa một kết quả đã hoàn tất, mở runtime mới rồi thử lại. Yêu cầu xóa được giữ đến khi API xác nhận. Kết quả cũ không xuất hiện lại.
+- Kiểm backend bằng `npm run api:test -- calendar.spec.ts cloud-jobs.spec.ts rag-index-handler.spec.ts` (162 test đạt). Build backend, kiểm quy tắc repo và test riêng runtime mobile (14 test đạt).
+- Đợt nghiệm thu sau deploy cần ghi SHA API/worker, CI/CD, mã bản Android, kết quả Google Calendar/nhắc lịch, webhook và gia hạn kênh, bản nháp AI thật và vòng đời tác vụ trên máy. Máy ảo đã được phát hiện, nhưng APK đang cài là bản trước đợt này. Kiểm lại ca nhắc Android khi quyền bị tắt, lịch không hỗ trợ, và ca tạo/sửa/bỏ nhắc ngay trong Lens.
