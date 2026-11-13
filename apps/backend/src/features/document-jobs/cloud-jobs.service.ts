@@ -220,7 +220,7 @@ export class CloudJobsService implements OnModuleInit {
   }
   async cancel(ownerId: string, id: string) {
     await this.owned(ownerId, id, true);
-    await this.jobs.updateOne({ _id: id, ownerId, state: { $nin: terminal } }, {
+    await this.jobs.updateOne({ _id: id, ownerId, state: { $nin: [...terminal, 'deletion_pending'] } }, {
       $set: { state: 'cancelled', outbox: false, cleanupPending: true }, $inc: { generation: 1, stateVersion: 1 }, $unset: { result: '', checksum: '' } });
     const job = await this.owned(ownerId, id, true); await this.cleanup(job);
     return this.snapshot(await this.owned(ownerId, id, true));
@@ -228,7 +228,7 @@ export class CloudJobsService implements OnModuleInit {
   async remove(ownerId: string, id: string) {
     const job = await this.owned(ownerId, id, true);
     if (job.state === 'deleted') return this.snapshot(job);
-    await this.jobs.updateOne({ _id: id, ownerId, state: { $ne: 'deleted' } }, {
+    await this.jobs.updateOne({ _id: id, ownerId, state: { $nin: ['deleted', 'deletion_pending'] } }, {
       $set: { state: 'deletion_pending', outbox: false, cleanupPending: true }, $inc: { generation: 1, stateVersion: 1 }, $unset: { result: '', checksum: '' } });
     await this.cleanup(await this.owned(ownerId, id, true));
     return this.snapshot(await this.owned(ownerId, id, true));

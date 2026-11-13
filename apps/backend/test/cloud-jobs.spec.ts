@@ -603,7 +603,15 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
     const outcome = service.upload(a.user.id, created.jobId, input.files[0].fileId, source).then(() => null, error => error);
     await until(async () => !!(await jobs.jobs.findOne({ _id: created.jobId }))?.uploads[input.files[0].fileId]);
     expect((await service.remove(a.user.id, created.jobId)).state).toBe('deletion_pending');
-    release(); expect(await outcome).toMatchObject({ status: 409 }); await service.sweep();
+    try {
+      const pending = await jobs.jobs.findOne({ _id: created.jobId });
+      const receipts = await Promise.all([service.remove(a.user.id, created.jobId), service.cancel(a.user.id, created.jobId)]);
+      expect(receipts.map(receipt => receipt.state)).toEqual(['deletion_pending', 'deletion_pending']);
+      expect(await jobs.jobs.findOne({ _id: created.jobId })).toMatchObject({
+        generation: pending!.generation, stateVersion: pending!.stateVersion, state: 'deletion_pending',
+      });
+    } finally { release(); }
+    expect(await outcome).toMatchObject({ status: 409 }); await service.sweep();
     expect((await service.status(a.user.id, created.jobId)).state).toBe('deleted');
     expect((await jobs.quotas.findOne({ _id: a.user.id }))).toMatchObject({ pending: null, used: 0 });
   });

@@ -49,3 +49,9 @@ Kiểm tra trên emulator-5554: APK debug có bundle nhúng đã cài bằng adb
 Ngắt kết nối tăng generation và xóa cache, thông tin kết nối và nội dung các tác vụ cũ trong Mongo. Worker dùng dữ liệu mã hóa của kết nối cũ để dừng các kênh Google đã biết, thử lại có giới hạn và xóa payload sau khi xong hoặc hết hạn. Lens hướng dẫn thu hồi quyền Google thủ công trong cấu hình dự án hiện tại.
 
 Trên máy ảo, tạo mẫu qua Lịch trên máy cho 14:19 và chọn nhắc trước 60 phút. Android lưu đúng một bản ghi nhắc, lên lịch lúc 13:19 và ứng dụng Google Calendar hiện một thông báo REMINDERS quan sát được lúc 13:19:15. Đã xóa đúng sự kiện mẫu. Ca thử phát hiện Lens đọc nhầm cột hasAlarm thành deleted, đã sửa bằng cách đọc cột theo tên. Ca gọi Google Calendar API thật vẫn chạy ở Part 5.
+
+## Tiến độ Part 3 — 13/11/2026
+
+Hủy không ghi đè trạng thái đang xóa. Yêu cầu xóa lặp giữ generation để worker đang dọn có thể hoàn tất. Backend build thành công, 55 test tác vụ tài liệu đạt, gồm ca hủy và xóa lặp khi upload đang giữ lease.
+
+Ca nhắc mới trên APK có bản sửa đọc cột: xác minh ô tiêu đề đã focus trước khi nhập, đóng bàn phím rồi chọn giờ. Lens lưu một sự kiện và không hiện cảnh báo xác nhận sai. Android lưu một lời nhắc 15 phút. Giờ nhắc ban đầu đã trôi qua khi lưu, nên dời riêng mẫu thử trong Android Calendar Provider tới mốc nhắc 16:39. Quan sát đúng một thông báo lúc 16:39:01 và xác minh đã xóa mẫu. Chưa xác định nguyên nhân chính xác của các lần quay về Chat trước đó, và lần thành công không cần sửa navigation. Ca Google Calendar API thật vẫn ở Part 5.
