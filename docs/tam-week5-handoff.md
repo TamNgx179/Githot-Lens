@@ -22,6 +22,16 @@ Dùng chính file này làm mục lục. Khi thực hiện từng part, điền 
 | Tài liệu/RAG: ma trận trạng thái, TTL/cleanup, restart và xác minh không hồi sinh dữ liệu | Thanh và Phát | Chờ Part 3–4 |
 | Release: commit, CI/CD, revision worker, build Android, kết quả smoke và rollback | Phát và nhóm | Chờ Part 5 |
 
+## Part 4 — Nghiệm thu worker RAG
+
+Backend test dùng worker dùng chung với Calendar, MongoDB replica set và Redis riêng. Embedding dùng dữ liệu tổng hợp và adapter xác định để tái hiện đúng thời điểm ngắt. Chạy lại bằng `npm run api:test -- cloud-jobs.spec.ts rag-index-handler.spec.ts`.
+
+- Hủy hoặc xóa lúc đang tạo embedding: API không trả kết quả, dọn chỉ mục sau khi worker nhả lease. Khởi động lại worker và phát lại lượt giao cũ không gọi embedding thêm.
+- Worker mất lease sau khi ghi chỉ mục và trước khi lưu kết quả: lần chạy kế tiếp dọn chỉ mục chưa hoàn tất. Trạng thái tác vụ là thất bại để người dùng có thể gửi lại.
+- Sau khi phiên bản mới hoàn tất, dọn tác vụ cũ và phát lại thông điệp không làm mất hoặc nhân bản chỉ mục mới. Truy vấn thành công với đúng tài khoản và phiên bản; tài khoản khác hoặc phiên bản cũ nhận trạng thái không tìm thấy.
+
+Khi nghiệm thu chung ở Part 5, kiểm tra luồng này bằng tài liệu thử trên Android và xác minh revision API/worker cùng cấu hình embedding trên VPS.
+
 ## Runbook deploy chung
 
 1. Từ main mới, giữ các sửa đổi local đang chờ và đưa các phần cần phát hành qua PR. Chạy mobile typecheck/test, backend/worker tests, kiểm repository rules và smoke ở môi trường thử trước khi merge.

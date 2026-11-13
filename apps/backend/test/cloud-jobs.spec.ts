@@ -20,6 +20,10 @@ import { GoogleCalendarTransport } from '../src/features/calendar/google-calenda
 import { CalendarWebhook } from '../src/features/calendar/calendar.webhook.js';
 import { CalendarWorkerRuntime } from '../src/features/calendar/calendar.worker.js';
 import type { JobExecutionContext } from '../src/features/document-jobs/job-handler.contracts.js';
+import { FakeAiAdapter } from '../src/features/ai/adapters/fake.adapter.js';
+import { createRagIndexHandler } from '../src/features/rag/rag-index.handler.js';
+import { MongoRagIndexStore } from '../src/features/rag/rag-index.store.js';
+import { RagRetriever } from '../src/features/rag/rag-retriever.js';
 import { AiProviderError } from '../src/features/ai/ai-provider.error.js';
 import { AiGateway } from '../src/features/ai/ai-gateway.service.js';
 import { readAiConfig } from '../src/features/ai/ai.config.js';
@@ -448,6 +452,138 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
     await expect(jobs.result(a.user.id, snapshot.jobId)).rejects.toMatchObject({ status: 410 });
     await jobs.sweep(); expect((await jobs.jobs.findOne({ _id: snapshot.jobId }))?.state).toBe('expired');
   });
+  function ragRuntime(embedder = new FakeAiAdapter()) {
+    const store = new MongoRagIndexStore(jobs.connection.db!);
+    const registry = new DocumentJobHandlerRegistry();
+    registry.register(createRagIndexHandler(embedder, store), ['rag-index']);
+    const service = new CloudJobsService(jobs.connection, registry, jobs.availability);
+    const retriever = new RagRetriever(store, embedder);
+    const documentId = randomUUID();
+
+    return {
+      service, store, retriever, documentId,
+      async start() {
+        worker = new CalendarWorkerRuntime(calendar, quota, app.get(CalendarWebhook), service);
+        expect(await worker.start()).toBe(true);
+      },
+      async submit(owner: string, version = 1) {
+        const text = 'synthetic public text version ' + version;
+        const payload = JSON.stringify({ ...JSON.parse(ragText(text)), documentId, version });
+        const input = manifest(text, 1, 'rag-index');
+        Object.assign(input.files[0], { byteLength: Buffer.byteLength(payload), sha256: createHash('sha256').update(payload).digest('hex') });
+        input.fingerprint = manifestFingerprint(input);
+        const created = await service.create(owner, input);
+        await service.upload(owner, created.jobId, input.files[0].fileId, Readable.from([payload]));
+        return service.submit(owner, created.jobId);
+      },
+    };
+  }
+
+  it.each(['cancel', 'remove'] as const)('fences RAG embedding on %s and ignores stale delivery after shared worker restart', async action => {
+    const owner = (await account()).user.id;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let started = false;
+    const embedder = new FakeAiAdapter();
+    const embed = jest.spyOn(embedder, 'embed').mockImplementation(async texts => {
+      started = true;
+      await gate;
+      return new FakeAiAdapter().embed(texts);
+    });
+    const runtime = ragRuntime(embedder);
+    await (await quota.connect()).del('lens-worker:singleton');
+    await runtime.start();
+    const { jobId } = await runtime.submit(owner);
+    try {
+      await until(async () => started);
+      const active = await jobs.jobs.findOne({ _id: jobId });
+      expect(active?.state).toBe('processing');
+      expect((await runtime.service[action](owner, jobId)).state).toBe(action === 'cancel' ? 'cancelled' : 'deletion_pending');
+      expect((await jobs.jobs.findOne({ _id: jobId }))?.cleanupPending).toBe(true);
+      await expect(runtime.service.result(owner, jobId)).rejects.toMatchObject({ status: 409 });
+      release();
+      await until(async () => (await jobs.jobs.findOne({ _id: jobId }))?.cleanupPending === false);
+      await worker!.stop();
+      await runtime.start();
+      const replay = await queue.add('rag.index', { id: jobId, generation: active!.generation, execution: active!.executions }, { jobId: randomUUID() });
+      await replay.waitUntilFinished(events, 5000);
+      expect(embed).toHaveBeenCalledTimes(1);
+      expect((await runtime.service.status(owner, jobId)).state).toBe(action === 'cancel' ? 'cancelled' : 'deleted');
+      expect(await runtime.retriever.status(owner, runtime.documentId, 1)).toEqual({ status: 'missing' });
+      expect(await runtime.store.indexes.countDocuments({ ownerId: owner })).toBe(0);
+    } finally { release(); }
+  });
+
+  it('cleans an uncommitted RAG index after the shared worker loses its lease', async () => {
+    const owner = (await account()).user.id;
+    const runtime = ragRuntime();
+    const save = runtime.store.save.bind(runtime.store);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let indexWritten = false;
+    jest.spyOn(runtime.store, 'save').mockImplementation(async index => {
+      await save(index);
+      indexWritten = true;
+      await gate;
+    });
+    const redis = await quota.connect();
+    await redis.del('lens-worker:singleton');
+    await runtime.start();
+    const { jobId } = await runtime.submit(owner);
+    try {
+      await until(async () => indexWritten);
+      const active = await jobs.jobs.findOne({ _id: jobId });
+      expect(active?.state).toBe('processing');
+      expect(await runtime.store.indexes.countDocuments({ ownerId: owner })).toBe(1);
+
+      await redis.del('lens-worker:singleton');
+      await jobs.jobs.updateOne({ _id: jobId, lease: active!.lease }, { $set: { leaseUntil: new Date(0) } });
+      release();
+      await worker!.stop();
+      await runtime.start();
+      await until(async () => {
+        const recovered = await jobs.jobs.findOne({ _id: jobId });
+        return recovered?.state === 'failed' && recovered.cleanupPending === false;
+      });
+
+      await expect(runtime.service.result(owner, jobId)).rejects.toMatchObject({ status: 409 });
+      expect(await runtime.retriever.status(owner, runtime.documentId, 1)).toEqual({ status: 'missing' });
+      expect(await runtime.store.indexes.countDocuments({ ownerId: owner })).toBe(0);
+    } finally { release(); }
+  });
+
+  it('keeps only the new RAG version through old job cleanup and duplicate delivery', async () => {
+    const owner = (await account()).user.id;
+    const other = (await account()).user.id;
+    const embedder = new FakeAiAdapter();
+    const embed = jest.spyOn(embedder, 'embed');
+    const runtime = ragRuntime(embedder);
+    await (await quota.connect()).del('lens-worker:singleton');
+    await runtime.start();
+    const first = await runtime.submit(owner);
+    await until(async () => (await jobs.jobs.findOne({ _id: first.jobId }))?.reserved === false);
+    expect((await runtime.service.result(owner, first.jobId)).output).toMatchObject({ kind: 'rag-index', version: 1 });
+    const second = await runtime.submit(owner, 2);
+    await until(async () => (await jobs.jobs.findOne({ _id: second.jobId }))?.reserved === false);
+    expect((await runtime.service.result(owner, second.jobId)).output).toMatchObject({ kind: 'rag-index', version: 2 });
+
+    expect((await runtime.service.remove(owner, first.jobId)).state).toBe('deleted');
+    const current = await jobs.jobs.findOne({ _id: second.jobId });
+    const duplicate = await queue.add('rag.index', { id: second.jobId, generation: current!.generation, execution: 0 }, { jobId: randomUUID() });
+    await duplicate.waitUntilFinished(events, 5000);
+    expect(embed).toHaveBeenCalledTimes(2);
+    expect(await runtime.store.indexes.countDocuments({ ownerId: owner })).toBe(1);
+    expect(await runtime.retriever.status(owner, runtime.documentId, 1)).toEqual({ status: 'missing' });
+    expect(await runtime.retriever.status(owner, runtime.documentId, 2)).toMatchObject({ status: 'ready', chunkCount: 1 });
+    expect(await runtime.retriever.status(other, runtime.documentId, 2)).toEqual({ status: 'missing' });
+    await expect(runtime.service.result(other, second.jobId)).rejects.toMatchObject({ status: 404 });
+    const query = { ownerId: owner, documentId: runtime.documentId, version: 2, question: 'synthetic public text' };
+    const signal = new AbortController().signal;
+    await expect(runtime.retriever.retrieve(query, signal)).resolves.toBeDefined();
+    await expect(runtime.retriever.retrieve({ ...query, version: 1 }, signal)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(runtime.retriever.retrieve({ ...query, ownerId: other }, signal)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
   it('executes twelve mixed jobs through one real consumer with globally at most three active', async () => {
     const owners = await Promise.all(Array.from({ length: 6 }, () => account()));
     for (let index = 0; index < owners.length; index++) {
