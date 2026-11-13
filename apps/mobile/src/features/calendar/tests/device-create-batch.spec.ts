@@ -111,3 +111,14 @@ it('allows same email under distinct account types but rejects colliding request
   expect(newCreateBatch('owner', draft, [one, { ...two, accountName: one.accountName, accountType: 'exchange' }], [], uuid).children).toHaveLength(2);
   expect(() => newCreateBatch('owner', draft, [one, two], [], () => 'same')).toThrow('OPERATION_CONFLICT');
 });
+
+it('recovers an Android event with an unconfirmed reminder without creating it again', async () => {
+  const batch = newCreateBatch('owner', { ...draft, reminderMinutes: 15 }, [one], [[]], uuid);
+  batch.children[0].state = 'sending';
+  const { store, access, publish } = setup();
+  const status = jest.fn(async () => ({ state: 'done', id: 'saved-event', reminderUnconfirmed: true }));
+  const result = await runCreateBatch(batch, store, { ...access, status }, publish);
+  expect(status).toHaveBeenCalledWith(expect.objectContaining({ reminderMinutes: 15 }));
+  expect(result.children[0]).toMatchObject({ state: 'done', eventId: 'saved-event', reminderUnconfirmed: true });
+  expect(access.write).not.toHaveBeenCalled();
+});

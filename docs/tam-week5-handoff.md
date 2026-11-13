@@ -1,0 +1,45 @@
+# Tâm — kế hoạch và bàn giao tuần 5
+
+Cập nhật 13/11/2026. Phạm vi theo [bảng phân công](implementation-plan.md#tuần-5--thích-nghi-và-phục-hồi). Đối chiếu với bản `origin/main` đang có trong workspace (`2ce05ac`, PR #26) và thay đổi luồng AI chưa commit. Trước khi triển khai, fetch lại main và kiểm tra thay đổi của nhóm. Các mục dưới đây là kế hoạch và tiêu chí đóng việc, chưa phải biên bản nghiệm thu.
+
+| Part | Việc của Tâm và hiện trạng trong code | Điều kiện hoàn tất |
+| --- | --- | --- |
+| 1. Nhắc lịch và phục hồi thao tác ghi | Kiểm lại nhắc lịch theo từng nguồn Google/thiết bị, UI khi nhắc lỗi nhưng sự kiện đã lưu. Đã có mutation journal, trạng thái unknown và giới hạn tác vụ ghi; kiểm đường tra cứu trước khi thử lại cho tạo/sửa/xóa, kể cả mất phản hồi và khởi động lại. | Không ghi hoặc nhắc trùng. Khi chưa xác định kết quả thì báo đang kiểm tra; ghi thành công nhưng nhắc lỗi phải báo kết quả một phần. Có test mất phản hồi, crash/restart và quyền nhắc lịch. |
+| 2. Ngắt Calendar và vòng đời cache | Kiểm đường disconnect, đổi lịch, revoke OAuth, dọn cache và tác vụ cũ. Đã có generation và worker xử lý lịch không hoạt động; xác minh cơ chế chặn ghi lại dữ liệu cũ khi sync, phân trang hoặc webhook đến muộn. | App không đọc cache hết hạn hoặc của kết nối cũ. Test phân trang, 410, disconnect/reconnect khi đang sync, revoke lỗi rồi tiếp tục cleanup. Ngắt Lens không xóa sự kiện thật ở Google hay trên máy. |
+| 3. Hủy, xóa và hết hạn tác vụ tài liệu | Đã có API hủy/xóa, runtime phía app và tests job. Rà soát từ UI đến worker và kho lưu trữ: queued/running/completed, worker đang ghi kết quả, quyền truy cập sau TTL và dọn vật lý. Kiểm cả bản nháp lịch sinh từ tài liệu. | Trạng thái phân biệt yêu cầu hủy/xóa với đã xong; không hiện hoặc mở lại kết quả đã hết hạn. Test restart, lặp yêu cầu, cleanup bị gián đoạn, owner khác và race khi worker hoàn tất. Ghi rõ TTL áp dụng và phần nào đã có bằng chứng dọn. |
+| 4. RAG cancel/restart | Kiểm wiring index qua worker, không viết lại OCR, citation hay provider. Đã có RAG handler/test; cần kiểm hủy hoặc đổi phiên bản giữa chừng, lease cũ và restart. | Không hồi sinh index cũ, không tạo bản trùng, chỉ truy vấn đúng owner/version còn hiệu lực. Có ca xóa hoặc hủy khi đang chạy rồi mở lại app để kiểm. |
+| 5. Bàn giao, deploy và nghiệm thu chung | Gom sửa tuần 5 với luồng Tài liệu → AI → form Lịch và ghi manifest bằng chứng bên dưới. Chỉ chạy deploy production sau khi các phần trước có kết quả, main xanh và build đúng cấu hình. | Ghi commit, CI/CD run, revision API/worker, build Android, smoke thật, giới hạn còn lại và hướng rollback. Không đánh dấu đạt chỉ dựa trên readiness hoặc test giả lập. |
+
+Part 1 và 2 đi trước để khóa hành vi lưu/đồng bộ; Part 3 khóa vòng đời kết quả trước khi kiểm RAG ở Part 4. Part 5 là bước chung. Giữ nguyên phần và deadline của Thanh, Phát, Nam. Tâm bàn giao wiring Calendar/job; Phát hỗ trợ xác nhận cấu hình và revision trên VPS khi cần, Thanh hỗ trợ đối chiếu đầu vào từ tài liệu.
+
+## Hồ sơ bàn giao
+
+Dùng chính file này làm mục lục. Khi thực hiện từng part, điền bảng và gắn link PR/commit/test report; chỉ lưu ảnh hoặc log đã loại email, token, nội dung riêng tư và thông tin đăng nhập. Mỗi phần ghi hành vi đã sửa, cách tái hiện, kết quả mong đợi/thực tế, người nhận và vấn đề còn mở.
+
+| Hồ sơ | Giao cho | Trạng thái |
+| --- | --- | --- |
+| Calendar: ma trận Google/thiết bị, nhắc lịch, unknown-write, revoke/cache và race | Nhóm tích hợp và QA | Chờ Part 1–2 |
+| Tài liệu/RAG: ma trận trạng thái, TTL/cleanup, restart và xác minh không hồi sinh dữ liệu | Thanh và Phát | Chờ Part 3–4 |
+| Release: commit, CI/CD, revision worker, build Android, kết quả smoke và rollback | Phát và nhóm | Chờ Part 5 |
+
+## Runbook deploy chung
+
+1. Từ main mới, giữ các sửa đổi local đang chờ và đưa các phần cần phát hành qua PR. Chạy mobile typecheck/test, backend/worker tests, kiểm repository rules và smoke ở môi trường thử trước khi merge.
+2. Sau khi CI xanh, theo dõi [workflow deploy](../.github/workflows/deploy.yml) cho đúng commit main. Kiểm readiness và đối chiếu API/worker đang chạy cùng bản phát hành dự kiến, worker nhận đúng purpose `calendar-draft`. Nếu thiếu quyền xác minh trên VPS, nhờ Phát cung cấp bằng chứng không chứa secret. Deploy backend không tự cập nhật Android; build hoặc cài bản mobile cùng đợt, trỏ API production.
+3. Dùng tài khoản thử và tài liệu tổng hợp. Từ **Tài liệu → Dùng tài liệu → Tạo bản nháp lịch**, hủy consent một lượt và xác nhận không có job; lượt tiếp theo đồng ý, ghi nhận job từ queued/processing đến succeeded trên worker thật. Kiểm form mở đúng tiêu đề/ngày/giờ, trường thiếu vẫn trống, chọn lịch đích rồi lưu duy nhất sau xác nhận. Kiểm thêm nhiều đề xuất, không có đề xuất và quay lại sau khi đóng app.
+4. Test webhook riêng bằng lịch thử. Đổi một sự kiện trên Google và chờ, tránh refresh hoặc chuyển foreground trong cửa sổ đo. Dùng bằng chứng server đã nhận webhook, worker đã sync và channel được gia hạn để phân biệt với foreground sync. Nếu chưa có quyền xem hoặc chưa đến lần renew thật, ghi là chưa xác nhận và nêu bằng chứng còn thiếu.
+5. Nếu smoke lỗi, ghi phiên bản và bước lỗi, dùng quy trình rollback của CD với bản tốt đã biết. Kiểm lại readiness và tác vụ đang chờ sau rollback. Không xóa DB, volume, queue hoặc thao tác trên dữ liệu người dùng thật.
+
+Trạng thái đầu kỳ: luồng AI → form đã có thay đổi local, TypeScript và 20 bài test UI đã đạt. Chưa xác nhận luồng mới với worker thật; chưa xác nhận webhook delivery và renewal thật. Không có đợt deploy nào được thực hiện khi lập kế hoạch này.
+
+
+## Tiến độ Part 1 — 13/11/2026
+
+Worker Calendar kiểm tra thời hạn lease trước khi gọi Google, đánh dấu thao tác đã có thể gửi và công bố kết quả tạo/sửa/xóa. Khi lease hết hạn trong lúc Google xử lý, lượt sau đọc lại sự kiện bằng ID đã ghi trong journal trước khi quyết định có cần gửi lại. Bộ test Calendar có ca tạo/sửa được Google nhận khi lease hết hạn và ca xóa mất phản hồi. Các ca này dùng Redis và MongoDB kiểm thử, với phản hồi Google mô phỏng.
+
+Form tạo và sửa dùng chung ô nhắc lịch. Nếu người dùng không đổi lựa chọn, Lens giữ cài đặt hiện tại của nguồn. Google lưu cùng sự kiện. Lịch máy kiểm hỗ trợ của lịch đích, ghi nhận ID đã lưu trước khi xử lý lời nhắc và báo nếu kết quả nhắc chưa xác nhận. Thẻ sự kiện dùng một màu nền, màu đã chọn nằm ở viền trái.
+
+Nghiệm thu thật: mở form tạo và sửa trên Android Studio, thử với lịch máy có hỗ trợ lời nhắc. Kiểm chọn mốc, sửa, bỏ lời nhắc và chỉ xuất hiện một sự kiện. Với Google, dùng bản API tuần 5 để kiểm lại. Kiểm giờ thông báo thực tế tùy quyền của ứng dụng lịch. Deploy production vẫn theo Part 5.
+
+
+Kiểm tra trên emulator-5554: APK debug có bundle nhúng đã cài bằng adb install -r. Lens mở tab Lịch, mở form Tạo sự kiện và tick Đặt nhắc lịch. Cả năm mốc 5/10/15/30/60 phút xuất hiện. Google thật và việc phát thông báo trên Android vẫn chờ ca lưu trên lịch thử.

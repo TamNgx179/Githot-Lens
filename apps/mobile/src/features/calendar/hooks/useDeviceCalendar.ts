@@ -264,11 +264,11 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
     submit: (input: CalendarWrite) => run(async ticket => {
       try {
         ticket = await prepareMutation(input);
-        await deviceCalendar.write(owner, input);
+        const result = await deviceCalendar.write(owner, input);
         if (ticket !== epoch.current || ownerRef.current !== owner || !current.current.enabled) return;
         try { await load(); }
         catch (cause) { if (alive.current && ticket === epoch.current) setError(deviceError(cause)); }
-        return { saved: true as const };
+        return { saved: true as const, ...(result?.reminderUnconfirmed ? { reminderUnconfirmed: true } : {}) };
       } catch (cause) {
         const code = deviceError(cause);
         if (alive.current && ticket === epoch.current) setError(code);

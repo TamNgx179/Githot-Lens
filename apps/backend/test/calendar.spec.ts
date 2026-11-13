@@ -457,6 +457,46 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     await service.jobs.updateOne({ _id: job!._id }, { $set: { unknown: true } }); await startWorker(); await state(job!._id, 'done');
     expect(calls.filter(x => x.method === 'POST' && x.path.endsWith('/events'))).toHaveLength(0);
   });
+  it.each(['create', 'edit'] as const)('recovers %s accepted by Google after the in-flight lease expires', async kind => {
+    const a = await account(); await connect(a);
+    if (kind === 'edit') provider.set('event1', event());
+    await post('events', a.accessToken, { ...input(), ...(kind === 'edit'
+      ? { eventId: 'event1', etag: '"version1"', title: 'Updated synthetic title' } : {}) }).expect(201);
+    const job = (await service.jobs.findOne({ userId: a.user.id, kind }))!;
+    await service.jobs.updateOne({ _id: job._id }, { $set: { dueAt: new Date(Date.now() + 60000) } });
+    await startWorker();
+    await service.jobs.updateOne({ _id: job._id }, { $set: { dueAt: new Date() } });
+    const writeMethod = kind === 'edit' ? 'PATCH' : 'POST';
+    handler = async (path, method, body) => {
+      if (method === writeMethod) {
+        const saved = { ...body, id: job.eventId, etag: '"accepted-before-lease-expiry"' };
+        provider.set(job.eventId!, saved);
+        await service.jobs.updateOne({ _id: job._id }, { $set: { leaseUntil: new Date(Date.now() - 1000) } });
+        return saved;
+      }
+      if (path.endsWith('/' + job.eventId)) return provider.get(job.eventId!);
+      return { items: [], nextSyncToken: 'after-write' };
+    };
+    await worker!.process(job._id);
+    expect(await service.jobs.findById(job._id)).toMatchObject({ state: 'running', unknown: true });
+    await worker!.tick();
+    await state(job._id, 'done');
+    expect(calls.filter(call => call.method === writeMethod && call.path.includes('/events'))).toHaveLength(1);
+  });
+  it('writes a selected reminder with the event and leaves existing reminders untouched on an ordinary edit', async () => {
+    const a = await account(); await connect(a); await startWorker();
+    await post('events', a.accessToken, { ...input(), reminderMinutes: 40321 }).expect(400);
+    await post('events', a.accessToken, { ...input(), reminderMinutes: 15 }).expect(201);
+    const created = (await service.jobs.findOne({ userId: a.user.id, kind: 'create' }))!;
+    await state(created._id, 'done');
+    expect(provider.get(created.eventId!).reminders).toEqual({ useDefault: false, overrides: [{ method: 'popup', minutes: 15 }] });
+    const edit = { ...input(), eventId: created.eventId, etag: provider.get(created.eventId!).etag, title: 'Updated event' };
+    await post('events', a.accessToken, edit).expect(201);
+    const updated = (await service.jobs.findOne({ userId: a.user.id, kind: 'edit' }))!;
+    await state(updated._id, 'done');
+    expect(calls.find(call => call.method === 'PATCH')?.body).not.toHaveProperty('reminders');
+    expect(provider.get(created.eventId!).reminders.overrides[0].minutes).toBe(15);
+  });
   it('unknown absent insert uses original stable ID and 409 enters lookup recovery', async () => {
     const a = await account(); await connect(a); await post('events', a.accessToken, input()).expect(201);
     const job = await service.jobs.findOne({ userId: a.user.id, kind: 'create' });

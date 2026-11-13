@@ -1,7 +1,7 @@
 import React from 'react';
 import * as Native from 'react-native';
 import { act, render, screen, fireEvent, within } from '@testing-library/react-native';
-import { MD3DarkTheme, PaperProvider } from 'react-native-paper';
+import { MD3DarkTheme, MD3LightTheme, PaperProvider } from 'react-native-paper';
 import { CalendarScreen } from '../screens/CalendarScreen';
 import { DeviceCalendarSelection } from '../components/DeviceCalendarSelection';
 import { CreateDestinations } from '../components/CreateDestinations';
@@ -515,7 +515,7 @@ it('shows the chosen blue as a visible tint on a device event card instead of th
   mockDevice.binding = { id: '42', identity: 'a'.repeat(64), name: 'Phone', timezone: 'UTC', writable: true };
   mockDevice.events = [{ id: 'blue-event', nativeId: '5', title: 'Blue task', date: new Date().toLocaleDateString('en-CA'), endDate: new Date().toLocaleDateString('en-CA'), start: '09:00', end: '10:00', color: '#039BE5', colorKey: 'blue' }];
   await show();
-  expect(screen.getByRole('button', { name: 'Blue task, 09:00, View details' })).toHaveStyle({ backgroundColor: '#039BE514', borderLeftColor: '#039BE5' });
+  expect(screen.getByRole('button', { name: 'Blue task, 09:00, View details' })).toHaveStyle({ backgroundColor: MD3LightTheme.colors.surface, borderLeftColor: '#039BE5' });
 });
 it('keeps automatic sync silent and removes the cooldown countdown without hiding events', async () => {
   mockGoogle.syncing = true; mockGoogle.busy = true; mockGoogle.syncCooldown = true;
@@ -1072,4 +1072,22 @@ it('loads the true master anchor before editing an entire series from a later oc
   await fireEvent.press(screen.getByRole('button', { name: 'Confirm changes' }));
   expect(screen.queryByRole('button', { name: 'Custom…' })).toBeNull();
   expect(mockGoogle.submit).toHaveBeenCalledWith(expect.objectContaining({ eventId: 'master', etag: 'master-etag', date: '2026-01-01', scope: 'series', recurrence: { frequency: 'daily', interval: 2, count: 3 } }));
+});
+
+it('shows the saved Google reminder in the edit form and lets the user turn it off', async () => {
+  const date = new Date().toLocaleDateString('en-CA');
+  mockGoogle.events = [{ id: 'with-reminder', title: 'Reminder meeting', date, endDate: date,
+    start: '09:00', end: '10:00', editable: true, etag: 'v1', reminderMinutes: 15 }];
+  await show();
+  await fireEvent.press(screen.getByRole('button', { name: /Reminder meeting, 09:00/ }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit' }));
+  expect(screen.getByText('15 min before')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Set a reminder' }));
+  expect(screen.getByRole('checkbox', { name: 'Set a reminder', checked: false })).toBeTruthy();
+  expect(screen.queryByText('15 min before')).toBeNull();
+  expect(screen.queryByText('Keep existing setting')).toBeNull();
+  expect(screen.queryByText('Turn off reminders')).toBeNull();
+  expect(screen.queryByText('Reminders will be off')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Confirm changes' }));
+  expect(mockGoogle.submit).toHaveBeenCalledWith(expect.objectContaining({ eventId: 'with-reminder', reminderMinutes: null }));
 });

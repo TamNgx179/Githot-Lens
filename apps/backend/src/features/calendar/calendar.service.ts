@@ -59,6 +59,9 @@ export function toCalendarView(event: any, timezone: string) {
     location: String(event.location || ''), note: String(event.description || '').replace(/<[^>]*>/g, ''), allDay, etag: event.etag,
     recurrence: parseRepeat(event.recurrence, ruleDate, ruleZone), series: Boolean(event.recurrence?.length),
     recurringEventId: event.recurringEventId, originalStartTime: event.originalStartTime?.dateTime || event.originalStartTime?.date,
+    ...(event.reminders?.useDefault === false && (event.reminders.overrides?.length ?? 0) === 0 ? { reminderMinutes: null } :
+      event.reminders?.useDefault === false && event.reminders.overrides?.length === 1 && event.reminders.overrides[0].method === 'popup' &&
+        Number.isInteger(event.reminders.overrides[0].minutes) ? { reminderMinutes: event.reminders.overrides[0].minutes } : {}),
     colorKey: event.colorId || null, color: event.lensColor, colorEditable: !event.eventLabelId,
     eventTimezone: event.start?.timeZone || timezone, startInstant: allDay ? null : event.start.dateTime, endInstant: allDay ? null : event.end.dateTime,
     editable: start.date >= '2026-01-01' && start.date <= '2100-12-31' && parseRepeat(event.recurrence, ruleDate, ruleZone) !== undefined &&
@@ -296,6 +299,8 @@ export class CalendarService implements OnModuleInit {
       start: dto.allDay ? { date: dto.date } : { dateTime: wallTime(dto.date, dto.start, dto.timezone), timeZone: dto.timezone },
       end: dto.allDay ? { date: nextCalendarDate(lastDate) } : { dateTime: wallTime(lastDate, dto.end, dto.timezone), timeZone: dto.timezone },
       ...(dto.recurrence !== undefined ? { recurrence: repeat ? ['RRULE:' + repeatRRule(repeat, !dto.allDay && repeat.until ? new Date(Date.parse(wallTime(repeat.until, '23:59', dto.timezone)) + 59000).toISOString() : undefined)] : [] } : {}),
+      ...(dto.reminderMinutes !== undefined ? { reminders: { useDefault: false,
+        overrides: dto.reminderMinutes === null ? [] : [{ method: 'popup', minutes: dto.reminderMinutes }] } } : {}),
       ...(dto.colorKey !== undefined ? { colorId: dto.colorKey } : {}),
       ...(dto.scope ? { _lens: { scope: dto.scope, originalStartTime: dto.originalStartTime } } : {}) };
     const hash = createHash('sha256').update(JSON.stringify({ generation: c.generation, payload, eventId: dto.eventId, etag: dto.etag })).digest('hex');
