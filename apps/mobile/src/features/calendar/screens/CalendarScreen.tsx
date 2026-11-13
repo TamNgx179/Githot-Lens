@@ -68,11 +68,11 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
   const [draftCalendar, setDraftCalendar] = useState<DeviceCalendar | null>(null);
   const [createTargets, setCreateTargets] = useState<CreateTargets>({});
   const [createOptions, setCreateOptions] = useState<DeviceCalendar[]>([]), [catalogLoading, setCatalogLoading] = useState(false), [catalogError, setCatalogError] = useState(false);
-  const [catalogRetry, setCatalogRetry] = useState(0);
   const [catalogFor, setCatalogFor] = useState('');
   const [batchWriting, setBatchWriting] = useState(false), batchWritingRef = useRef(false);
   const [batchPalette, setBatchPalette] = useState<CalendarColor[]>([]), [batchPaletteLoading, setBatchPaletteLoading] = useState(false), [batchPaletteError, setBatchPaletteError] = useState(false);
   const targets = Object.values(createTargets).filter((item): item is DeviceCalendar => Boolean(item));
+  const canChooseEventColor = editing?.colorEditable !== false && (Boolean(editing) || source !== 'device' || targets.length > 0);
   const targetsKey = JSON.stringify(targets.map(item => [item.id, item.identity]));
   const bindings = device.bindings || (device.binding ? [device.binding] : []);
   const originCalendar = (event?: CalendarItem | null) => event?.deviceCalendar || (bindings.length === 1 ? bindings[0] : null);
@@ -143,7 +143,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
       setCatalogFor(catalogScope);
     }).catch(() => { if (active) setCatalogError(true); }).finally(() => { if (active) setCatalogLoading(false); });
     return () => { active = false; };
-  }, [formActive, creating, source, catalogScope, catalogRetry]);
+  }, [formActive, creating, source, catalogScope]);
   const paletteScope = JSON.stringify([source, requestId, targetsKey, creating && source === 'device' ? createOptions.map(item => [item.id, item.identity, item.writable]) : null, calendar.status?.calendarId, calendar.status?.generation]);
   const [readyPalette, setReadyPalette] = useState('');
   const colors = (creating && formActive ? readyPalette === paletteScope ? batchPalette : [] : source === 'device' ? device.colors : calendar.colors) || [];
@@ -672,15 +672,15 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
           {editing ? <Text>{formCalendar ? calendarLabel(formCalendar, bindings) : t('Calendar unavailable', 'Lịch không còn khả dụng')}</Text> : <>
             <CreateDestinations options={createOptions} selected={createTargets} disabled={Boolean(save) || !catalogReady || catalogLoading || catalogError} onChange={value => { explicitColor.current = false; setReadyPalette(''); setCreateTargets(value); setDraft(previous => ({ ...previous, colorKey: null })); }} />
             {catalogLoading && <Text accessibilityLiveRegion="polite">{t('Loading device accounts…', 'Đang tải tài khoản trên máy…')}</Text>}
-            {catalogError && <View><Text>{t('Could not load device calendars. Check Calendar permission and try again.', 'Chưa tải được lịch trên máy. Kiểm tra quyền Lịch rồi thử lại.')}</Text><Button onPress={() => setCatalogRetry(value => value + 1)}>{t('Reload accounts', 'Tải lại tài khoản')}</Button></View>}
+            {catalogError && <Text>{t('Could not load device calendars. Check Calendar permission and reopen this form.', 'Chưa tải được lịch trên máy. Kiểm tra quyền Lịch rồi mở lại biểu mẫu.')}</Text>}
           </>}
         </View>}
         {mutationScope && <Text style={{ fontWeight: '600' }}>{mutationScope === 'series' ? t('Changes apply to the entire series', 'Thay đổi áp dụng cho cả chuỗi') : t('Changes apply only to this occurrence', 'Chỉ thay đổi lần xuất hiện này')}</Text>}
         <View style={{ gap: 4 }}><Text>{t('Title', 'Tiêu đề')}</Text>
           <View style={{ position: 'relative' }}><TextInput ref={titleRef} mode="outlined" dense multiline submitBehavior="newline" value={draft.title} editable={!save} keyboardType="default" autoCapitalize="sentences" accessibilityLabel={t('Title', 'Tiêu đề')} placeholder={t('For example: Project discussion', 'Ví dụ: Trao đổi dự án')}
             error={Boolean(errors.title)} onChangeText={title => setDraft(previous => ({ ...previous, title }))}
-            contentStyle={{ minHeight: 56, paddingTop: 12, paddingBottom: 12, paddingRight: editing?.colorEditable !== false ? 58 : 14, textAlignVertical: 'center' }} style={{ minHeight: 56, maxHeight: 160, backgroundColor: theme.colors.surfaceVariant }} outlineStyle={{ borderRadius: 12 }} />
-            {editing?.colorEditable !== false && <Pressable accessibilityRole="button" accessibilityLabel={t('Event color', 'Màu sự kiện')} accessibilityHint={t('Choose a supported color. The circle shows the selected source color; existing colors are preserved when editing.', 'Chọn màu được hỗ trợ. Chấm tròn hiển thị màu nguồn đã chọn; giữ màu hiện có khi sửa.')} disabled={Boolean(save)} accessibilityState={{ disabled: Boolean(save) }} onPress={() => { Keyboard.dismiss(); setPane('color'); }}
+            contentStyle={{ minHeight: 56, paddingTop: 12, paddingBottom: 12, paddingRight: canChooseEventColor ? 58 : 14, textAlignVertical: 'center' }} style={{ minHeight: 56, maxHeight: 160, backgroundColor: theme.colors.surfaceVariant }} outlineStyle={{ borderRadius: 12 }} />
+            {canChooseEventColor && <Pressable accessibilityRole="button" accessibilityLabel={t('Event color', 'Màu sự kiện')} accessibilityHint={t('Choose a supported color. The circle shows the selected source color; existing colors are preserved when editing.', 'Chọn màu được hỗ trợ. Chấm tròn hiển thị màu nguồn đã chọn; giữ màu hiện có khi sửa.')} disabled={Boolean(save)} accessibilityState={{ disabled: Boolean(save) }} onPress={() => { Keyboard.dismiss(); setPane('color'); }}
               style={{ position: 'absolute', zIndex: 1, right: 4, top: 0, bottom: 0, width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}>
               <View style={{ width: 26, height: 26, borderRadius: 13, borderWidth: 1, borderColor: theme.colors.outline, backgroundColor: colors.find(color => color.key === draft.colorKey)?.color || (draft.colorKey === undefined ? editing?.color : undefined) || (editing ? calendarColorAffordance : theme.colors.surface) }} />
             </Pressable>}
@@ -736,7 +736,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
           <Text accessibilityLiveRegion="polite">{save.error === 'CALENDAR_SAVE_WAITING' ? t('Still waiting for confirmation. Closing does not cancel the request. Do not create it again.', 'Vẫn đang chờ xác nhận. Đóng cửa sổ không hủy yêu cầu. Đừng tạo lại để tránh trùng lịch.') : message(save.error || 'CALENDAR_UNKNOWN_RESULT')}</Text>
           {save.source === 'google' && <Button disabled={busy} onPress={async () => { await calendar.retryOperation(); }}>{t('Check status', 'Kiểm tra trạng thái')}</Button>}
         </View>}
-        {!editing && !createColorReady && <View style={{ gap: 4 }}>
+        {!editing && canChooseEventColor && !createColorReady && <View style={{ gap: 4 }}>
           <Text accessibilityLiveRegion="polite" style={{ color: muted, fontSize: 12 }}>{paletteLoading ? t('Loading supported colors…', 'Đang tải màu được hỗ trợ…') : paletteError ? t('Could not load colors. Try again before creating.', 'Chưa tải được màu. Thử lại trước khi tạo.') : !colors.length ? t('Selected calendars have no shared event colors. Choose compatible calendars to create with a saved color.', 'Các lịch đã chọn không có màu sự kiện chung. Chọn lịch tương thích để lưu được màu.') : t('No shared blue is available. Choose a supported event color before creating.', 'Không có màu xanh chung. Chọn một màu được hỗ trợ trước khi tạo.')}</Text>
           <Button onPress={() => { Keyboard.dismiss(); setPane('color'); }}>{t('Choose event color', 'Chọn màu sự kiện')}</Button>
         </View>}
