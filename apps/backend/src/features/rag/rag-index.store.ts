@@ -21,7 +21,7 @@ export interface StoredRagIndex extends RagIndex {
  */
 export interface RagIndexStore {
   find(ownerId: string, documentId: string, version: number): Promise<StoredRagIndex | undefined>;
-  /** Fenced write: refuses when a higher generation of the same job already wrote (stale writer). */
+  /** Fenced write: refuses older document versions and stale generations of the same job. */
   save(index: StoredRagIndex): Promise<void>;
   /** Moves an identical index to a new job so the old job's cleanup cannot delete it. */
   adopt(ownerId: string, documentId: string, version: number, contentHash: string, writer: RagIndexWriter): Promise<boolean>;
@@ -54,6 +54,13 @@ export class MongoRagIndexStore implements RagIndexStore {
   }
 
   async save(index: StoredRagIndex) {
+    // Cloud job admission serializes pending indexing jobs per owner until cleanup releases the reservation.
+    const newer = await this.indexes.findOne(
+      { ownerId: index.ownerId, documentId: index.documentId, version: { $gt: index.version } },
+      { projection: { _id: 1 } },
+    );
+    if (newer) throw new RagError('STALE_WRITER', 'A newer document version owns this index.');
+
     const _id = key(index.ownerId, index.documentId, index.version);
     try {
       // A higher generation of this same job owns the slot: the filter misses and the upsert
@@ -106,6 +113,11 @@ export class MemoryRagIndexStore implements RagIndexStore {
     const current = this.items.get(id);
     if (current && current.writer.jobId === index.writer.jobId && current.writer.generation > index.writer.generation) {
       throw new RagError('STALE_WRITER', 'A newer job generation owns this index.');
+    }
+    for (const stored of this.items.values()) {
+      if (stored.ownerId === index.ownerId && stored.documentId === index.documentId && stored.version > index.version) {
+        throw new RagError('STALE_WRITER', 'A newer document version owns this index.');
+      }
     }
     this.items.set(id, index);
     for (const [k, v] of this.items) {

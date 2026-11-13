@@ -18,7 +18,7 @@ import org.json.JSONObject
 class DeviceEventOptions(private val context: Context) {
   companion object { private val mutationLock = Any() }
   private val resolver get() = context.contentResolver
-  private val fields = arrayOf("_id", "calendar_id", "title", "dtstart", "dtend", "duration", "eventLocation", "description", "allDay", "rrule", "rdate", "exdate", "exrule", "original_id", "originalInstanceTime", "originalAllDay", "eventTimezone", "eventColor_index", "eventColor", "deleted", "eventStatus")
+  private val fields = arrayOf("_id", "calendar_id", "title", "dtstart", "dtend", "duration", "eventLocation", "description", "allDay", "rrule", "rdate", "exdate", "exrule", "original_id", "originalInstanceTime", "originalAllDay", "eventTimezone", "eventColor_index", "eventColor", "hasAlarm", "deleted", "eventStatus")
   private fun hash(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
   private fun source(id: String, identity: String, write: Boolean = false): Map<String, Any> {
     check(context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) { "DEVICE_CALENDAR_PERMISSION_REQUIRED" }
@@ -29,7 +29,7 @@ class DeviceEventOptions(private val context: Context) {
   private fun row(id: String, calendar: String): Map<String, String?>? {
     require(Regex("[0-9]{1,18}").matches(id)) { "DEVICE_CALENDAR_INVALID" }
     return resolver.query(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id.toLong()), fields, null, null, null)?.use { cursor ->
-      if (!cursor.moveToFirst() || cursor.getString(1) != calendar || cursor.getInt(19) != 0) null
+      if (!cursor.moveToFirst() || cursor.getString(1) != calendar || cursor.getInt(cursor.getColumnIndexOrThrow(CalendarContract.Events.DELETED)) != 0) null
       else fields.indices.associate { fields[it] to if (cursor.isNull(it)) null else cursor.getString(it) }
     }
   }
@@ -135,6 +135,23 @@ class DeviceEventOptions(private val context: Context) {
     // Unsupported palette reads may fall back to the actual raw color; never hide revoked access.
     source(id, identity); emptyMap()
   }
+  private fun readReminder(eventId: String): Map<String, Any?> {
+    val reminder = runCatching {
+      resolver.query(CalendarContract.Reminders.CONTENT_URI,
+        arrayOf(CalendarContract.Reminders.MINUTES, CalendarContract.Reminders.METHOD),
+        "${CalendarContract.Reminders.EVENT_ID} = ?", arrayOf(eventId), null)?.use { cursor ->
+        when {
+          !cursor.moveToFirst() -> mapOf("reminderMinutes" to null)
+          cursor.getInt(1) == CalendarContract.Reminders.METHOD_ALERT -> {
+            val minutes = cursor.getInt(0)
+            if (minutes >= 0 && !cursor.moveToNext()) mapOf("reminderMinutes" to minutes) else emptyMap()
+          }
+          else -> emptyMap()
+        }
+      }.orEmpty()
+    }.getOrDefault(emptyMap())
+    return reminder
+  }
   private fun item(row: Map<String, String?>, selected: Map<String, Any>, begin: Long, end: Long, palette: Map<String, String>, anchor: String? = null, viewZone: String? = null): Map<String, Any?> {
     val allDay = row["allDay"] == "1"; val sourceZone = if (allDay) "UTC" else row["eventTimezone"]?.takeIf { it in TimeZone.getAvailableIDs() } ?: selected["timezone"] as String
     val zone = if (allDay) "UTC" else viewZone ?: sourceZone
@@ -145,7 +162,8 @@ class DeviceEventOptions(private val context: Context) {
       "recurringEventId" to if (repeat) row["original_id"] ?: row["_id"] else null, "originalStartTime" to if (repeat) anchor ?: row["originalInstanceTime"] else null, "series" to (repeat && anchor == null && row["original_id"] == null),
       "recurrence" to runCatching { parseRule(row["rrule"], format(row["dtstart"]!!.toLong(), "yyyy-MM-dd", sourceZone), sourceZone) }.getOrNull(),
       "eventTimezone" to sourceZone, "startInstant" to format(begin, "yyyy-MM-dd'T'HH:mm:ss'Z'", "UTC"), "endInstant" to format(end, "yyyy-MM-dd'T'HH:mm:ss'Z'", "UTC"),
-      "colorKey" to row["eventColor_index"], "color" to color)
+      "colorKey" to row["eventColor_index"], "color" to color) +
+      if (row["hasAlarm"] == "1") readReminder(row["_id"]!!) else mapOf("reminderMinutes" to null)
   }
   fun inspect(id: String, identity: String, event: String, viewZone: String? = null): Map<String, Any?> {
     viewZone?.let { CalendarTime.zone(it) }
@@ -173,6 +191,21 @@ class DeviceEventOptions(private val context: Context) {
     source(id, identity); return mapOf("calendar" to selected, "items" to result)
   }
   private fun condition(row: Map<String, String?>): Pair<String, Array<String>> = Pair(fields.joinToString(" AND ") { "COALESCE(CAST($it AS TEXT), '') = ?" }, fields.map { row[it] ?: "" }.toTypedArray())
+  private fun reminderResult(event: String, input: Map<String, Any?>): Map<String, Any> {
+    val result = mutableMapOf<String, Any>("state" to "done", "id" to event)
+    if (input.containsKey("reminderMinutes") && !runCatching {
+      val id = input["calendarId"] as String
+      check(row(event, id) != null)
+      resolver.query(CalendarContract.Reminders.CONTENT_URI, arrayOf(CalendarContract.Reminders.MINUTES, CalendarContract.Reminders.METHOD),
+        "${CalendarContract.Reminders.EVENT_ID} = ?", arrayOf(event), null)?.use { cursor ->
+        val desired = (input["reminderMinutes"] as? Number)?.toInt()
+        if (desired == null) !cursor.moveToFirst()
+        else cursor.moveToFirst() && cursor.getInt(0) == desired && cursor.getInt(1) == CalendarContract.Reminders.METHOD_ALERT && !cursor.moveToNext()
+      } == true
+    }.getOrDefault(false)) result["reminderUnconfirmed"] = true
+    return result
+  }
+
   fun mutate(input: Map<String, Any?>, deleting: Boolean): Map<String, Any> = synchronized(mutationLock) { mutateLocked(input, deleting) }
   fun preflightCreate(input: Map<String, Any?>): Map<String, Any> = synchronized(mutationLock) {
     require(input["eventId"] == null && input["scope"] == null) { "DEVICE_CALENDAR_INVALID" }
@@ -188,7 +221,7 @@ class DeviceEventOptions(private val context: Context) {
     if (value == null) mapOf("state" to "unknown") else {
       val record = JSONObject(value)
       check(record.getString("hash") == hash(JSONObject(input.toSortedMap()).toString())) { "DEVICE_CALENDAR_OPERATION_CONFLICT" }
-      if (record.has("id")) mapOf("state" to "done", "id" to record.getString("id")) else mapOf("state" to "unknown")
+      if (record.has("id")) reminderResult(record.getString("id"), input) else mapOf("state" to "unknown")
     }
   }
   private fun mutateLocked(input: Map<String, Any?>, deleting: Boolean, dryRun: Boolean = false): Map<String, Any> {
@@ -202,7 +235,7 @@ class DeviceEventOptions(private val context: Context) {
     val digest = if (deleting && scope == null) hash(JSONArray(listOf("delete", id, identity, event, expected)).toString()) else hash(JSONObject(input.toSortedMap()).toString())
     // A completed edit changes its own fingerprint. Recover the same confirmed
     // request before stale-event preflight, while still rechecking owner/source/permission.
-    prefs.getString(key, null)?.let { val record = JSONObject(it); check(record.getString("hash") == digest) { "DEVICE_CALENDAR_OPERATION_CONFLICT" }; check(record.has("id")) { "DEVICE_CALENDAR_UNKNOWN_RESULT" }; return mapOf("state" to "done", "id" to record.getString("id")) }
+    prefs.getString(key, null)?.let { val record = JSONObject(it); check(record.getString("hash") == digest) { "DEVICE_CALENDAR_OPERATION_CONFLICT" }; check(record.has("id")) { "DEVICE_CALENDAR_UNKNOWN_RESULT" }; return reminderResult(record.getString("id"), input) }
     val existing = event?.let { row(it, id) }
     val zone = (input["timezone"] as? String ?: selected["timezone"] as String).also { CalendarTime.zone(it) }; val anchor = input["originalStartTime"] as? String
     require(input["allDay"] == null || input["allDay"] is Boolean) { "DEVICE_CALENDAR_INVALID" }
@@ -240,6 +273,17 @@ class DeviceEventOptions(private val context: Context) {
         if (color == null) values.putNull("eventColor_index") else values.put("eventColor_index", color)
       }
       if (event == null) values.put("calendar_id", id.toLong())
+    }
+    val reminder = input["reminderMinutes"]
+    if (!deleting && reminder != null) {
+      require(reminder is Number && reminder.toDouble() == reminder.toInt().toDouble() && reminder.toInt() in 0..40320) { "DEVICE_CALENDAR_INVALID" }
+      val calendars = CalendarContract.Calendars.CONTENT_URI
+      val supported = resolver.query(ContentUris.withAppendedId(calendars, id.toLong()),
+        arrayOf(CalendarContract.Calendars.MAX_REMINDERS, CalendarContract.Calendars.ALLOWED_REMINDERS), null, null, null)?.use { cursor ->
+        cursor.moveToFirst() && cursor.getInt(0) > 0 &&
+          cursor.getString(1)?.split(",")?.contains(CalendarContract.Reminders.METHOD_ALERT.toString()) == true
+      } == true
+      check(supported) { "DEVICE_CALENDAR_REMINDER_UNSUPPORTED" }
     }
     if (dryRun) { source(id, identity, true); return mapOf("state" to "valid") }
     val cleanup = prefs.edit(); val cutoff = System.currentTimeMillis() - 7 * 86400000L
@@ -282,6 +326,20 @@ class DeviceEventOptions(private val context: Context) {
       if (input.containsKey("colorKey")) check(confirmed["eventColor_index"].orEmpty() == (input["colorKey"] as? String).orEmpty()) { "DEVICE_CALENDAR_UNKNOWN_RESULT" }
     }
     record.put("id", saved); check(prefs.edit().putString(key, record.toString()).commit()) { "DEVICE_CALENDAR_UNKNOWN_RESULT" }
-    return mapOf("state" to "done", "id" to saved)
+    if (!deleting && input.containsKey("reminderMinutes")) {
+      runCatching {
+        source(id, identity, true)
+        val uri = CalendarContract.Reminders.CONTENT_URI
+        val eventColumn = CalendarContract.Reminders.EVENT_ID
+        val operations = arrayListOf(
+          android.content.ContentProviderOperation.newDelete(uri).withSelection("$eventColumn = ?", arrayOf(saved)).build())
+        if (reminder is Number) operations.add(android.content.ContentProviderOperation.newInsert(uri)
+          .withValue(eventColumn, saved.toLong())
+          .withValue(CalendarContract.Reminders.MINUTES, reminder.toInt())
+          .withValue(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT).build())
+        resolver.applyBatch(CalendarContract.AUTHORITY, operations)
+      }
+    }
+    return reminderResult(saved, input)
   }
 }

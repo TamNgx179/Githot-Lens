@@ -5,14 +5,14 @@ import { accountKey } from './device-selection';
 import { validateDraft, type CalendarDraft } from './calendar-model';
 import { appTimezone, wallInstant } from '../../../shared/preferences/timezone';
 
-export type CreateChild = { calendar: DeviceCalendar; input: CalendarWrite; state: 'pending' | 'sending' | 'done' | 'failed' | 'unknown'; eventId?: string; error?: string };
+export type CreateChild = { calendar: DeviceCalendar; input: CalendarWrite; state: 'pending' | 'sending' | 'done' | 'failed' | 'unknown'; eventId?: string; error?: string; reminderUnconfirmed?: boolean };
 export type CreateBatch = { version: 1; id: string; owner: string; createdAt: number; children: CreateChild[] };
 export type BatchStore = { save(batch: CreateBatch): Promise<void>; load(): Promise<CreateBatch | null>; clear(): Promise<void> };
 export type BatchAccess = {
   guard(): void;
   preflight(input: CalendarWrite): Promise<unknown>;
-  write(input: CalendarWrite): Promise<{ id: string }>;
-  status(input: CalendarWrite): Promise<{ state: string; id?: string }>;
+  write(input: CalendarWrite): Promise<{ id: string; reminderUnconfirmed?: boolean }>;
+  status(input: CalendarWrite): Promise<{ state: string; id?: string; reminderUnconfirmed?: boolean }>;
 };
 
 /** Keys are scoped to an account; only the RGB choice is shared across destinations. */
@@ -50,7 +50,7 @@ export async function runCreateBatch(initial: CreateBatch, store: BatchStore, ac
   // A previous process might have died after provider insertion and before saving its result.
   for (const child of batch.children) if (child.state === 'sending' || child.state === 'unknown') {
     child.state = 'unknown';
-    try { const status = await access.status(child.input); if (status.state === 'done' && status.id) { child.state = 'done'; child.eventId = status.id; delete child.error; } }
+    try { const status = await access.status(child.input); if (status.state === 'done' && status.id) { child.state = 'done'; child.eventId = status.id; child.reminderUnconfirmed = status.reminderUnconfirmed; delete child.error; } }
     catch (cause) { child.error = errorCode(cause); }
   }
   await save();
@@ -70,7 +70,7 @@ export async function runCreateBatch(initial: CreateBatch, store: BatchStore, ac
     } catch (cause) {
       child.state = 'failed'; child.error = errorCode(cause); await save(); return batch;
     }
-    try { const result = await access.write(child.input); child.state = 'done'; child.eventId = result.id; delete child.error; }
+    try { const result = await access.write(child.input); child.state = 'done'; child.eventId = result.id; child.reminderUnconfirmed = result.reminderUnconfirmed; delete child.error; }
     catch (cause) { child.state = 'unknown'; child.error = errorCode(cause); }
     // If this save fails, persisted 'sending' remains recoverable by read-only status.
     await save();

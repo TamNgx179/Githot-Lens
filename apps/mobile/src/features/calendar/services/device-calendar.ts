@@ -8,7 +8,7 @@ export type DeviceCalendar = { id: string; identity: string; name: string; timez
 type NativeCalendar = {
   deviceCalendars(): Promise<DeviceCalendar[]>;
   deviceEvents(id: string, start: string, end: string, identity: string): Promise<{ items: CalendarItem[]; calendar: DeviceCalendar }>;
-  deviceWrite(input: CalendarWrite & { owner: string }): Promise<{ state: 'done'; id: string }>;
+  deviceWrite(input: CalendarWrite & { owner: string }): Promise<{ state: 'done'; id: string; reminderUnconfirmed?: boolean }>;
   deviceCreatePreflight(input: CalendarWrite & { owner: string }): Promise<{ state: string }>;
   deviceCreateStatus(input: CalendarWrite & { owner: string }): Promise<{ state: string; id?: string }>;
   deviceDelete(input: CalendarDelete & { owner: string }): Promise<{ state: 'done'; id: string }>;

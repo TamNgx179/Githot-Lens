@@ -85,6 +85,8 @@ export class CalendarWorkerRuntime {
       const now = new Date();
       await this.calendar.jobs.updateMany({ state: 'running', leaseUntil: { $lt: now } }, { $set: { state: 'pending', dueAt: now, unknown: true }, $unset: { lease: 1, leaseUntil: 1 } });
       await this.calendar.jobs.updateMany({ state: { $in: ['pending', 'waiting'] }, deadline: { $lt: now } }, { $set: { state: 'failed', error: 'DEADLINE_EXCEEDED' } });
+      await this.calendar.jobs.updateMany({ kind: 'disconnect-cleanup', deadline: { $lt: now } },
+        { $unset: { payload: 1 } });
       // Reconcile only due metadata. Bounded batch, oldest first; no full collection scan API polling.
       const connections = await this.calendar.connections.find({ status: 'connected', calendarId: { $exists: true }, lastSeenAt: { $gte: new Date(Date.now() - 7 * 86400000) }, nextSyncAt: { $lte: now } }).select('+syncToken').sort({ nextSyncAt: 1 }).limit(25);
       for (const c of connections) {
@@ -119,7 +121,7 @@ export class CalendarWorkerRuntime {
       }
       // TTL bounds orphan/staging snapshots. Owner absence is checked before any provider access.
       const stale = await this.calendar.connections.find({ lastSeenAt: { $lt: new Date(Date.now() - 90 * 86400000) }, status: { $ne: 'disconnected' } }).limit(25).lean();
-      for (const c of stale) await this.calendar.disconnect(c.userId);
+      for (const c of stale) await this.calendar.disconnect(c.userId, c.generation);
     } finally { this.ticking = false; this.maintenanceAt = Date.now(); }
   }
   async process(id: string) {
@@ -128,15 +130,21 @@ export class CalendarWorkerRuntime {
       { $set: { state: 'running', lease, leaseUntil: new Date(Date.now() + 120000) }, $inc: { runCount: 1 } }, { returnDocument: 'after' }).select('+payload +pageToken +baseSyncToken');
     if (!job) return;
     const filter = { _id: id, lease, state: 'running' };
+    const liveJob = () => ({ ...filter, leaseUntil: { $gt: new Date() } });
     const heartbeat = setInterval(() => {
       void this.assertOwner().then(async () => {
         const until = new Date(Date.now() + 120000);
-        await this.calendar.jobs.updateOne(filter, { $set: { leaseUntil: until } });
-        await this.calendar.connections.updateOne({ userId: job.userId, generation: job.generation, lease }, { $set: { leaseUntil: until } });
+        const renewed = await this.calendar.jobs.updateOne(liveJob(), { $set: { leaseUntil: until } });
+        if (!renewed.matchedCount) return;
+        await this.calendar.connections.updateOne({ userId: job.userId, generation: job.generation, lease, leaseUntil: { $gt: new Date() } }, { $set: { leaseUntil: until } });
       }).catch(() => undefined);
     }, 30000);
     let c: CalendarConnection | null = null;
     try {
+      if (job.kind === 'disconnect-cleanup') {
+        await this.stopDisconnectedChannels(job, liveJob);
+        return;
+      }
       c = await this.calendar.connections.findOneAndUpdate({ userId: job.userId, generation: job.generation, calendarId: job.calendarId, status: 'connected',
         $or: [{ leaseUntil: { $lt: now } }, { leaseUntil: { $exists: false } }] },
         { $set: { lease, leaseUntil: new Date(Date.now() + 120000) } }, { returnDocument: 'after' }).select('+credentials +syncToken');
@@ -145,15 +153,15 @@ export class CalendarWorkerRuntime {
         // Lease contention is not a provider quota error. Release the slot and retry briefly with jitter.
         await this.calendar.jobs.updateOne(filter, { $set: { state: active ? 'waiting' : 'cancelled', dueAt: new Date(Date.now() + 1000 + Math.floor(Math.random() * 500)) }, $unset: { lease: 1, leaseUntil: 1 } }); return;
       }
-      if (!await this.calendar.users.exists({ _id: job.userId, status: 'active' })) { await this.calendar.disconnect(job.userId); return; }
+      if (!await this.calendar.users.exists({ _id: job.userId, status: 'active' })) { await this.calendar.disconnect(job.userId, job.generation); return; }
       if (c.pauseUntil && c.pauseUntil.getTime() > Date.now()) {
         await this.calendar.jobs.updateOne(filter, { $set: { state: 'waiting', dueAt: c.pauseUntil }, $unset: { lease: 1, leaseUntil: 1 } }); return;
       }
       let token = await this.calendar.access(c), refreshed401 = false;
       const call = async (path: string, method = 'GET', body?: object, etag?: string, cost = 1) => {
         await this.assertOwner();
-        if (!await this.calendar.connections.exists({ userId: job.userId, generation: job.generation, lease, status: 'connected' })) throw new CalendarFailure('CONNECTION_CHANGED');
-        if (!await this.calendar.jobs.exists({ _id: id, lease, state: 'running' })) throw new CalendarFailure('JOB_LEASE_LOST');
+        if (!await this.calendar.connections.exists({ userId: job.userId, generation: job.generation, lease, status: 'connected', leaseUntil: { $gt: new Date() } })) throw new CalendarFailure('CONNECTION_CHANGED');
+        if (!await this.calendar.jobs.exists(liveJob())) throw new CalendarFailure('JOB_LEASE_LOST');
         try { return await this.calendar.google.call(c!.quotaIdentity || job.userId, token, path, method, body, etag, cost); }
         catch (error) {
           if (!(error instanceof CalendarFailure) || error.code !== 'RECONNECT_REQUIRED' || refreshed401) throw error;
@@ -169,6 +177,10 @@ export class CalendarWorkerRuntime {
           // An explicit 401 means the write was not authorized, so one same-ID/If-Match attempt is safe.
           return this.calendar.google.call(c!.quotaIdentity || job.userId, token, path, method, body, etag, cost);
         }
+      };
+      const markWriteDispatched = async () => {
+        const updated = await this.calendar.jobs.updateOne(liveJob(), { $set: { unknown: true } });
+        if (!updated.matchedCount) throw new CalendarFailure('JOB_LEASE_LOST');
       };
       const base = `calendars/${encodeURIComponent(job.calendarId)}/events`;
       if (job.kind === 'watch') {
@@ -203,7 +215,7 @@ export class CalendarWorkerRuntime {
           else throw error;
         }
         if (!absent) {
-          await this.calendar.jobs.updateOne(filter, { $set: { unknown: true } });
+          await markWriteDispatched();
           try { await call(`${base}/${encodeURIComponent(job.eventId!)}?sendUpdates=all`, 'DELETE', undefined, job.etag); }
           catch (error) { if (!(error instanceof CalendarFailure && error.code === 'EVENT_GONE')) throw error; }
         }
@@ -226,14 +238,14 @@ export class CalendarWorkerRuntime {
         }
         if (!result) {
           // Persist unknown BEFORE dispatch: a crash after provider accepted cannot cause blind resend.
-          await this.calendar.jobs.updateOne(filter, { $set: { unknown: true } });
+          await markWriteDispatched();
           const { _lens, ...providerPayload } = job.payload!;
           result = job.kind === 'create' ? await call(base, 'POST', { ...providerPayload, id: job.eventId }) :
             await call(`${base}/${encodeURIComponent(job.eventId!)}`, 'PATCH', providerPayload, job.etag, 3);
         }
         await this.finishWrite(job, lease, result);
       } else {
-        const fields = 'nextPageToken,nextSyncToken,items(id,etag,status,summary,description,location,start,end,recurrence,recurringEventId,originalStartTime,eventType,colorId,eventLabelId)';
+        const fields = 'nextPageToken,nextSyncToken,items(id,etag,status,summary,description,location,start,end,recurrence,recurringEventId,originalStartTime,eventType,colorId,eventLabelId,reminders)';
         const query = job.kind === 'sync' ? new URLSearchParams({ maxResults: '250', singleEvents: 'false', showDeleted: 'true',
           fields,
           ...(job.baseSyncToken ? { syncToken: job.baseSyncToken } : {}), ...(job.pageToken ? { pageToken: job.pageToken } : {}) }) :
@@ -246,6 +258,7 @@ export class CalendarWorkerRuntime {
       }
     } catch (cause) {
       const error = cause instanceof CalendarFailure ? cause : new CalendarFailure('TRANSPORT_UNAVAILABLE');
+      if (error.code === 'JOB_LEASE_LOST' || !await this.calendar.jobs.exists(liveJob())) return;
       const rateDue = error.code === 'RATE_LIMITED' ? new Date(Date.now() + recoveryDelay(job.retries, error.retryAfterMs)) : null;
       // Connection admission survives a job deadline/terminal state and applies to other jobs too.
       if (rateDue && c) await this.calendar.connections.updateOne({ userId: job.userId, generation: job.generation, lease }, { $max: { pauseUntil: rateDue } });
@@ -255,6 +268,9 @@ export class CalendarWorkerRuntime {
         await this.calendar.jobs.updateOne(filter, { $set: { state: 'waiting', unknown: true, dueAt: new Date(Date.now() + recoveryDelay(job.retries)) }, $inc: { retries: 1 }, $unset: { lease: 1, leaseUntil: 1 } });
       } else if ((retryable(error.code) || error.unknown) && job.retries < 3) {
         await this.calendar.jobs.updateOne(filter, { $set: { state: 'waiting', error: error.code, dueAt: rateDue || new Date(Date.now() + recoveryDelay(job.retries, error.retryAfterMs)) }, $inc: { retries: 1 }, $unset: { lease: 1, leaseUntil: 1 } });
+      } else if (job.kind === 'disconnect-cleanup') {
+        await this.calendar.jobs.updateOne(liveJob(), { $set: { state: 'failed', error: error.code },
+          $unset: { payload: 1, lease: 1, leaseUntil: 1 } });
       } else {
         const paused = ['QUOTA_PAUSED', 'RECONNECT_REQUIRED', 'PERMISSION_REQUIRED'].includes(error.code);
         // Close global admission before publishing paused status, not afterwards.
@@ -324,13 +340,43 @@ export class CalendarWorkerRuntime {
       }
     });
   }
+  private async stopDisconnectedChannels(job: CalendarJob, liveJob: () => object) {
+    const credentials = this.calendar.config.decrypt(job.payload!.credentials);
+    const quotaOwner = job.payload!.quotaIdentity || job.userId;
+    const checkLease = async () => {
+      await this.assertOwner();
+      if (!await this.calendar.jobs.exists(liveJob())) throw new CalendarFailure('JOB_LEASE_LOST');
+    };
+    let accessToken = credentials.accessToken;
+    let refreshed = false;
+    for (const channel of job.payload!.channels) {
+      await checkLease();
+      try {
+        await this.calendar.google.call(quotaOwner, accessToken, 'channels/stop', 'POST', channel);
+      } catch (error) {
+        if (!(error instanceof CalendarFailure)) throw error;
+        if (error.code === 'EVENT_GONE') continue;
+        if (error.code !== 'RECONNECT_REQUIRED' || refreshed) throw error;
+        refreshed = true;
+        await checkLease();
+        accessToken = (await this.calendar.google.token(quotaOwner,
+          { refresh_token: credentials.refreshToken, grant_type: 'refresh_token' })).access_token;
+        await checkLease();
+        try { await this.calendar.google.call(quotaOwner, accessToken, 'channels/stop', 'POST', channel); }
+        catch (retry) { if (!(retry instanceof CalendarFailure) || retry.code !== 'EVENT_GONE') throw retry; }
+      }
+    }
+    await checkLease();
+    await this.calendar.jobs.updateOne(liveJob(), { $set: { state: 'done', unknown: false },
+      $unset: { payload: 1, lease: 1, leaseUntil: 1, error: 1 } });
+  }
   async finishDelete(job: CalendarJob, lease: string) {
     await this.assertOwner();
     await this.calendar.db.transaction(async session => {
-      const c = await this.calendar.connections.findOneAndUpdate({ userId: job.userId, generation: job.generation, lease },
+      const c = await this.calendar.connections.findOneAndUpdate({ userId: job.userId, generation: job.generation, calendarId: job.calendarId, status: 'connected', lease, leaseUntil: { $gt: new Date() } },
         { $set: { viewLastSyncedAt: new Date(), nextSyncAt: new Date() } }, { session, returnDocument: 'after' });
       if (!c) throw new CalendarFailure('CONNECTION_CHANGED');
-      const changed = await this.calendar.jobs.updateOne({ _id: job._id, lease, state: 'running' }, { $set: { state: 'done', unknown: false }, $unset: { lease: 1, leaseUntil: 1, error: 1 } }, { session });
+      const changed = await this.calendar.jobs.updateOne({ _id: job._id, lease, state: 'running', leaseUntil: { $gt: new Date() } }, { $set: { state: 'done', unknown: false }, $unset: { lease: 1, leaseUntil: 1, error: 1 } }, { session });
       if (!changed.matchedCount) throw new CalendarFailure('JOB_LEASE_LOST');
       await this.calendar.jobs.updateMany({ userId: job.userId, generation: job.generation, kind: 'view', state: { $in: ['pending', 'waiting'] } }, { $set: { state: 'cancelled' } }, { session });
       await this.calendar.cache.deleteMany({ userId: job.userId, generation: job.generation, eventId: job.eventId }, { session });
@@ -343,9 +389,9 @@ export class CalendarWorkerRuntime {
   async finishWrite(job: CalendarJob, lease: string, event: any) {
     await this.assertOwner();
     await this.calendar.db.transaction(async session => {
-      const c = await this.calendar.connections.findOneAndUpdate({ userId: job.userId, generation: job.generation, lease }, { $set: { nextSyncAt: new Date() } }, { session, returnDocument: 'after' });
+      const c = await this.calendar.connections.findOneAndUpdate({ userId: job.userId, generation: job.generation, calendarId: job.calendarId, status: 'connected', lease, leaseUntil: { $gt: new Date() } }, { $set: { nextSyncAt: new Date() } }, { session, returnDocument: 'after' });
       if (!c) throw new CalendarFailure('CONNECTION_CHANGED');
-      const changed = await this.calendar.jobs.updateOne({ _id: job._id, lease, state: 'running' }, { $set: { state: 'done', result: safeEvent(event), unknown: false }, $unset: { lease: 1, leaseUntil: 1, error: 1 } }, { session });
+      const changed = await this.calendar.jobs.updateOne({ _id: job._id, lease, state: 'running', leaseUntil: { $gt: new Date() } }, { $set: { state: 'done', result: safeEvent(event), unknown: false }, $unset: { lease: 1, leaseUntil: 1, error: 1 } }, { session });
       if (!changed.matchedCount) throw new CalendarFailure('JOB_LEASE_LOST');
       const revision = c.viewRevision || randomUUID();
       await this.calendar.connections.updateOne({ userId: job.userId, generation: job.generation, lease },
@@ -372,7 +418,11 @@ export class CalendarWorkerRuntime {
 function sameWrite(event: any, payload: any) {
   const boundary = (actual: any, expected: any) => expected.date ? actual?.date === expected.date && !actual?.dateTime :
     !actual?.date && Date.parse(actual?.dateTime) === Date.parse(expected.dateTime) && (!expected.timeZone || actual?.timeZone === expected.timeZone);
-  return event.summary === payload.summary && boundary(event.start, payload.start) && boundary(event.end, payload.end) &&
+  const remindersMatch = payload.reminders === undefined || (event.reminders?.useDefault === false &&
+    (event.reminders.overrides ?? []).length === payload.reminders.overrides.length &&
+    payload.reminders.overrides.every((expected: { method: string; minutes: number }) =>
+      event.reminders.overrides.some((actual: { method: string; minutes: number }) => actual.method === expected.method && actual.minutes === expected.minutes)));
+  return remindersMatch && event.summary === payload.summary && boundary(event.start, payload.start) && boundary(event.end, payload.end) &&
     (payload.recurrence === undefined || canonicalRules(event.recurrence) === canonicalRules(payload.recurrence)) &&
     (payload.colorId === undefined || (event.colorId || null) === (payload.colorId || null));
 }
@@ -385,7 +435,7 @@ function validMutationScope(event: any, scope: any) {
   return !scope;
 }
 function safeEvent(event: any) {
-  const safe = Object.fromEntries(['id', 'etag', 'summary', 'description', 'location', 'start', 'end', 'status', 'recurrence', 'recurringEventId', 'originalStartTime', 'eventType', 'colorId', 'eventLabelId'].filter(key => event[key] !== undefined).map(key => [key, event[key]]));
+  const safe = Object.fromEntries(['id', 'etag', 'summary', 'description', 'location', 'start', 'end', 'status', 'recurrence', 'recurringEventId', 'originalStartTime', 'eventType', 'colorId', 'eventLabelId', 'reminders'].filter(key => event[key] !== undefined).map(key => [key, event[key]]));
   for (const key of ['summary', 'description', 'location']) if (typeof safe[key] === 'string' && safe[key].length > 4000) safe[key] = safe[key].slice(0, 4000) + '…';
   return safe;
 }
