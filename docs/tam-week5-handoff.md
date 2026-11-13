@@ -43,3 +43,9 @@ Nghiệm thu thật: mở form tạo và sửa trên Android Studio, thử với
 
 
 Kiểm tra trên emulator-5554: APK debug có bundle nhúng đã cài bằng adb install -r. Lens mở tab Lịch, mở form Tạo sự kiện và tick Đặt nhắc lịch. Cả năm mốc 5/10/15/30/60 phút xuất hiện. Google thật và việc phát thông báo trên Android vẫn chờ ca lưu trên lịch thử.
+
+## Tiến độ Part 2 — 13/11/2026
+
+Ngắt kết nối tăng generation và xóa cache, thông tin kết nối và nội dung các tác vụ cũ trong Mongo. Worker dùng dữ liệu mã hóa của kết nối cũ để dừng các kênh Google đã biết, thử lại có giới hạn và xóa payload sau khi xong hoặc hết hạn. Lens hướng dẫn thu hồi quyền Google thủ công trong cấu hình dự án hiện tại.
+
+Trên máy ảo, tạo mẫu qua Lịch trên máy cho 14:19 và chọn nhắc trước 60 phút. Android lưu đúng một bản ghi nhắc, lên lịch lúc 13:19 và ứng dụng Google Calendar hiện một thông báo REMINDERS quan sát được lúc 13:19:15. Đã xóa đúng sự kiện mẫu. Ca thử phát hiện Lens đọc nhầm cột hasAlarm thành deleted, đã sửa bằng cách đọc cột theo tên. Ca gọi Google Calendar API thật vẫn chạy ở Part 5.

@@ -718,6 +718,41 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     expect((await service.jobs.findById(job!._id))?.state).toBe('cancelled'); expect((await service.connections.findOne({ userId: a.user.id }).select('+credentials'))?.credentials).toBeUndefined();
     expect(calls.some(x => x.method === 'DELETE')).toBe(false); expect((await service.status(a.user.id)).status).toBe('disconnected');
   });
+  it('scrubs completed events and retries old channel cleanup after reconnect', async () => {
+    const a = await account(); await connect(a);
+    const old = await service.current(a.user.id);
+    await service.jobs.create({ ...service.makeJob(old, 'create', { summary: 'Old private event' }),
+      state: 'done', result: event('old-event'), eventId: 'old-event' });
+    await webhook.channels.create({ _id: 'old-channel', userId: a.user.id, generation: old.generation,
+      calendarId: old.calendarId, tokenHash: 'synthetic', resourceId: 'old-resource', active: true,
+      expiresAt: new Date(Date.now() + 60000) });
+    const response = await request(app.getHttpServer()).delete('/v1/calendar/connections')
+      .auth(a.accessToken, { type: 'bearer' }).expect(200);
+    expect(response.body.googlePermissionRemoval).toBe('manual');
+    const completed = await service.jobs.findOne({ userId: a.user.id, kind: 'create' }).select('+payload');
+    expect(completed?.result).toBeUndefined();
+    expect(completed?.payload).toBeUndefined();
+    expect(await webhook.channels.countDocuments({ userId: a.user.id })).toBe(0);
+    await connect(a);
+    const current = await service.current(a.user.id);
+    await service.disconnect(a.user.id, old.generation);
+    expect((await service.current(a.user.id)).generation).toBe(current.generation);
+    let attempts = 0;
+    handler = async (path, method, body) => {
+      expect([path, method, body]).toEqual(['channels/stop', 'POST', { id: 'old-channel', resourceId: 'old-resource' }]);
+      if (++attempts === 1) throw new CalendarFailure('PROVIDER_TEMPORARY');
+      return {};
+    };
+    const job = (await service.jobs.findOne({ userId: a.user.id, kind: 'disconnect-cleanup' }))!;
+    await startWorker();
+    await state(job._id, 'waiting');
+    await service.jobs.updateOne({ _id: job._id }, { $set: { dueAt: new Date() } });
+    await worker!.tick();
+    await state(job._id, 'done');
+    expect(attempts).toBe(2);
+    expect((await service.jobs.findById(job._id).select('+payload'))?.payload).toBeUndefined();
+    expect((await service.current(a.user.id)).generation).toBe(current.generation);
+  });
   it('does not expose expired cache while Mongo TTL cleanup is delayed', async () => {
     const a = await account(); await connect(a); const c = await service.current(a.user.id);
     await service.connections.updateOne({ userId: a.user.id }, { $set: { viewRevision: 'expired-view' } });

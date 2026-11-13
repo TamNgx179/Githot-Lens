@@ -133,7 +133,7 @@ export class CalendarService implements OnModuleInit {
       if (!user) throw new NotFoundException({ code: 'CALENDAR_NOT_FOUND' });
       await this.connections.findOneAndUpdate({ userId: principal.userId }, { $inc: { generation: 1 }, $set: { status: 'connected', lastSeenAt: new Date(), quotaIdentity, accountEmail, credentials: this.config.encrypt(credentials) },
         $unset: { calendarId: 1, calendarName: 1, syncToken: 1, syncRevision: 1, viewRevision: 1, error: 1, pauseUntil: 1, lease: 1, leaseUntil: 1, nextSyncAt: 1 } }, { session, upsert: true });
-      await this.jobs.updateMany({ userId: principal.userId, state: { $nin: ['done', 'failed', 'cancelled'] } }, { $set: { state: 'cancelled' } }, { session });
+      await this.jobs.updateMany({ userId: principal.userId, kind: { $ne: 'disconnect-cleanup' }, state: { $nin: ['done', 'failed', 'cancelled'] } }, { $set: { state: 'cancelled' } }, { session });
       await this.cache.deleteMany({ userId: principal.userId }, { session });
       await this.db.collection('calendar_channels').deleteMany({ userId: principal.userId }, { session });
     });
@@ -198,7 +198,7 @@ export class CalendarService implements OnModuleInit {
         $set: { calendarId, calendarName: calendar.summary, timezone: calendar.timeZone || 'UTC', status: 'connected', lastSeenAt: new Date(), nextSyncAt: new Date() },
         $unset: { syncToken: 1, syncRevision: 1, viewRevision: 1, cooldownUntil: 1, lease: 1, leaseUntil: 1, error: 1, pauseUntil: 1 } }, { session });
       if (!changed.matchedCount) throw new ConflictException({ code: 'CALENDAR_CONNECTION_CHANGED' });
-      await this.jobs.updateMany({ userId, state: { $nin: ['done', 'failed'] } }, { $set: { state: 'cancelled' } }, { session });
+      await this.jobs.updateMany({ userId, kind: { $ne: 'disconnect-cleanup' }, state: { $nin: ['done', 'failed'] } }, { $set: { state: 'cancelled' } }, { session });
       await this.cache.deleteMany({ userId }, { session });
       await this.db.collection('calendar_channels').deleteMany({ userId }, { session });
     });
@@ -328,7 +328,7 @@ export class CalendarService implements OnModuleInit {
   async operation(userId: string, clientRequestId: string, timezone?: string) {
     if (timezone !== undefined) viewTimezone(timezone);
     const id = createHash('sha256').update(userId + ':' + clientRequestId).digest('hex');
-    const job = await this.jobs.findOne({ _id: id, userId, createdAt: { $gt: new Date(Date.now() - 7 * 86400000) } }).lean();
+    const job = await this.jobs.findOne({ _id: id, userId, kind: { $in: ['create', 'edit', 'delete'] }, createdAt: { $gt: new Date(Date.now() - 7 * 86400000) } }).lean();
     if (!job) throw new NotFoundException({ code: 'CALENDAR_OPERATION_NOT_FOUND' });
     return { clientRequestId, state: job.state, error: job.error || null, retryAt: job.state === 'waiting' ? job.dueAt : null,
       deletedId: job.kind === 'delete' && job.state === 'done' ? job.eventId : null,
@@ -342,14 +342,30 @@ export class CalendarService implements OnModuleInit {
     if (job) await this.dispatch.enqueue(id, job.runCount, job.dueAt);
     return this.operation(userId, clientRequestId);
   }
-  async disconnect(userId: string) {
+  async disconnect(userId: string, expectedGeneration?: number) {
     await this.db.transaction(async session => {
-      await this.connections.updateOne({ userId }, { $inc: { generation: 1 }, $set: { status: 'disconnected' },
-        $unset: { credentials: 1, calendarId: 1, calendarName: 1, accountEmail: 1, syncToken: 1, syncRevision: 1, viewRevision: 1, nextSyncAt: 1, lease: 1, leaseUntil: 1 } }, { session });
-      await this.jobs.updateMany({ userId, state: { $nin: ['done', 'failed'] } }, { $set: { state: 'cancelled' }, $unset: { payload: 1, result: 1, pageToken: 1, baseSyncToken: 1 } }, { session });
+      const previous = await this.connections.findOneAndUpdate({ userId, status: { $ne: 'disconnected' },
+        ...(expectedGeneration !== undefined ? { generation: expectedGeneration } : {}) },
+        { $inc: { generation: 1 }, $set: { status: 'disconnected' },
+        $unset: { credentials: 1, calendarId: 1, calendarName: 1, accountEmail: 1, syncToken: 1, syncRevision: 1, viewRevision: 1, nextSyncAt: 1, lease: 1, leaseUntil: 1, viewWindow: 1, viewManual: 1, watchDueAt: 1, viewHintAt: 1,
+          quotaIdentity: 1, timezone: 1, cooldownUntil: 1, lastSeenAt: 1, syncLastSyncedAt: 1, viewLastSyncedAt: 1,
+          lastSyncedAt: 1, pauseUntil: 1, error: 1 } }, { session, returnDocument: 'before' }).select('+credentials');
+      if (!previous && expectedGeneration !== undefined) return;
+      if (previous?.credentials && previous.calendarId && this.config.ready()) {
+        const channels = await this.db.collection('calendar_channels').find({ userId, generation: previous.generation,
+          resourceId: { $type: 'string' }, expiresAt: { $gt: new Date() } }, { session }).limit(25).toArray();
+        if (channels.length) await this.jobs.create([this.makeJob({ ...previous.toObject(), syncToken: undefined }, 'disconnect-cleanup', {
+          credentials: previous.credentials, quotaIdentity: previous.quotaIdentity,
+          channels: channels.map(channel => ({ id: channel._id, resourceId: channel.resourceId })),
+        })], { session });
+      }
+      const old = { userId, kind: { $ne: 'disconnect-cleanup' as const } };
+      await this.jobs.updateMany({ ...old, state: { $nin: ['done', 'failed', 'cancelled'] } },
+        { $set: { state: 'cancelled' }, $unset: { lease: 1, leaseUntil: 1 } }, { session });
+      await this.jobs.updateMany(old, { $unset: { payload: 1, result: 1, pageToken: 1, baseSyncToken: 1, eventId: 1, etag: 1 } }, { session });
       await this.cache.deleteMany({ userId }, { session }); await this.attempts.deleteMany({ userId }, { session });
       await this.db.collection('calendar_channels').deleteMany({ userId }, { session });
     });
-    return { ok: true };
+    return { ok: true, googlePermissionRemoval: 'manual' as const };
   }
 }

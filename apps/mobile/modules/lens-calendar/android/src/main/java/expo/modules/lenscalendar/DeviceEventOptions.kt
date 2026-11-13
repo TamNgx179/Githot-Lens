@@ -29,7 +29,7 @@ class DeviceEventOptions(private val context: Context) {
   private fun row(id: String, calendar: String): Map<String, String?>? {
     require(Regex("[0-9]{1,18}").matches(id)) { "DEVICE_CALENDAR_INVALID" }
     return resolver.query(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id.toLong()), fields, null, null, null)?.use { cursor ->
-      if (!cursor.moveToFirst() || cursor.getString(1) != calendar || cursor.getInt(19) != 0) null
+      if (!cursor.moveToFirst() || cursor.getString(1) != calendar || cursor.getInt(cursor.getColumnIndexOrThrow(CalendarContract.Events.DELETED)) != 0) null
       else fields.indices.associate { fields[it] to if (cursor.isNull(it)) null else cursor.getString(it) }
     }
   }

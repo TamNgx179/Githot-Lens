@@ -599,6 +599,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
       {pane === 'disconnect' && <>
         <Text variant="titleLarge" style={{ fontWeight: '700' }}>{t('Disconnect calendar?', 'Ngắt liên kết lịch?')}</Text>
         <Text>{t('Lens will stop using this source. Events and the account on your device stay unchanged.', 'Lens sẽ ngừng dùng nguồn lịch này. Sự kiện và tài khoản trên máy vẫn được giữ nguyên.')}</Text>
+        {disconnectSource === 'google' && <Text>{t('To remove Google access as well, manage Lens permissions in your Google Account.', 'Để gỡ cả quyền truy cập Google, vào tài khoản Google và quản lý quyền đã cấp cho Lens.')}</Text>}
         {(disconnectSource === 'device' ? device.error : calendar.error) && <Text style={{ color: theme.colors.error }}>{message((disconnectSource === 'device' ? device.error : calendar.error)!)}</Text>}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
           <Button mode="contained-tonal" onPress={close}>{t('Cancel', 'Hủy')}</Button>

@@ -85,6 +85,8 @@ export class CalendarWorkerRuntime {
       const now = new Date();
       await this.calendar.jobs.updateMany({ state: 'running', leaseUntil: { $lt: now } }, { $set: { state: 'pending', dueAt: now, unknown: true }, $unset: { lease: 1, leaseUntil: 1 } });
       await this.calendar.jobs.updateMany({ state: { $in: ['pending', 'waiting'] }, deadline: { $lt: now } }, { $set: { state: 'failed', error: 'DEADLINE_EXCEEDED' } });
+      await this.calendar.jobs.updateMany({ kind: 'disconnect-cleanup', deadline: { $lt: now } },
+        { $unset: { payload: 1 } });
       // Reconcile only due metadata. Bounded batch, oldest first; no full collection scan API polling.
       const connections = await this.calendar.connections.find({ status: 'connected', calendarId: { $exists: true }, lastSeenAt: { $gte: new Date(Date.now() - 7 * 86400000) }, nextSyncAt: { $lte: now } }).select('+syncToken').sort({ nextSyncAt: 1 }).limit(25);
       for (const c of connections) {
@@ -119,7 +121,7 @@ export class CalendarWorkerRuntime {
       }
       // TTL bounds orphan/staging snapshots. Owner absence is checked before any provider access.
       const stale = await this.calendar.connections.find({ lastSeenAt: { $lt: new Date(Date.now() - 90 * 86400000) }, status: { $ne: 'disconnected' } }).limit(25).lean();
-      for (const c of stale) await this.calendar.disconnect(c.userId);
+      for (const c of stale) await this.calendar.disconnect(c.userId, c.generation);
     } finally { this.ticking = false; this.maintenanceAt = Date.now(); }
   }
   async process(id: string) {
@@ -139,6 +141,10 @@ export class CalendarWorkerRuntime {
     }, 30000);
     let c: CalendarConnection | null = null;
     try {
+      if (job.kind === 'disconnect-cleanup') {
+        await this.stopDisconnectedChannels(job, liveJob);
+        return;
+      }
       c = await this.calendar.connections.findOneAndUpdate({ userId: job.userId, generation: job.generation, calendarId: job.calendarId, status: 'connected',
         $or: [{ leaseUntil: { $lt: now } }, { leaseUntil: { $exists: false } }] },
         { $set: { lease, leaseUntil: new Date(Date.now() + 120000) } }, { returnDocument: 'after' }).select('+credentials +syncToken');
@@ -147,7 +153,7 @@ export class CalendarWorkerRuntime {
         // Lease contention is not a provider quota error. Release the slot and retry briefly with jitter.
         await this.calendar.jobs.updateOne(filter, { $set: { state: active ? 'waiting' : 'cancelled', dueAt: new Date(Date.now() + 1000 + Math.floor(Math.random() * 500)) }, $unset: { lease: 1, leaseUntil: 1 } }); return;
       }
-      if (!await this.calendar.users.exists({ _id: job.userId, status: 'active' })) { await this.calendar.disconnect(job.userId); return; }
+      if (!await this.calendar.users.exists({ _id: job.userId, status: 'active' })) { await this.calendar.disconnect(job.userId, job.generation); return; }
       if (c.pauseUntil && c.pauseUntil.getTime() > Date.now()) {
         await this.calendar.jobs.updateOne(filter, { $set: { state: 'waiting', dueAt: c.pauseUntil }, $unset: { lease: 1, leaseUntil: 1 } }); return;
       }
@@ -262,6 +268,9 @@ export class CalendarWorkerRuntime {
         await this.calendar.jobs.updateOne(filter, { $set: { state: 'waiting', unknown: true, dueAt: new Date(Date.now() + recoveryDelay(job.retries)) }, $inc: { retries: 1 }, $unset: { lease: 1, leaseUntil: 1 } });
       } else if ((retryable(error.code) || error.unknown) && job.retries < 3) {
         await this.calendar.jobs.updateOne(filter, { $set: { state: 'waiting', error: error.code, dueAt: rateDue || new Date(Date.now() + recoveryDelay(job.retries, error.retryAfterMs)) }, $inc: { retries: 1 }, $unset: { lease: 1, leaseUntil: 1 } });
+      } else if (job.kind === 'disconnect-cleanup') {
+        await this.calendar.jobs.updateOne(liveJob(), { $set: { state: 'failed', error: error.code },
+          $unset: { payload: 1, lease: 1, leaseUntil: 1 } });
       } else {
         const paused = ['QUOTA_PAUSED', 'RECONNECT_REQUIRED', 'PERMISSION_REQUIRED'].includes(error.code);
         // Close global admission before publishing paused status, not afterwards.
@@ -330,6 +339,36 @@ export class CalendarWorkerRuntime {
         }
       }
     });
+  }
+  private async stopDisconnectedChannels(job: CalendarJob, liveJob: () => object) {
+    const credentials = this.calendar.config.decrypt(job.payload!.credentials);
+    const quotaOwner = job.payload!.quotaIdentity || job.userId;
+    const checkLease = async () => {
+      await this.assertOwner();
+      if (!await this.calendar.jobs.exists(liveJob())) throw new CalendarFailure('JOB_LEASE_LOST');
+    };
+    let accessToken = credentials.accessToken;
+    let refreshed = false;
+    for (const channel of job.payload!.channels) {
+      await checkLease();
+      try {
+        await this.calendar.google.call(quotaOwner, accessToken, 'channels/stop', 'POST', channel);
+      } catch (error) {
+        if (!(error instanceof CalendarFailure)) throw error;
+        if (error.code === 'EVENT_GONE') continue;
+        if (error.code !== 'RECONNECT_REQUIRED' || refreshed) throw error;
+        refreshed = true;
+        await checkLease();
+        accessToken = (await this.calendar.google.token(quotaOwner,
+          { refresh_token: credentials.refreshToken, grant_type: 'refresh_token' })).access_token;
+        await checkLease();
+        try { await this.calendar.google.call(quotaOwner, accessToken, 'channels/stop', 'POST', channel); }
+        catch (retry) { if (!(retry instanceof CalendarFailure) || retry.code !== 'EVENT_GONE') throw retry; }
+      }
+    }
+    await checkLease();
+    await this.calendar.jobs.updateOne(liveJob(), { $set: { state: 'done', unknown: false },
+      $unset: { payload: 1, lease: 1, leaseUntil: 1, error: 1 } });
   }
   async finishDelete(job: CalendarJob, lease: string) {
     await this.assertOwner();
