@@ -28,7 +28,8 @@ it('coalesces foreground status by job and stops requesting terminal jobs', asyn
   const ref = s.values.get(id)!;
   await Promise.all([s.runtime.refresh(ref), s.runtime.refresh(ref)]);
   expect(s.action.status).toHaveBeenCalledTimes(1);
-  await s.runtime.refresh({ ...ref, snapshot: { ...snapshot, state: 'succeeded' } });
+  s.values.set(id, { ...ref, snapshot: { ...snapshot, state: 'succeeded' } });
+  await s.runtime.refresh(ref);
   s.background(); await s.runtime.refresh(ref);
   expect(s.action.status).toHaveBeenCalledTimes(1);
 });
@@ -38,6 +39,22 @@ it('retains a durable offline deletion intent until the server acknowledges phys
   expect(s.values.get(id)?.deleteRequested).toBe(true);
   await s.runtime.refresh(s.values.get(id)!);
   expect(s.values.has(id)).toBe(false);
+});
+it('retries an offline deletion after restart without restoring a completed result', async () => {
+  const s = setup();
+  await s.runtime.create(manifest);
+  await s.runtime.record({ ...snapshot, state: 'succeeded', stateVersion: 2 });
+  s.action.remove.mockRejectedValueOnce(new Error('offline'));
+  await expect(s.runtime.remove(id)).rejects.toThrow('offline');
+
+  const resumed = new CloudJobRuntime(s.action, s.refs, () => true, () => true);
+  const [pending] = await resumed.list();
+  expect(pending.deleteRequested).toBe(true);
+  s.action.remove.mockResolvedValueOnce({ ...snapshot, state: 'deleted', stateVersion: 3 });
+  await resumed.refresh(pending);
+  expect(await resumed.list()).toEqual([]);
+  expect(await resumed.refresh(pending, true)).toBeNull();
+  expect(s.action.create).toHaveBeenCalledTimes(1);
 });
 it('refuses late reads/writes after session invalidation', async () => {
   const s = setup(); let resolve!: (value: DocumentJobSnapshot) => void;
@@ -81,4 +98,64 @@ it('preserves waiting_handler as durable accepted but not processed work and kee
   await Promise.all([resumed.refresh(ref), resumed.refresh(ref)]);
   expect(fetch).toHaveBeenCalledTimes(2);
   expect((await resumed.list())[0].snapshot?.state).toBe('waiting_handler');
+});
+
+it('manual refresh revalidates terminal status while polling trusts the durable newer state', async () => {
+  const s = setup(); await s.runtime.create(manifest);
+  await s.runtime.record({ ...snapshot, state: 'succeeded', stateVersion: 3 });
+  const staleRef = { ...s.values.get(id)!, snapshot };
+  await s.runtime.refresh(staleRef);
+  expect(s.action.status).not.toHaveBeenCalled();
+  s.action.status.mockResolvedValueOnce({ ...snapshot, state: 'expired', stateVersion: 4 });
+  await s.runtime.refresh(staleRef, true);
+  expect(s.values.get(id)?.snapshot?.state).toBe('expired');
+});
+it('keeps a newer upload receipt when an older status arrives', async () => {
+  const s = setup(); await s.runtime.create(manifest);
+  let resolve!: (value: DocumentJobSnapshot) => void;
+  s.action.status.mockImplementationOnce(() => new Promise(accept => { resolve = accept; }));
+  const pending = s.runtime.refresh(s.values.get(id)!);
+  await new Promise(accept => setImmediate(accept));
+  await s.runtime.record({ ...snapshot, state: 'processing', stateVersion: 3 });
+  resolve({ ...snapshot, stateVersion: 2 }); await pending;
+  expect(s.values.get(id)?.snapshot).toMatchObject({ state: 'processing', stateVersion: 3 });
+});
+it('late reads preserve deletion intent and cannot recreate an acknowledged deleted reference', async () => {
+  const s = setup(); await s.runtime.create(manifest);
+  let resolve!: (value: DocumentJobSnapshot) => void;
+  s.action.status.mockImplementationOnce(() => new Promise(accept => { resolve = accept; }));
+  const pending = s.runtime.refresh(s.values.get(id)!);
+  await new Promise(accept => setImmediate(accept));
+  s.action.remove.mockRejectedValueOnce(new Error('offline'));
+  const removing = s.runtime.remove(id);
+  const failure = expect(removing).rejects.toThrow('offline');
+  await new Promise(accept => setImmediate(accept));
+  resolve({ ...snapshot, stateVersion: 2 }); await pending; await failure;
+  expect(s.values.get(id)?.deleteRequested).toBe(true);
+  s.action.remove.mockResolvedValueOnce({ ...snapshot, state: 'deleted', stateVersion: 3 });
+  await s.runtime.refresh(s.values.get(id)!);
+  expect(s.values.has(id)).toBe(false);
+  await expect(s.runtime.record(snapshot)).rejects.toMatchObject({ code: 'JOB_CONFLICT' });
+  expect(await s.runtime.refresh({ requestId: id, manifest, snapshot, deleteRequested: false }, true)).toBeNull();
+});
+it('restores an unknown receipt without submitting, and retains deletion until the next server acknowledgement', async () => {
+  const s = setup(); s.values.set(id, { requestId: id, manifest, snapshot: null, deleteRequested: true });
+  s.action.lookup.mockResolvedValueOnce(snapshot);
+  await Promise.all([s.runtime.refresh(s.values.get(id)!), s.runtime.refresh(s.values.get(id)!)]);
+  expect(s.action.lookup).toHaveBeenCalledTimes(1);
+  expect(s.values.get(id)?.deleteRequested).toBe(true);
+  await s.runtime.refresh(s.values.get(id)!);
+  expect(s.values.has(id)).toBe(false);
+  expect(s.action.create).not.toHaveBeenCalled();
+});
+it('rejects foreign identities and sanitizes optional provider diagnostics instead of exposing payloads', async () => {
+  const s = setup(); await s.runtime.create(manifest);
+  s.action.status.mockResolvedValueOnce({ ...snapshot, clientRequestId: 'foreign' });
+  await expect(s.runtime.refresh(s.values.get(id)!)).rejects.toMatchObject({ code: 'JOB_CONFLICT' });
+  const payload = { ...snapshot, progress: Infinity, retryAt: 'bad', diagnostic: { version: 1, phase: 'handler', code: 'AI_NOT_CONFIGURED', raw: 'secret-provider-error' }, providerException: 'secret' };
+  const api = createCloudJobApi({ baseUrl: 'https://api.example.invalid', current: () => true, token: async () => 'synthetic',
+    fetch: async () => ({ ok: true, status: 200, json: async () => payload }), openInput: async () => null });
+  expect(await api.status(id)).toEqual({ ...snapshot, progress: null, diagnostic: { version: 1, phase: 'handler', code: 'AI_NOT_CONFIGURED' } });
+  payload.diagnostic.code = 'UNKNOWN_PROVIDER_PAYLOAD';
+  expect((await api.status(id)).diagnostic).toBeUndefined();
 });

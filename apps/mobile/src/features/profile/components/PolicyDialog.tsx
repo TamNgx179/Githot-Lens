@@ -1,4 +1,5 @@
-import { Button, Text } from 'react-native-paper';
+import { Text } from 'react-native-paper';
+import { Button } from '../../../shared/components/DepthControls';
 import { KeyboardSafeDialog } from '../../../shared/components/KeyboardSafeDialog';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 export function PolicyDialog({ policy, onClose }: { policy: 'privacy' | 'terms' | null; onClose: () => void }) {

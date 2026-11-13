@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { Button, Checkbox, HelperText, RadioButton, Text, TextInput, useTheme } from 'react-native-paper';
+import { Checkbox, HelperText, RadioButton, Text, useTheme } from 'react-native-paper';
+import { Button, TextInput } from '../../../shared/components/DepthControls';
 import { KeyboardSafeDialog } from '../../../shared/components/KeyboardSafeDialog';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import type { ReportsApi } from '../api/reports.api';

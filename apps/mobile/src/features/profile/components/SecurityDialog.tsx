@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, HelperText, Text, TextInput, useTheme } from 'react-native-paper';
+import { HelperText, Text, useTheme } from 'react-native-paper';
+import { Button, TextInput } from '../../../shared/components/DepthControls';
 import { KeyboardSafeDialog } from '../../../shared/components/KeyboardSafeDialog';
 import { useAuth } from '../../auth/context/AuthProvider';
-import { authApi } from '../../../app/auth-runtime';
+import { accountActions, authApi } from '../../../app/auth-runtime';
 import { authMessage } from '../../auth/services/auth-flow';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { destructiveColors } from '../../../shared/preferences/palette';
 import { ProfileField } from './ProfileField';
-import { deleteOwnAccount } from '../services/delete-account';
+import { AccountCleanupError } from '../services/delete-account';
+import { StaleSessionError } from '../../auth/services/session-manager';
 import { changeOwnPassword } from '../services/change-password';
 import { FeedbackNotice, useFeedback } from '../../../shared/feedback/FeedbackProvider';
 
@@ -39,10 +41,16 @@ export function SecurityDialog({ action, hasPassword, onClose }: {
       if (active.current) onClose();
     };
     try {
-      if (action === 'delete') await deleteOwnAccount(manager, authApi!, hasPassword, current, announce);
+      if (action === 'delete') {
+        if (!accountActions) throw new Error('API_NOT_CONFIGURED');
+        await accountActions.deleteAccount({ hasPassword, currentPassword: current }, announce);
+      }
       else await changeOwnPassword(manager, authApi!, { currentPassword: current, newPassword: password }, announce);
     } catch (error) {
-      if (confirmed) feedback.show(t('Saved on the server. Could not clear the local session. Restart the app.', 'Máy chủ đã xác nhận. Chưa dọn được phiên trên máy, hãy mở lại ứng dụng.'), 'info');
+      if (error instanceof StaleSessionError) return;
+      if (error instanceof AccountCleanupError) {
+        if (error.canReport()) feedback.show(t('Account deletion confirmed. Local cleanup is incomplete. Reopen the app; do not delete again.', 'Máy chủ đã xác nhận xóa tài khoản. Chưa dọn xong dữ liệu hoặc phiên trên máy. Hãy mở lại app, không cần xóa lại.'), 'info');
+      } else if (confirmed) feedback.show(t('Saved on the server. Could not clear the local session. Restart the app.', 'Máy chủ đã xác nhận. Chưa dọn được phiên trên máy, hãy mở lại ứng dụng.'), 'info');
       else {
         const failure = t(authMessage(error), hasPassword
           ? 'Không hoàn tất được. Kiểm tra mật khẩu và kết nối rồi thử lại.'

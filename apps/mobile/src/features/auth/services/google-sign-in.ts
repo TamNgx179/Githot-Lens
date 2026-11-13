@@ -35,7 +35,7 @@ async function nativeToken(nonce: string) {
     await native.GoogleOneTapSignIn.signOut().catch(() => undefined);
   }
 }
-export async function signInWithGoogle(manager: SessionManager, api: AuthApi, purpose: OAuthPurpose = 'login'): Promise<{ reauthToken?: string }> {
+export async function signInWithGoogle(manager: SessionManager, api: AuthApi, purpose: OAuthPurpose = 'login', remember = true): Promise<{ reauthToken?: string }> {
   if (active) throw new AuthFailure(409, 'GOOGLE_IN_PROGRESS');
   active = true;
   try {
@@ -44,7 +44,7 @@ export async function signInWithGoogle(manager: SessionManager, api: AuthApi, pu
         const start = await api.startNativeGoogle(purpose);
         const idToken = await nativeToken(start.nonce);
         return api.completeNativeGoogle<AuthTokens>(start.challengeId, idToken);
-      });
+      }, remember);
       return {};
     }
     return await manager.authorized(async token => {

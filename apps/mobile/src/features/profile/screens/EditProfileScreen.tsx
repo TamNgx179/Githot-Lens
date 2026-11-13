@@ -1,9 +1,11 @@
+import { surfaceDepth } from '../../../shared/components/surface-depth';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { usePreventRemove } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ActivityIndicator, Avatar, Button, HelperText, Text, TextInput, useTheme } from 'react-native-paper';
+import { ActivityIndicator, Avatar, HelperText, Text, useTheme } from 'react-native-paper';
+import { Button, TextInput } from '../../../shared/components/DepthControls';
 import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { authApi } from '../../../app/auth-runtime';
@@ -67,7 +69,7 @@ export function EditProfileScreen({ navigation }: NativeStackScreenProps<MainSta
       feedback.show(t('Profile saved.', 'Đã lưu hồ sơ.'));
     }
   };
-  const card = { backgroundColor: theme.colors.surface, borderRadius: 20, padding: layout.compact ? 12 : 16, gap: layout.settingsGap };
+  const card = { ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.surface, borderRadius: 20, padding: layout.compact ? 12 : 16, gap: layout.settingsGap };
   return <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingHorizontal: layout.gutter, paddingBottom: Math.max(insets.bottom, 16) + 24 }]}>
       {loading && !initialized && <ActivityIndicator accessibilityLabel={t('Loading profile', 'Đang tải hồ sơ')} />}

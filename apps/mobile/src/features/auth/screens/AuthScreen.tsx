@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
-import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text as NativeText, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text as NativeText, TextInput, View } from 'react-native';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { translateAuth } from '../../../shared/preferences/auth-copy';
-import { useTheme } from 'react-native-paper';
+import { Checkbox, useTheme } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { authApi, authManager } from '../../../app/auth-runtime';
+import { accountActions, authApi, authManager } from '../../../app/auth-runtime';
+import { AccountCleanupError } from '../../profile/services/delete-account';
+import { StaleSessionError } from '../services/session-manager';
+import { useFeedback } from '../../../shared/feedback/FeedbackProvider';
 import { authMessage, authFieldErrors, readAuthAction, validateAuthFields, showAuthenticatedHome, type AuthField, type AuthFieldErrors } from '../services/auth-flow';
 import { MainNavigator } from '../../../app/navigation/MainNavigator';
 import { signInWithGoogle } from '../services/google-sign-in';
@@ -15,13 +18,15 @@ import { EyeIcon, FieldIcon } from '../components/AuthIcons';
 import { AppIcon } from '../../../shared/components/AppIcon';
 import { GoogleButton } from '../components/GoogleButton';
 import type { UserProfile } from '../types/auth.types';
+import { glossyPrimary, surfaceDepth } from '../../../shared/components/surface-depth';
 import { useResponsiveLayout } from '../../../shared/layout/useResponsiveLayout';
 type Mode = 'login' | 'register' | 'forgot' | 'verify' | 'reset' | 'account' | 'change' | 'delete';
 function Text(props: ComponentProps<typeof NativeText>) {
   const { language } = usePreferences();
-  const theme = useTheme(), color = StyleSheet.flatten(props.style)?.color;
+  const theme = useTheme(), textStyle = StyleSheet.flatten(props.style), color = textStyle?.color;
+  const font = textStyle?.fontWeight === '700' ? theme.fonts.headlineSmall : textStyle?.fontWeight === '600' ? theme.fonts.labelLarge : theme.fonts.bodyMedium;
   const darkColor = theme.dark && typeof color === 'string' ? ({ '#292725': theme.colors.onSurface, '#382a23': theme.colors.onSurface, '#7b6b5e': theme.colors.onSurfaceVariant, '#77716b': theme.colors.onSurfaceVariant, '#5e4f43': theme.colors.onSurfaceVariant, '#a8461b': theme.colors.primary } as Record<string, string>)[color] : undefined;
-  return <NativeText {...props} style={[props.style, darkColor ? { color: darkColor } : undefined]}>{typeof props.children === 'string' ? translateAuth(props.children, language) : props.children}</NativeText>;
+  return <NativeText {...props} style={[props.style, { fontFamily: font.fontFamily, fontWeight: font.fontWeight }, darkColor ? { color: darkColor } : undefined]}>{typeof props.children === 'string' ? translateAuth(props.children, language) : props.children}</NativeText>;
 }
 const copy: Record<Mode, [string, string, string]> = {
   login: ['Welcome back', '', 'Log in'], register: ['Create your account', '', 'Create account'],
@@ -34,7 +39,7 @@ function Button({ title, onPress, busy = false, secondary = false, danger = fals
   const theme = useTheme(), layout = useResponsiveLayout();
   title = translateAuth(title, language);
   return <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={onPress}
-    style={({ pressed }) => [styles.button, layout.compact && { minHeight: 48, paddingVertical: 8, marginTop: 4 }, secondary && styles.secondary, danger && styles.danger, { backgroundColor: secondary ? theme.colors.surface : danger ? theme.colors.error : theme.colors.primary, borderColor: theme.colors.outlineVariant }, (pressed || busy) && { opacity: .65 }]}>
+    style={({ pressed }) => [styles.button, layout.compact && { minHeight: 48, paddingVertical: 8, marginTop: 4 }, secondary && styles.secondary, danger && styles.danger, { backgroundColor: secondary ? theme.colors.surface : danger ? theme.colors.error : theme.dark || busy ? theme.colors.primary : glossyPrimary, borderColor: theme.colors.outlineVariant }, !busy && surfaceDepth(theme.dark, pressed || secondary ? 'card' : 'control'), pressed && { transform: [{ translateY: 2 }] }, busy && { opacity: .65 }]}>
     {busy ? <ActivityIndicator color={secondary ? theme.colors.onSurface : theme.colors.onPrimary}/> : <Text style={[styles.buttonText, { color: secondary ? theme.colors.onSurface : danger ? theme.colors.onError : theme.colors.onPrimary }]}>{title}</Text>}
   </Pressable>;
 }
@@ -46,11 +51,11 @@ function Field({ label, placeholder, error, onBlur, onMeasured, value, onChange,
   const [visible, setVisible] = useState(false), [focused, setFocused] = useState(false);
   return <View onLayout={event => { const { y, height } = event.nativeEvent.layout; frame.current = { y, height }; onMeasured(frame.current); if (focused) onFocused?.(frame.current); }} style={[styles.field, layout.compact && { marginBottom: 8 }]}>
     <Text style={{ color: theme.colors.onSurface, fontSize: 13, fontWeight: '600', marginBottom: 4 }}>{label}</Text>
-    <View style={[styles.inputRow, layout.compact && { minHeight: 48 }, { backgroundColor: theme.colors.surfaceVariant, borderColor: error ? theme.colors.error : focused ? theme.colors.primary : theme.colors.outline, borderWidth: error || focused ? 2 : 1 }]}>
+    <View style={[styles.inputRow, !focused && !disabled && surfaceDepth(theme.dark, 'field'), layout.compact && { minHeight: 48 }, { backgroundColor: theme.colors.surfaceVariant, borderColor: error ? theme.colors.error : focused ? theme.colors.primary : theme.colors.outline, borderWidth: error || focused ? 2 : 1 }]}>
     <View style={styles.fieldIcon} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><FieldIcon email={email}/></View>
     <TextInput accessibilityLabel={label} accessibilityHint={error ? translateAuth(error, language) : undefined} editable={!disabled} value={value} onChangeText={onChange} secureTextEntry={password && !visible} autoCapitalize="none" autoCorrect={false}
       keyboardType={email ? 'email-address' : 'default'} textContentType={email ? 'emailAddress' : password ? 'password' : 'none'} maxLength={email ? 254 : 128}
-      placeholder={translateAuth(placeholder, language)} placeholderTextColor={theme.colors.onSurfaceVariant} onFocus={() => { setFocused(true); onFocused?.(frame.current); }} onBlur={() => { setFocused(false); onBlur(); }} style={[styles.input, layout.compact && { paddingVertical: 10 }, { color: theme.colors.onSurface }]}/>
+      placeholder={translateAuth(placeholder, language)} placeholderTextColor={theme.colors.onSurfaceVariant} onFocus={() => { setFocused(true); onFocused?.(frame.current); }} onBlur={() => { setFocused(false); onBlur(); }} style={[styles.input, layout.compact && { paddingVertical: 10 }, { color: theme.colors.onSurface, fontFamily: theme.fonts.bodyMedium.fontFamily }]}/>
     {password && <Pressable disabled={disabled} accessibilityRole="button" accessibilityLabel={translateAuth(visible ? 'Hide password' : 'Show password', language)} accessibilityState={{ disabled, expanded: visible }} onPress={() => setVisible(!visible)} style={styles.eye}><EyeIcon hidden={!visible}/></Pressable>}
   </View>{error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.error, fontSize: 12, lineHeight: 18, marginTop: 4 }}>{error}</Text>}</View>;
 }
@@ -64,6 +69,7 @@ export function AuthScreen() {
 }
 function SessionScreen() {
   const { user, status } = useAuth();
+  const theme = useTheme(), { t } = usePreferences();
   const [actionUrl, setActionUrl] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
@@ -72,10 +78,16 @@ function SessionScreen() {
     const subscription = Linking.addEventListener('url', event => accept(event.url));
     return () => { active = false; subscription.remove(); };
   }, []);
+  if (status === 'restoring' && !actionUrl) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center',
+    gap: 12, backgroundColor: theme.colors.background }}>
+    <ActivityIndicator size="large" color={theme.colors.primary} accessibilityLabel={t('Restoring session', 'Đang khôi phục phiên')} />
+    <Text style={{ color: theme.colors.onSurface, fontWeight: '700' }}>Githot Lens</Text>
+  </View>;
   return showAuthenticatedHome(status, user, Boolean(actionUrl)) ? <MainNavigator/> : <AuthView profile={user} sessionStatus={status} actionUrl={actionUrl} onActionHandled={() => setActionUrl(null)}/>;
 }
 function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { profile: UserProfile | null; sessionStatus: string; actionUrl?: string | null; onActionHandled?: () => void }) {
   const theme = useTheme();
+  const feedback = useFeedback(), { t } = usePreferences();
   const layout = useResponsiveLayout();
   const [keyboardOpen, setKeyboardOpen] = useState(Keyboard.isVisible());
   useEffect(() => {
@@ -106,6 +118,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
   }, [keyboardOpen]);
   useEffect(() => () => clearTimeout(revealTimer.current), []);
   const [mode, setMode] = useState<Mode>('login'), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [confirm, setConfirm] = useState(''), [current, setCurrent] = useState('');
+  const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [linkToken, setLinkToken] = useState('');
   const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
   const [hasPassword, setHasPassword] = useState<boolean | null>(null), [reauthToken, setReauthToken] = useState('');
@@ -118,10 +131,17 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
     lock.current = true; setBusy(true); setError('');
     const owner = identity.current;
     try { if (!authApi || !authManager) throw new Error('API_NOT_CONFIGURED'); await action(); }
-    catch (cause) { if (mounted.current && identity.current === owner) {
-      const errors = authFieldErrors(cause);
-      if (Object.keys(errors).length) setFieldErrors(errors); else setError(authMessage(cause));
-    } }
+    catch (cause) {
+      if (cause instanceof StaleSessionError) return;
+      if (cause instanceof AccountCleanupError) {
+        if (cause.canReport()) feedback.show(t('Account deletion confirmed. Local cleanup is incomplete. Reopen the app; do not delete again.', 'Máy chủ đã xác nhận xóa tài khoản. Chưa dọn xong dữ liệu hoặc phiên trên máy. Hãy mở lại app, không cần xóa lại.'), 'info');
+        return;
+      }
+      if (mounted.current && identity.current === owner) {
+        const errors = authFieldErrors(cause);
+        if (Object.keys(errors).length) setFieldErrors(errors); else setError(authMessage(cause));
+      }
+    }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   };
   useEffect(() => {
@@ -150,7 +170,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
     if (Object.keys(issues).length) return;
     void run(async () => {
       const normalizedEmail = email.trim().toLowerCase();
-      if (mode === 'login') await authManager!.login({ email: normalizedEmail, password });
+      if (mode === 'login') await authManager!.login({ email: normalizedEmail, password }, remember);
       if (mode === 'register') await authManager!.completeOAuth(() => authApi!.register({ email: normalizedEmail, password }));
       if (mode === 'forgot') { await authApi!.forgotPassword(normalizedEmail); setNotice('If eligible, you will receive a reset email. Check spam or try again later.'); }
       if (mode === 'verify') {
@@ -161,17 +181,22 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
         if (!linkToken) { setError('Open the reset link from your email first.'); return; }
         await authApi!.resetPassword(linkToken, password); await authManager!.logout(); changeMode('login'); onActionHandled?.(); setNotice('Password updated. Please sign in again.');
       }
-      if (mode === 'change' || mode === 'delete') {
+      if (mode === 'delete') {
+        if (!accountActions) throw new Error('API_NOT_CONFIGURED');
+        await accountActions.deleteAccount({ hasPassword: hasPassword === true, currentPassword: current },
+          () => feedback.show(t('Account deleted.', 'Đã xóa tài khoản.')));
+      }
+      if (mode === 'change') {
         const proof = { currentPassword: current };
-        await authManager!.authorized(token => mode === 'change' ? authApi!.changePassword({ ...proof, newPassword: password }, token) : authApi!.deleteAccount(proof, token));
-        await authManager!.logout(); changeMode('login'); setNotice(mode === 'change' ? 'Password updated. Please sign in again.' : 'Your current account data has been deleted.');
+        await authManager!.authorized(token => authApi!.changePassword({ ...proof, newPassword: password }, token));
+        await authManager!.logout(); changeMode('login'); setNotice('Password updated. Please sign in again.');
       }
       setPassword(''); setConfirm(''); setCurrent(''); setReauthToken('');
     });
   };
   const google = () => void run(async () => {
     if (authManager!.getSnapshot().status !== 'signed-out') throw new Error('LOGOUT_REQUIRED');
-    await signInWithGoogle(authManager!, authApi!, 'login');
+    await signInWithGoogle(authManager!, authApi!, 'login', remember);
   });
   const locked = busy || sessionStatus === 'restoring';
   const fieldProps = (field: AuthField) => ({
@@ -209,10 +234,18 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
   return <SafeAreaView style={[styles.safe, theme.dark && { backgroundColor: theme.colors.background }]}><KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
     <ScrollView ref={scroll} onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; revealField(); }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator>
     {layout.heroHeight > 0 && <View style={[styles.hero, { height: layout.heroHeight }]}>
-      <View style={styles.brandRow}><View style={styles.brandMark}><Text style={styles.brandLetter}>L</Text></View><Text style={styles.brand}>Githot Lens<Text style={styles.dot}>.</Text></Text></View>
+      <View style={styles.brandRow}>
+        <Image
+          source={require('../../../../assets/auth/githot-lens-logo.png')}
+          style={styles.brandLogo}
+          resizeMode="contain"
+          accessible
+          accessibilityLabel="Githot Lens"
+        />
+      </View>
       <View style={styles.art}><LensIllustration fullBleed/></View>
     </View>}
-    <View onLayout={event => { formTop.current = event.nativeEvent.layout.y; revealField(); }} style={[styles.sheet, styles.form, { paddingHorizontal: layout.gutter, paddingTop: layout.compact ? 12 : 28, paddingBottom: layout.compact ? 12 : 36, marginTop: -24 }, theme.dark && { backgroundColor: theme.colors.surface }]}>
+    <View onLayout={event => { formTop.current = event.nativeEvent.layout.y; revealField(); }} style={[styles.sheet, styles.form, surfaceDepth(theme.dark, 'dialog'), { paddingHorizontal: layout.gutter, paddingTop: layout.compact ? 12 : 28, paddingBottom: layout.compact ? 12 : 36, marginTop: -24 }, theme.dark && { backgroundColor: theme.colors.surface }]}>
       {!['login', 'register', 'account'].includes(mode) && <Pressable disabled={locked} accessibilityRole="button" accessibilityLabel="Go back" onPress={() => { changeMode(profile ? 'account' : 'login'); onActionHandled?.(); }} style={styles.back}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><AppIcon name="arrow-left" size={18} color="#C14B12"/><Text style={styles.link}>Back</Text></View></Pressable>}
       <Text accessibilityRole="header" style={[styles.title, layout.compact && { fontSize: 22, lineHeight: 29, marginBottom: 10 }]}>{copy[mode][0]}</Text>
       {copy[mode][1] !== '' && <Text style={styles.subtitle}>{copy[mode][1]}</Text>}
@@ -235,7 +268,14 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
         <Button secondary title="Sign out on all devices" busy={locked} onPress={() => void run(async () => { await authManager!.authorized(token => authApi!.logoutAll(token)); await authManager!.logout(); })}/>
         <Pressable disabled={locked} accessibilityRole="button" onPress={() => changeMode('delete')} style={styles.back}><Text style={styles.error}>Delete account</Text></Pressable>
       </> : <>
-        {mode === 'login' && !keyboardOpen && <Pressable disabled={locked} accessibilityRole="button" onPress={() => changeMode('forgot')} style={styles.forgot}><Text style={styles.link}>Forgot password?</Text></Pressable>}
+        {mode === 'login' && <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', columnGap: 8 }}>
+          <Checkbox.Item label={t('Remember me', 'Ghi nhớ đăng nhập')} status={remember ? 'checked' : 'unchecked'}
+            position="leading" style={{ flexShrink: 1, minHeight: 48, paddingHorizontal: 0, paddingVertical: 0 }}
+            labelStyle={{ fontSize: 13, marginLeft: 2, flexShrink: 1 }} disabled={locked} onPress={() => setRemember(value => !value)} />
+          <Pressable disabled={locked} accessibilityRole="button" onPress={() => changeMode('forgot')} style={styles.forgot}>
+            <Text style={[styles.link, { textAlign: 'right' }]}>Forgot password?</Text>
+          </Pressable>
+        </View>}
         {authActions}
       </>}
     </View></ScrollView>
@@ -243,12 +283,12 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
 }
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#ffe1c7' }, page: { flex: 1, width: '100%', maxWidth: 540, alignSelf: 'center' }, hero: { backgroundColor: '#ffc391' },
-  brandRow: { position: 'absolute', top: 20, left: 24, zIndex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fff4e8', borderRadius: 14, padding: 8 }, brandMark: { width: 26, height: 26, borderRadius: 9, backgroundColor: '#e66d35', alignItems: 'center', justifyContent: 'center' }, brandLetter: { color: '#fff', fontSize: 17, fontWeight: '800' },
-  brand: { fontSize: 18, fontWeight: '800', color: '#352c28', letterSpacing: -.5 }, dot: { color: '#bb4b1c' },
+  brandRow: { position: 'absolute', top: 16, left: 20, zIndex: 1 },
+  brandLogo: { width: 144, height: 48 },
   art: { flex: 1 }, sheet: { flexGrow: 1, flexShrink: 0, backgroundColor: '#fff', borderTopLeftRadius: 30, borderTopRightRadius: 30 }, form: { paddingHorizontal: 24, paddingTop: 28, paddingBottom: 36, flexGrow: 1 },
   title: { fontSize: 25, fontWeight: '700', letterSpacing: -.6, color: '#292725', lineHeight: 33, marginBottom: 24 }, subtitle: { fontSize: 14, lineHeight: 21, color: '#7b6b5e', marginTop: -14, marginBottom: 20 },
   field: { marginBottom: 14 }, label: { fontSize: 12, fontWeight: '700', color: '#5e4f43', marginBottom: 8 }, inputRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#f4f3f1', backgroundColor: '#f4f3f1', borderRadius: 18 }, fieldIcon: { paddingLeft: 17, paddingRight: 10 }, input: { flex: 1, minWidth: 0, fontSize: 14, color: '#382a23', paddingRight: 12, paddingVertical: 16 }, eye: { minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center' },
-  link: { color: '#a8461b', fontWeight: '600', fontSize: 13 }, forgot: { alignSelf: 'flex-end', minHeight: 48, justifyContent: 'center', marginTop: -4, marginBottom: 7 }, button: { paddingHorizontal: 12, paddingVertical: 12, minHeight: 56, borderRadius: 28, backgroundColor: '#c64d17', alignItems: 'center', justifyContent: 'center', marginTop: 8 }, secondary: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e8dfd5' }, danger: { backgroundColor: '#b52b2b' }, buttonText: { textAlign: 'center', flexShrink: 1, color: '#fff', fontSize: 15, fontWeight: '700' },
+  link: { color: '#a8461b', fontWeight: '600', fontSize: 13 }, forgot: { flexShrink: 1, minHeight: 48, justifyContent: 'center', alignItems: 'flex-end' }, button: { paddingHorizontal: 12, paddingVertical: 12, minHeight: 56, borderRadius: 28, backgroundColor: '#c64d17', alignItems: 'center', justifyContent: 'center', marginTop: 8 }, secondary: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e8dfd5' }, danger: { backgroundColor: '#b52b2b' }, buttonText: { textAlign: 'center', flexShrink: 1, color: '#fff', fontSize: 15, fontWeight: '700' },
   separator: { alignItems: 'center', marginTop: 24, marginBottom: 12 }, hint: { color: '#7b6b5e', fontSize: 12, lineHeight: 18 }, switchRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', marginTop: 20, gap: 4 }, switchHint: { fontSize: 13, color: '#77716b' }, switchAction: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 6 }, switchText: { fontSize: 13, fontWeight: '700', color: '#382a23' },
   error: { color: '#a32828', fontSize: 13, lineHeight: 20, marginTop: 8, marginBottom: 8 }, notice: { color: '#336347', fontSize: 13, lineHeight: 20, padding: 12, backgroundColor: '#eef5ed', borderRadius: 12, marginBottom: 8 }, info: { color: '#725c4b', backgroundColor: '#f5ede3', padding: 10, fontSize: 11, borderRadius: 10, marginBottom: 12 }, back: { minHeight: 48, justifyContent: 'center' }, status: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }, feedback: { padding: 12, backgroundColor: '#f6ede1', borderRadius: 12, marginBottom: 12 }, accountCard: { padding: 18, borderRadius: 15, backgroundColor: '#f4ede3', marginBottom: 12 }, accountEmail: { color: '#382a23', fontSize: 17, marginBottom: 9 },
 });

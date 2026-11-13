@@ -28,7 +28,10 @@ case "$verb" in
     staging=$ROOT/app/repo.incoming
     rm -rf "$staging" && mkdir -p "$staging"
     # Bounded input; tar refuses absolute paths and .. by default.
-    head -c 200000000 | tar -x -C "$staging"
+    # tar may stop at its end marker before head finishes writing padded archives.
+    # Drain the remaining bounded stream after successful extraction to avoid SIGPIPE
+    # under pipefail; extraction errors still terminate the group via set -e.
+    head -c 200000000 | { tar -x -C "$staging"; cat > /dev/null; }
     [ -f "$staging/scripts/deploy/deploy.mjs" ] || { rm -rf "$staging"; echo "ci-deploy: archive missing deploy script" >&2; exit 65; }
     printf '%s\n' "$arg" > "$staging/.lens-commit"
     rm -rf "$REPO.previous"

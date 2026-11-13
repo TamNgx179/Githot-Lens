@@ -1,6 +1,8 @@
+import { surfaceDepth } from '../components/surface-depth';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { ActivityIndicator, Button, IconButton, Text, TextInput, useTheme } from 'react-native-paper';
+import { ActivityIndicator, IconButton, Text, useTheme } from 'react-native-paper';
+import { Button, TextInput } from '../components/DepthControls';
 import { AppIcon } from '../components/AppIcon';
 import { KeyboardSafeDialog } from '../components/KeyboardSafeDialog';
 import { useFeedback } from '../feedback/FeedbackProvider';
@@ -63,7 +65,7 @@ export function TimezoneSetting() {
     </>}>
       <View style={styles.header}><Text variant="titleLarge" style={styles.grow}>{t('Time zone', 'Múi giờ')}</Text>
         <IconButton icon="close" accessibilityLabel={t('Close time zone', 'Đóng múi giờ')} disabled={busy} onPress={close} style={{ margin: 0, width: 48, height: 48 }} /></View>
-      <View style={[styles.summary, { backgroundColor: theme.colors.surfaceVariant }]}>
+      <View style={[styles.summary, { ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.surfaceVariant }]}>
         <AppIcon name="globe" size={24} color={theme.colors.primary} /><View style={styles.grow}>
           <Text variant="titleMedium">{chosenZone ? timezoneLabel(chosenZone, language) : t('Unavailable', 'Không khả dụng')}</Text>
           <Text variant="bodySmall" style={{ color: secondary }}>{chosenZone || '—'}</Text>
@@ -75,7 +77,7 @@ export function TimezoneSetting() {
           <Text variant="bodySmall" style={{ color: secondary }}>{t('Updates when your device time zone changes', 'Tự đổi theo múi giờ của thiết bị')}</Text></View>
         <View style={[styles.radio, { borderColor: selection === 'system' ? theme.colors.primary : theme.colors.outline }]}>{selection === 'system' && <View style={[styles.radioDot, { backgroundColor: theme.colors.primary }]} />}</View>
       </Pressable>
-      <View style={[styles.manualCard, { borderColor: selection !== 'system' ? theme.colors.primary : theme.colors.outlineVariant, backgroundColor: theme.colors.surface }]}>
+      <View style={[styles.manualCard, { ...surfaceDepth(theme.dark, 'card'), borderColor: selection !== 'system' ? theme.colors.primary : theme.colors.outlineVariant, backgroundColor: theme.colors.surface }]}>
       <Pressable accessibilityRole="radio" accessibilityLabel={t('Choose manually', 'Tự chọn múi giờ')} accessibilityState={{ checked: selection !== 'system', disabled: busy }} disabled={busy} onPress={() => choose(manualZone)}
         style={[styles.option, { borderWidth: 0, borderRadius: 0, backgroundColor: selection !== 'system' ? theme.colors.primaryContainer : theme.colors.surface }]}>
         <View style={styles.grow}><Text variant="titleSmall">{t('Choose manually', 'Tự chọn múi giờ')}</Text><Text variant="bodySmall" style={{ color: secondary }}>{t('Use one time zone in Lens', 'Dùng một múi giờ riêng cho Lens')}</Text></View>

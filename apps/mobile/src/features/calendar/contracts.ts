@@ -5,6 +5,10 @@ export type { CalendarDraft } from './model/calendar-model';
 export const CALENDAR_CONTRACT_VERSION = 1 as const;
 export type CalendarDraftRequest = Readonly<{ version: 1 | 2; requestId: string; draft: CalendarDraft }>;
 export type CalendarDraftReview = Readonly<CalendarDraftRequest & { requiresConfirmation: true }>;
+// Local UI handoff after checking the document source. Fields may still need input.
+export type CalendarEditorRequest = CalendarDraftReview | Readonly<{
+  source: 'document'; requestId: string; draft: CalendarDraft;
+}>;
 export interface CalendarAction {
   readonly mode: 'interactive' | 'fixture';
   openDraft(input: unknown): Promise<{ state: 'review-required'; requestId: string }>;

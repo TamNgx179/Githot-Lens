@@ -77,6 +77,18 @@ test('candidate service must stay off the edge network, unpublished and memory-l
   for (const expected of ['backend-candidate không được publish', 'mạng edge', 'mem_limit', 'LENS_BACKEND_ENV_FILE']) assert.match(issues, new RegExp(expected));
 });
 
+test('worker must share the backend Codex auth mount read-write', () => {
+  const mount = { type: 'bind', source: '/opt/githot-lens/secrets/codex', target: '/run/secrets/codex' };
+  const config = prodCompose();
+  config.services.backend.volumes = [mount];
+  config.services.worker = { environment: { LENS_PREFLIGHT_MARKER: '1' }, networks: { private: null, outbound: null } };
+  assert.match(composeIssues(config).join(), /worker thiếu mount Codex/);
+  config.services.worker.volumes = [{ ...mount, read_only: true }];
+  assert.match(composeIssues(config).join(), /worker phải mount Codex read-write/);
+  config.services.worker.volumes = [mount];
+  assert.deepEqual(composeIssues(config), []);
+});
+
 test('backend env: groq as provider or opt-in fallback needs its own key/model', () => {
   const gemini = { ...goodEnv, AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'k', GEMINI_MODEL: 'm' };
   assert.deepEqual(backendEnvIssues({ ...gemini, AI_FALLBACK_PROVIDER: 'groq', GROQ_API_KEY: 'k', GROQ_MODEL: 'm' }), []);

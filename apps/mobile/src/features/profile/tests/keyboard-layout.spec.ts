@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 describe('keyboard/responsive source invariants (not native layout proof)', () => {
-  it('attaches the full-width tab bar to the bottom without selection dots or raised icons', () => {
+  it('keeps the floating tab bar in the safe area without a raised create button', () => {
     const nav = readFileSync(resolve(__dirname, '../../../app/navigation/MainNavigator.tsx'), 'utf8');
     const bar = nav.slice(nav.indexOf('function BottomTabs'), nav.indexOf('export function MainNavigator'));
     expect(bar).toContain("width: '100%'");
@@ -9,12 +9,11 @@ describe('keyboard/responsive source invariants (not native layout proof)', () =
     expect(bar).not.toContain("position: 'absolute'");
     expect(bar).not.toContain('marginTop: -32');
     expect(bar).not.toContain('{selected &&');
-    expect(bar).toContain('height: 24');
-    expect(bar).toContain('paddingTop: 22');
-    expect(bar).toContain('minHeight: 48');
-    expect(bar).toContain('theme.dark ? navigationColors.dark : navigationColors.light');
-    expect(bar).toContain('outlineColor={theme.colors.outlineVariant}');
-    expect(bar).toContain("accessibilityLabel={t('Create new', 'Tạo mới')}");
+    expect(bar).toContain('borderRadius: 32');
+    expect(bar).toContain('minHeight: 52');
+    expect(bar).toContain('backgroundColor: colors.surface');
+    expect(bar).toContain('borderColor: colors.outlineVariant');
+    expect(bar).not.toContain("t('Create new', 'Tạo mới')");
   });
   it('uses persistent labels, example placeholders and semantic inline field errors', () => {
     const auth = readFileSync(resolve(__dirname, '../../auth/screens/AuthScreen.tsx'), 'utf8');
@@ -57,7 +56,9 @@ describe('keyboard/responsive source invariants (not native layout proof)', () =
     const nav = readFileSync(resolve(__dirname, '../../../app/navigation/MainNavigator.tsx'), 'utf8');
     expect(nav).not.toContain('height: 76');
     expect(nav).not.toContain('numberOfLines={1}');
-    expect(nav).toContain('minHeight: 78');
+    expect(nav).toContain("flexBasis: twoRows ? '50%'");
+    expect(nav).toContain("alignSelf: 'stretch'");
+    expect(nav).not.toContain('allowFontScaling={false}');
     expect(nav).toContain('minWidth: 48');
   });
 });

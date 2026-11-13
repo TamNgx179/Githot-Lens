@@ -1,4 +1,4 @@
-// Orange & Cream: inspired by Figma Peach Cream, with deeper action colors for contrast.
+// Neutral surfaces with orange accents for interactive elements.
 export const destructiveColors = { background: '#B3261E', foreground: '#FFFFFF' };
 export const navigationColors = { light: '#FFFFFF', dark: '#251C16' };
 // Decorative toggle colors: Figma sky/sun/moon reference; flags retain their real colors.
@@ -13,9 +13,9 @@ export const lightPalette = {
   secondary: '#765846', onSecondary: '#FFFFFF', secondaryContainer: '#F7E3D5', onSecondaryContainer: '#2B160B',
   tertiary: '#5D6341', onTertiary: '#FFFFFF', tertiaryContainer: '#E2E7BD', onTertiaryContainer: '#202408',
   background: '#FFF8F3', onBackground: '#292725', surface: '#FFFFFF', onSurface: '#292725',
-  surfaceVariant: '#F5EAE2', onSurfaceVariant: '#74665D', outline: '#8B776B', outlineVariant: '#E8D9CF',
+  surfaceVariant: '#FAFAFA', onSurfaceVariant: '#74665D', outline: '#858585', outlineVariant: '#E2E2E2',
   inverseSurface: '#352C27', inverseOnSurface: '#FFF1E8', inversePrimary: '#FFB68D',
-  elevation: { level0: 'transparent', level1: '#FFF4EB', level2: '#FFEEE3', level3: '#FFEADD', level4: '#FFE6D7', level5: '#FFE2D1' },
+  elevation: { level0: 'transparent', level1: '#FDFDFD', level2: '#FAFAFA', level3: '#F7F7F7', level4: '#F5F5F5', level5: '#F2F2F2' },
 };
 export const darkPalette = {
   primary: '#FFB68D', onPrimary: '#462008', primaryContainer: '#4A2C1C', onPrimaryContainer: '#FFDBC7',

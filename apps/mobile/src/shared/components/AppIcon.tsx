@@ -10,6 +10,14 @@ import ChevronUp from 'lucide-react-native/icons/chevron-up';
 import Eye from 'lucide-react-native/icons/eye';
 import EyeOff from 'lucide-react-native/icons/eye-off';
 import FileText from 'lucide-react-native/icons/file-text';
+import FileUp from 'lucide-react-native/icons/file-up';
+import ClipboardPaste from 'lucide-react-native/icons/clipboard-paste';
+import Archive from 'lucide-react-native/icons/archive';
+import Folder from 'lucide-react-native/icons/folder';
+import EllipsisVertical from 'lucide-react-native/icons/ellipsis-vertical';
+import CircleAlert from 'lucide-react-native/icons/circle-alert';
+import Clock from 'lucide-react-native/icons/clock';
+import CalendarPlus from 'lucide-react-native/icons/calendar-plus';
 import Globe from 'lucide-react-native/icons/globe';
 import Languages from 'lucide-react-native/icons/languages';
 import HelpCircle from 'lucide-react-native/icons/circle-question-mark';
@@ -37,6 +45,10 @@ const icons = {
   'arrow-left': ArrowLeft, 'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight, 'chevron-up': ChevronUp, 'chevron-down': ChevronDown,
   'chat-outline': MessageCircle, 'file-document-outline': FileText,
+  'file-upload-outline': FileUp, 'clipboard-text-outline': ClipboardPaste,
+  history: Archive, 'folder-outline': Folder, 'dots-vertical': EllipsisVertical,
+  'alert-circle-outline': CircleAlert, 'clock-outline': Clock, 'calendar-plus': CalendarPlus,
+  'calendar-outline': CalendarDays, 'file-restore-outline': Archive,
   'calendar-month-outline': CalendarDays, 'account-outline': UserRound,
   'pencil-outline': Pencil, 'camera-outline': Camera, 'lock-outline': LockKeyhole,
   'email-outline': Mail, 'phone-outline': Phone, 'map-marker-outline': MapPin,

@@ -32,14 +32,15 @@ async function select(title: string) {
   await fireEvent.press(screen.getByRole('button', { name: title }));
 }
 
-it('saves a local draft and restores it after remounting with a new service instance', async () => {
+it('saves a Vietnamese draft and restores its diacritics after remounting', async () => {
   const setup = fixture(); const mounted = await show(setup.create());
-  await fireEvent.changeText(screen.getByLabelText('Question'), 'Draft for tomorrow');
+  const draft = 'Ngày mai mình họp với Đặng Nguyễn lúc mấy giờ?';
+  await fireEvent.changeText(screen.getByLabelText('Question'), draft);
   await fireEvent.press(screen.getByRole('button', { name: 'Save draft' }));
   await waitFor(() => expect(screen.getByText('Draft saved · not sent.')).toBeTruthy());
   expect([...setup.records.values()][0].turns).toHaveLength(0); expect(setup.transport.stream).not.toHaveBeenCalled();
-  await mounted.unmount(); await show(setup.create()); await select('Draft for tomorrow');
-  await waitFor(() => expect(screen.getByDisplayValue('Draft for tomorrow')).toBeTruthy());
+  await mounted.unmount(); await show(setup.create()); await select(draft);
+  await waitFor(() => expect(screen.getByDisplayValue(draft)).toBeTruthy());
   expect(screen.getByText('Draft saved.')).toBeTruthy();
 });
 

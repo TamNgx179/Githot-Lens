@@ -31,7 +31,7 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
   const emails: { email: string; purpose: string; token: string }[] = [];
   const mail = { sendToken: jest.fn(async (email: string, purpose: string, token: string) => { emails.push({ email, purpose, token }); }) };
   const google = {
-    verifyIdentity: jest.fn<(idToken: string) => Promise<{ subject: string; email: string }>>(),
+    verifyIdentity: jest.fn<(idToken: string, nonce?: string) => Promise<{ subject: string; email: string; displayName?: string }>>(),
     authorizationUrl: jest.fn((state: string, nonce: string, verifier: string) => 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ state, nonce, code_challenge: pkceHash(verifier) })),
     exchangeCode: jest.fn<(code: string, verifier: string, nonceHash: string) => Promise<{ subject: string; email: string }>>(),
   };
@@ -124,13 +124,27 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
   it('native Google: server nonce, replay và hai request đồng thời chỉ cấp một phiên', async () => {
     const start = await nativeStart();
     expect(start.nonce).toMatch(/^[a-f0-9]{64}$/);
-    google.verifyIdentity.mockResolvedValue({ subject: 'native-login-sub', email: 'native-login@example.com' });
+    google.verifyIdentity.mockResolvedValue({ subject: 'native-login-sub', email: 'native-login@example.com', displayName: ' Google Example ' });
     const calls = await Promise.all([mobile('google/native').send({ challengeId: start.challengeId, idToken: 'synthetic-native' }), mobile('google/native').send({ challengeId: start.challengeId, idToken: 'synthetic-native' })]);
     expect(calls.map(call => call.status).sort()).toEqual([201, 401]);
     expect(google.verifyIdentity).toHaveBeenCalledWith('synthetic-native', start.nonce);
     expect(google.verifyIdentity).toHaveBeenCalledTimes(1);
     const success = calls.find(call => call.status === 201)!;
-    expect(success.body.refreshToken).toBeDefined(); await me(success.body.accessToken).expect(200);
+    expect(success.body.refreshToken).toBeDefined();
+    expect((await me(success.body.accessToken).expect(200)).body.displayName).toBe('Google Example');
+  });
+  it('backfills a blank Google profile and preserves a custom Lens name on later sign-ins', async () => {
+    const identity = { subject: 'google-profile-backfill', email: 'google-profile-backfill@lens.example' };
+    const signIn = async (displayName?: string) => {
+      google.verifyIdentity.mockResolvedValue({ ...identity, displayName });
+      const start = await nativeStart();
+      return (await mobile('google/native').send({ challengeId: start.challengeId, idToken: 'synthetic-native' }).expect(201)).body;
+    };
+    const before = await signIn();
+    const updated = await signIn('Google Name');
+    expect(updated.user).toMatchObject({ id: before.user.id, displayName: 'Google Name' });
+    await app.get(getModelToken(User.name)).updateOne({ _id: updated.user.id }, { $set: { displayName: 'Custom Lens Name' } });
+    expect((await signIn('New Google Name')).user.displayName).toBe('Custom Lens Name');
   });
   it('native Google: expiry, invalid token, web mode và link thiếu bearer không cấp phiên', async () => {
     await mobile('google/native/start').send({ purpose: 'link' }).expect(401);

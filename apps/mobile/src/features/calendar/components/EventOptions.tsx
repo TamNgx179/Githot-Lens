@@ -1,6 +1,8 @@
+import { surfaceDepth } from '../../../shared/components/surface-depth';
 import { useEffect, useState } from 'react';
 import { Keyboard, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
-import { Button, Text, useTheme } from 'react-native-paper';
+import { Text, useTheme } from 'react-native-paper';
+import { Button } from '../../../shared/components/DepthControls';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { AppIcon } from '../../../shared/components/AppIcon';
 import { nextRepeatDate, type RepeatRule, type CalendarColor } from '../model/calendar-options';
@@ -57,7 +59,7 @@ export function RepeatDropdown({ date, value, disabled, onConfirm, onExpandedCha
       <Text style={{ flex: 1, color: theme.colors.onSurface }}>{repeatLabel(value, vi)}</Text><AppIcon name={open ? 'chevron-up' : 'chevron-down'} size={20} color={theme.colors.onSurfaceVariant} />
     </Pressable>
     {alignmentError && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{t('No matching start date within the supported range. Choose another date.', 'Không có ngày bắt đầu phù hợp trong phạm vi hỗ trợ. Vui lòng chọn ngày khác.')}</Text>}
-    {open && <View style={{ borderRadius: 12, borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.colors.surface, overflow: 'hidden' }}>
+    {open && <View style={{ ...surfaceDepth(theme.dark, 'card'), borderRadius: 12, borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.colors.surface, overflow: 'hidden' }}>
       {pending ? <View style={{ padding: 12, gap: 8 }}>
         <Text>{t(`This rule starts on ${pending.date}. Move the start date and keep the event duration?`, `Quy tắc này bắt đầu vào ${pending.date}. Đổi ngày bắt đầu và giữ nguyên độ dài sự kiện?`)}</Text>
         <Button mode="contained" onPress={() => { onConfirm(pending.rule, pending.date); setPending(null); setOpen(false); }}>{t('Change date and apply', 'Đổi ngày và áp dụng')}</Button>
@@ -83,7 +85,7 @@ export function ColorPicker({ colors, value, loading, error, onRetry, onConfirm,
     {loading && <Text accessibilityLiveRegion="polite">{t('Loading source colors…', 'Đang tải màu của nguồn lịch…')}</Text>}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', width: '100%', minHeight: 52 }}>{colors.map(color => <View key={color.key} style={{ width: `${100 / columns}%`, padding: 2, alignItems: 'center' }}><Pressable accessibilityRole="radio" accessibilityState={{ selected: value === color.key, checked: value === color.key, disabled: Boolean(loading || error) }} disabled={Boolean(loading || error)} accessibilityLabel={`${t('Color', 'Màu')} ${color.name}`} onPress={() => onConfirm(color.key)}
       style={{ width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24, borderWidth: value === color.key ? 2 : 0, borderColor: theme.colors.primary }}>
-      <View style={{ height: 36, width: 36, borderRadius: 18, backgroundColor: color.color, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: theme.colors.outline }}>{value === color.key && <View style={{ borderRadius: 10, backgroundColor: theme.colors.surface }}><AppIcon name="check" size={18} color={theme.colors.onSurface} /></View>}</View>
+      <View style={{ ...surfaceDepth(theme.dark, 'card'), height: 36, width: 36, borderRadius: 18, backgroundColor: color.color, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: theme.colors.outline }}>{value === color.key && <View style={{ borderRadius: 10, backgroundColor: theme.colors.surface }}><AppIcon name="check" size={18} color={theme.colors.onSurface} /></View>}</View>
     </Pressable></View>)}</View>
     {!loading && !colors.length && <Text>{error ? t('Could not load source colors.', 'Chưa tải được màu của nguồn lịch.') : t('No supported colors are available for these calendars. Select compatible calendars; existing event colors are preserved.', 'Các lịch này không có màu được hỗ trợ. Chọn lịch tương thích; màu sự kiện hiện có được giữ nguyên.')}</Text>}
     {error && <Button onPress={onRetry}>{t('Retry', 'Thử lại')}</Button>}

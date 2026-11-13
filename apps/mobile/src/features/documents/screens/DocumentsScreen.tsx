@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ActivityIndicator, Button, Checkbox, HelperText, Text, TextInput, useTheme } from 'react-native-paper';
+import { Checkbox, HelperText, Icon, IconButton, ProgressBar, Text, useTheme } from 'react-native-paper';
+import { Button, TextInput } from '../../../shared/components/DepthControls';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
+import { ScreenHeader } from '../../../shared/components/ScreenHeader';
+import { KeyboardSafeDialog } from '../../../shared/components/KeyboardSafeDialog';
+import { surfaceDepth } from '../../../shared/components/surface-depth';
+import { ListLoading } from '../../../shared/components/ListLoading';
+import { DocumentProcessingIndicator } from '../components/DocumentProcessingIndicator';
 import type { DocumentService } from '../services/document-service';
 import type { LocalDocument, SelectedContent } from '../types/document.types';
 import { DocumentImportPanel, type DocumentImportTools } from '../components/DocumentImportPanel';
@@ -13,6 +19,7 @@ import type { DeviceStatusSnapshot } from '../services/device-state-reader';
 
 export interface DocumentsScreenProps {
   service: DocumentService;
+  onCreateFromDocument?: (content: SelectedContent) => void;
   onSelectedContent?: (content: SelectedContent) => void;
   importTools?: DocumentImportTools;
   ragTools?: DocumentRagTools;
@@ -22,13 +29,30 @@ export interface DocumentsScreenProps {
   readDeviceStatus?: () => Promise<DeviceStatusSnapshot>;
   /** Enables explicit, reviewed upload of checked pages to the cloud job runtime. */
   cloudTools?: CloudSubmitTools;
+  cloudOverview?: (renderCompleted: (excluded: ReadonlySet<string>) => ReactNode,
+    hasCompleted: boolean, openDocument: (id: string, action?: 'view' | 'use' | 'delete') => void) => ReactNode;
+  inlineLibrary?: boolean;
+  isFocused?: () => boolean;
+  uploadingCalendarDocumentId?: string;
 }
 
 /** Text import works through the local service; native picker/OCR is a separate integration. */
-export function DocumentsScreen({ service, onSelectedContent, importTools, ragTools, onAskDocument, openPage, readDeviceStatus, cloudTools }: DocumentsScreenProps) {
+export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocument, importTools, ragTools, onAskDocument, openPage, readDeviceStatus, cloudTools, cloudOverview, inlineLibrary = false, isFocused, uploadingCalendarDocumentId }: DocumentsScreenProps) {
   const { t } = usePreferences();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const [screen, setScreen] = useState<'library' | 'reader'>('library');
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [fileAccess, setFileAccess] = useState<'choose' | 'resume' | null>(null);
+  const picker = useRef<{ open(): void; resume(): void }>(null);
+  const [expandedFile, setExpandedFile] = useState<string | null>(null);
+  const [showAllDocuments, setShowAllDocuments] = useState(false);
+  const [documentTask, setDocumentTask] = useState<'chat' | 'calendar' | null>(null);
+  const [showPageChoices, setShowPageChoices] = useState(false);
+  const editBuffer = useRef(new Map<number, string>());
+  const [readerTab, setReaderTab] = useState<'read' | 'use'>('read');
+  const [showOptions, setShowOptions] = useState(false);
+  const scroll = useRef<ScrollView>(null);
   const [snapshot, setSnapshot] = useState<{ service: DocumentService; documents: LocalDocument[] } | null>(null);
   const [selection, setSelection] = useState<{ service: DocumentService; id: string; page: number } | null>(null);
   const [draft, setDraft] = useState<{ service: DocumentService; name: string; text: string }>({ service, name: '', text: '' });
@@ -53,8 +77,10 @@ export function DocumentsScreen({ service, onSelectedContent, importTools, ragTo
   const savedEdit = selected?.editorDrafts?.find((draft) => draft.page === page?.page);
   const editConflict = !!edit && !busy && (edit.version !== selected?.version || edit.revision !== selected?.revision);
   const editInvalid = !!edit && (edit.text.length > 50_000 || edit.text.includes('\0'));
+  const changedPage = !!edit && edit.text !== page?.text;
   const editSaved = !!edit && !!savedEdit && edit.text === savedEdit.text && edit.version === savedEdit.baseVersion;
-  const chosenPages = pageSelection?.service === service && pageSelection.id === selected?.id && pageSelection.version === selected?.version
+  const singlePage = inlineLibrary && selected?.pages.length === 1 ? selected.pages[0] : null;
+  const chosenPages = singlePage ? (singlePage.text.trim() ? [singlePage.page] : []) : pageSelection?.service === service && pageSelection.id === selected?.id && pageSelection.version === selected?.version
     ? pageSelection.pages : selected?.savedPageSelection?.version === selected?.version ? selected?.savedPageSelection?.pages ?? [] : [];
   const selectionSaved = JSON.stringify(chosenPages) === JSON.stringify(selected?.savedPageSelection?.pages ?? []);
 
@@ -73,6 +99,14 @@ export function DocumentsScreen({ service, onSelectedContent, importTools, ragTo
     setNotice('');
     setInvalid(null);
     setDeletion(null);
+    setScreen('library');
+    setPasteOpen(false);
+    setFileAccess(null);
+    setShowAllDocuments(false);
+    setDocumentTask(null); setShowPageChoices(false);
+    setExpandedFile(null);
+    setReaderTab('read');
+    setShowOptions(false);
     void load().catch(() => {
       if (alive.current && current.current === service) setError(t('Could not load documents.', 'Không tải được tài liệu.'));
     });
@@ -90,6 +124,7 @@ export function DocumentsScreen({ service, onSelectedContent, importTools, ragTo
         await load();
         if (active && current.current === service) {
           setSelection({ service, id: document.id, page: openPage.page }); setEditing(null);
+          setScreen('reader'); setReaderTab('read'); setShowOptions(false);
         }
       } catch {
         if (active && current.current === service) setError(t('Source unavailable or document changed.', 'Nguồn không còn hoặc tài liệu đã đổi.'));
@@ -108,7 +143,7 @@ export function DocumentsScreen({ service, onSelectedContent, importTools, ragTo
     setNotice('');
     try { await operation(isCurrent); }
     catch {
-      if (isCurrent()) setError(t('Failed. Your input is kept.', 'Thao tác lỗi. Nội dung nhập vẫn được giữ.'));
+      if (isCurrent()) setError(t('Failed. Your input is kept. Try again.', 'Chưa xử lý được. Nội dung nhập vẫn còn, bạn có thể thử lại.'));
     } finally {
       if (isCurrent()) {
         try { await load(); }
@@ -121,39 +156,188 @@ export function DocumentsScreen({ service, onSelectedContent, importTools, ragTo
   const importText = async () => {
     if (!input.name.trim() || input.name.length > 200) { setInvalid('name'); return; }
     if (!input.text.trim() || input.text.length > 50_000) { setInvalid('text'); return; }
-    const document = await service.importText(input.name, input.text);
+    await service.importText(input.name, input.text);
     if (alive.current && current.current === service) {
-      setSelection({ service, id: document.id, page: 1 });
       setDraft({ service, name: '', text: '' });
+      setPasteOpen(false);
     }
   };
 
-  return <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingLeft: 16 + insets.left, paddingRight: 16 + insets.right, paddingBottom: 24 + insets.bottom, gap: 16, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
-      <Text variant="headlineMedium">{t('Documents', 'Tài liệu')}</Text>
-      {readDeviceStatus && <DeviceStatusBanner readStatus={readDeviceStatus} />}
-      {importTools ? <DocumentImportPanel tools={importTools} scope={service}
-        resumeDocument={selected && selected.status !== 'ready' && selected.status !== 'processing' ? { documentId: selected.id, version: selected.version, name: selected.name, pagesDone: selected.pages.length, pageCount: selected.pageCount } : null}
-        onSettled={() => {
-        if (alive.current && current.current === service) void load().catch(() => {
-          if (alive.current && current.current === service) setError(t('Could not load documents.', 'Không tải được tài liệu.'));
-        });
-      }} /> : <Text>{t('File import is not available yet.', 'Chưa hỗ trợ nhập tệp.')}</Text>}
-      {busy && <ActivityIndicator accessibilityLabel={t('Working', 'Đang xử lý')} />}
-      {!!notice && <Text accessibilityLiveRegion="polite">{notice}</Text>}
-      {!!error && <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
-        <Text style={{ color: theme.colors.error }}>{error}</Text>
-        <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(load)}>{t('Reload', 'Tải lại')}</Button>
+  const goBack = () => {
+    if (busy) return;
+    if (screen === 'reader' && (readerTab === 'use' || showOptions || deletion)) {
+      setReaderTab('read'); setShowOptions(false); setDeletion(null);
+      return;
+    }
+    if (inlineLibrary && edit) { editBuffer.current.clear(); setEditing(null); return; }
+    setScreen('library');
+  };
+  useEffect(() => {
+    if (!isFocused || screen === 'library') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!isFocused()) return false;
+      goBack();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [isFocused, screen, readerTab, showOptions, busy, deletion, edit, inlineLibrary]);
+  useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [screen, readerTab]);
+
+  const card = { ...surfaceDepth(theme.dark, 'card'), padding: 16, gap: 12, borderRadius: 20, backgroundColor: theme.colors.surface,
+    borderWidth: 1, borderColor: theme.colors.outlineVariant };
+  const completedDocuments = documents.filter(document => document.status === 'ready');
+  const openDocument = (id: string, action: 'view' | 'use' | 'delete' = 'view') => {
+    const document = documents.find(item => item.id === id);
+    if (!document || busy) return;
+    const remove = action === 'delete';
+    const use = action === 'use';
+    setDeletion(remove ? { service, id, revision: document.revision } : null);
+    setSelection({ service, id: document.id, page: document.pages[0]?.page ?? 1 });
+    setEditing(null);
+    setScreen('reader'); setReaderTab(use ? 'use' : 'read'); setShowOptions(remove);
+    if (use) {
+      setDocumentTask(null); setShowPageChoices(false);
+      if (!document.savedPageSelection && document.pages[0]?.text.trim()) {
+        setPageSelection({ service, id: document.id, version: document.version, pages: [document.pages[0].page] });
+      }
+    }
+  };
+  const renderCompleted = (excluded: ReadonlySet<string>) => {
+    const available = completedDocuments.filter(document => !excluded.has(document.id));
+    const visible = showAllDocuments ? available : available.slice(0, 4);
+    return <View style={{ gap: 12 }}>
+      {snapshot?.service !== service && !error && <ListLoading label={t('Loading documents', 'Đang tải tài liệu')} />}
+      {visible.map(document => {
+        const expanded = inlineLibrary && expandedFile === document.id;
+        return <View key={document.id} style={{ ...card, borderRadius: 18, padding: 0, overflow: 'hidden' }}>
+        <View pointerEvents="none" importantForAccessibility="no" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 7, zIndex: 1,
+          backgroundColor: theme.dark ? '#FFD369' : '#D69A20' }} />
+        <Pressable accessibilityRole="button" accessibilityLabel={document.name} accessibilityState={inlineLibrary ? { expanded } : undefined}
+        disabled={busy} onPress={() => inlineLibrary ? setExpandedFile(expanded ? null : document.id) : openDocument(document.id)}
+        style={({ pressed }) => ({ minHeight: 78, padding: 14, paddingLeft: 20,
+          gap: 10, flexDirection: 'row', alignItems: 'center', overflow: 'hidden',
+          backgroundColor: pressed ? theme.colors.surfaceVariant : 'transparent' })}>
+        <Icon source="file-document-outline" size={24} color={theme.colors.primary} />
+        <View style={{ flex: 1, gap: 3 }}>
+          <Text variant="titleMedium" numberOfLines={2}>{document.name}</Text>
+          <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+            {t(document.pages.length === 1 ? '1 page' : `${document.pages.length} pages`, `${document.pages.length} trang`)}
+          </Text>
+        </View>
+        <Icon source={expanded ? 'chevron-up' : 'chevron-down'} size={18} color={theme.colors.onSurfaceVariant} />
+      </Pressable>
+      {expanded && <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', paddingHorizontal: 10, paddingBottom: 8 }}>
+        <IconButton icon="eye-outline" accessibilityLabel={t('View document', 'Xem tài liệu')} onPress={() => openDocument(document.id)} />
+        <IconButton icon="delete-outline" iconColor={theme.colors.error} accessibilityLabel={t('Delete document', 'Xóa tài liệu')} onPress={() => openDocument(document.id, 'delete')} />
       </View>}
-      {documents.length === 0 && <Text>{t('No documents yet.', 'Chưa có tài liệu.')}</Text>}
-      {documents.map((document) => <Button key={document.id} contentStyle={{ minHeight: 48 }} mode={document.id === selected?.id ? 'contained-tonal' : 'outlined'} disabled={busy} onPress={() => {
-        setDeletion(null);
-        setSelection({ service, id: document.id, page: document.pages[0]?.page ?? 1 });
-        setEditing(null);
-      }}>{document.name}</Button>)}
-      {selected && <View style={{ padding: 16, gap: 12, borderRadius: 16, backgroundColor: theme.colors.surface }}>
-        <Text variant="titleLarge">{selected.name}</Text>
-        {deletion?.service === service && deletion.id === selected.id && deletion.revision === selected.revision ? <View style={{ gap: 8 }}>
+      </View>;
+      })}
+      {available.length > 4 && <Button contentStyle={{ minHeight: 48 }} onPress={() => setShowAllDocuments(value => !value)}>
+        {showAllDocuments ? t('Show recent', 'Chỉ xem gần đây') : t('View all documents', 'Xem tất cả tài liệu')}
+      </Button>}
+    </View>;
+  };
+  const addOptions = [
+    { label: t('Choose files', 'Chọn tệp'), icon: 'file-upload-outline', open: () => {
+      if (picker.current) { setError(''); setFileAccess('choose'); }
+      else setError(t('File import is not available yet.', 'Bản này chưa hỗ trợ nhập tệp.'));
+    } },
+    { label: t('Paste text', 'Dán văn bản'), icon: 'clipboard-text-outline', open: () => setPasteOpen(true) },
+  ] as const;
+  const closeUse = () => {
+    if (documentTask) { setDocumentTask(null); return; }
+    setReaderTab('read');
+  };
+  const canChoosePages = !inlineLibrary || (selected?.pages.length ?? 0) > 1;
+  const useDialog = selected && <KeyboardSafeDialog visible={readerTab === 'use'} busy={busy} placement={inlineLibrary ? 'center' : 'bottom'} onClose={closeUse}
+          actions={inlineLibrary ? null : <Button onPress={closeUse} disabled={busy}>{t('Done', 'Xong')}</Button>}>
+        {inlineLibrary ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {documentTask && <IconButton icon="arrow-left" style={{ margin: 0 }} onPress={closeUse}
+            accessibilityLabel={t('Back', 'Quay lại')} disabled={busy} />}
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text accessibilityRole="header" variant="titleLarge">{documentTask === 'chat' ? t('Use in Chat', 'Dùng trong Chat')
+              : documentTask === 'calendar' ? t('Use in Calendar', 'Dùng trong Lịch') : t('Use document', 'Dùng tài liệu')}</Text>
+            <Text variant="bodyMedium" numberOfLines={2} style={{ color: theme.colors.onSurfaceVariant }}>{selected.name}</Text>
+          </View>
+          <IconButton icon="close" style={{ margin: 0 }} disabled={busy} accessibilityLabel={t('Close', 'Đóng')}
+            onPress={() => { setDocumentTask(null); setReaderTab('read'); }} />
+        </View> : <Text accessibilityRole="header" variant="titleLarge">{t('Choose pages', 'Chọn trang')}</Text>}
+        {inlineLibrary && canChoosePages && <Pressable accessibilityRole="button" accessibilityState={{ expanded: showPageChoices }}
+          onPress={() => setShowPageChoices(value => !value)} style={{ ...card, borderRadius: 12, padding: 12,
+            minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Icon source="file-document-outline" size={20} color={theme.colors.primary} />
+          <Text style={{ flex: 1 }}>{chosenPages.length === 1 ? t('1 page selected', 'Đã chọn 1 trang')
+            : chosenPages.length ? t(`${chosenPages.length} pages selected`, `Đã chọn ${chosenPages.length} trang`) : t('Choose pages', 'Chọn trang')}</Text>
+          <Icon source={showPageChoices ? 'chevron-up' : 'chevron-down'} size={20} color={theme.colors.onSurfaceVariant} />
+        </Pressable>}
+        {!!error && <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>{error}</Text>}
+        {(!inlineLibrary || canChoosePages && showPageChoices) && selected.pages.map((item) => <Checkbox.Item key={`select-${item.page}`} style={{ minHeight: 48 }} label={t(`Select page ${item.page}`, `Trang ${item.page}`)}
+          status={chosenPages.includes(item.page) ? 'checked' : 'unchecked'} disabled={busy || !!edit || !item.text.trim() || selected.status === 'processing'}
+          onPress={() => setPageSelection({ service, id: selected.id, version: selected.version,
+            pages: chosenPages.includes(item.page) ? chosenPages.filter((number) => number !== item.page) : [...chosenPages, item.page].sort((a, b) => a - b) })} />)}
+        {(!inlineLibrary || canChoosePages && showPageChoices) && <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <Text variant="bodySmall" accessibilityLiveRegion="polite" style={{ flex: 1, color: theme.colors.onSurfaceVariant }}>{selectionSaved
+          ? chosenPages.length ? t('Selection saved.', 'Đã lưu lựa chọn.') : t('No pages selected.', 'Chưa chọn trang nào.')
+          : t('Selection not saved.', 'Chưa lưu lựa chọn.')}</Text>
+        <IconButton icon="check" accessibilityLabel={t('Save selection', 'Lưu lựa chọn')} style={{ margin: 0, width: 48, height: 48 }}
+          disabled={busy || !!edit || selectionSaved || selected.status === 'processing'} onPress={() => void run(async () => {
+          await service.savePageSelection(selected.id, selected.version, chosenPages, selected.revision);
+        })} />
+        </View>}
+        {inlineLibrary && !documentTask && <View style={{ gap: 8 }}>
+          {([
+            { key: 'chat', icon: 'chat-outline', title: t('Ask in Chat', 'Hỏi trong Chat'), detail: t('Ask about the document', 'Hỏi đáp theo nội dung'), available: !!onAskDocument || !!ragTools },
+            { key: 'calendar', icon: 'calendar-plus', title: t('Draft an event', 'Tạo bản nháp lịch'), detail: t('Extract dates and times', 'Trích ngày giờ từ tài liệu'), available: !!onCreateFromDocument || !!onSelectedContent },
+          ] as const).filter(task => task.available).map(task => <Pressable key={task.key}
+            accessibilityRole="button" accessibilityLabel={task.title} disabled={busy || !chosenPages.length}
+            onPress={() => {
+              if (task.key === 'calendar' && !onCreateFromDocument || task.key === 'chat' && !onAskDocument) {
+                setDocumentTask(task.key); return;
+              }
+              if (task.key === 'calendar' && onCreateFromDocument) {
+                const pages = selected.pages.filter(item => chosenPages.includes(item.page));
+                setReaderTab('read'); setScreen('library');
+                onCreateFromDocument({ documentId: selected.id, version: selected.version, pages,
+                  text: pages.map(item => item.text).join('\n\n') });
+                return;
+              }
+              void run(async isCurrent => {
+                const content = await service.select(selected.id, selected.version, chosenPages);
+                if (!isCurrent()) return;
+                setReaderTab('read'); setScreen('library');
+                onAskDocument?.({ documentId: content.documentId, version: content.version, name: selected.name, pages: chosenPages });
+              });
+            }} style={({ pressed }) => ({ ...card, borderRadius: 18, minHeight: 78, padding: 12, borderWidth: 0,
+              opacity: !chosenPages.length ? 0.55 : pressed ? 0.78 : 1, flexDirection: 'row', alignItems: 'center',
+              backgroundColor: theme.colors.surface })}>
+            <View style={{ width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
+              backgroundColor: theme.colors.surface }}>
+              <Icon source={task.icon} size={24} color={task.key === 'chat' ? theme.colors.tertiary : theme.colors.primary} />
+            </View>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text variant="titleMedium" style={{ color: theme.colors.onSurface }}>{task.title}</Text>
+              <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>{task.detail}</Text>
+            </View>
+            <Icon source="chevron-right" size={18} color={theme.colors.onSurfaceVariant} />
+          </Pressable>)}
+        </View>}
+        {(!inlineLibrary || documentTask === 'calendar') && onSelectedContent && chosenPages.length > 0 && <Button icon="calendar-plus" contentStyle={{ minHeight: 48 }} disabled={busy || !!edit || !!uploadingCalendarDocumentId} onPress={() => void run(async () => {
+          const content = await service.select(selected.id, selected.version, chosenPages);
+          if (current.current === service && alive.current) { setReaderTab('read'); if (inlineLibrary) setScreen('library'); onSelectedContent(content); }
+        })}>{t('Draft a calendar event', 'Tạo bản nháp lịch')}</Button>}
+        {(!inlineLibrary || documentTask === 'chat') && ragTools && chosenPages.length > 0 && <DocumentRagPanel compact documents={service} tools={ragTools} documentId={selected.id} version={selected.version} name={selected.name}
+          pages={chosenPages} disabled={busy || !!edit || selected.status === 'processing'}
+          onAsk={onAskDocument && (selection => { setReaderTab('read'); if (inlineLibrary) setScreen('library'); onAskDocument(selection); })} />}
+        {(!inlineLibrary || documentTask === 'calendar') && cloudTools && chosenPages.length > 0 && <CloudSubmitPanel documents={service} tools={cloudTools} documentId={selected.id} version={selected.version}
+          pages={chosenPages} disabled={busy || !!edit || selected.status === 'processing'} />}
+        </KeyboardSafeDialog>;
+  const reader = screen === 'reader' && selected && <View style={{ gap: 14 }}>
+        <KeyboardSafeDialog visible={showOptions} busy={busy} placement="bottom"
+          onClose={() => { setShowOptions(false); setDeletion(null); }}
+          actions={<Button onPress={() => { setShowOptions(false); setDeletion(null); }}>{t('Close', 'Đóng')}</Button>}>
+          <Text variant="titleLarge">{t('Document options', 'Tùy chọn tài liệu')}</Text>
+          {!!error && <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>{error}</Text>}
+        {deletion?.service === service && deletion.id === selected.id && deletion.revision === selected.revision ? <View style={card}>
           <Text>{t('Delete this document and its drafts from this device?', 'Xóa tài liệu và bản nháp khỏi máy này?')}</Text>
           <Button textColor={theme.colors.error} contentStyle={{ minHeight: 48 }} disabled={busy || selected.status === 'processing'} onPress={() => void run(async (isCurrent) => {
             const latest = await service.read(selected.id);
@@ -166,14 +350,26 @@ export function DocumentsScreen({ service, onSelectedContent, importTools, ragTo
             await service.delete(selected.id);
             if (isCurrent()) {
               setSelection(null); setEditing(null); setPageSelection(null); setDeletion(null);
+              setScreen('library'); setShowOptions(false);
               setNotice(t('Document deleted.', 'Đã xóa tài liệu.'));
             }
           })}>{t('Confirm delete', 'Xác nhận xóa')}</Button>
           <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => setDeletion(null)}>{t('Keep', 'Giữ lại')}</Button>
-        </View> : <Button textColor={theme.colors.error} contentStyle={{ minHeight: 48 }} disabled={busy || !!edit || selected.status === 'processing'} onPress={() => setDeletion({ service, id: selected.id, revision: selected.revision })}>
-          {t('Delete document', 'Xóa tài liệu')}
-        </Button>}
-        <Text>{t('Pages', 'Số trang')}: {selected.pages.length}/{selected.pageCount}</Text>
+        </View> : <View style={{ gap: 6 }}>
+          {page && onSelectedContent && <Button icon="calendar-plus" contentStyle={{ minHeight: 48, justifyContent: 'flex-start' }}
+            accessibilityLabel={t('Draft an event from this page', 'Tạo bản nháp lịch từ trang này')}
+            disabled={busy || !!uploadingCalendarDocumentId || !page.text.trim()}
+            onPress={() => void run(async (isCurrent) => {
+              const content = await service.select(selected.id, selected.version, [page.page]);
+              if (isCurrent()) { setShowOptions(false); onSelectedContent(content); }
+            })}>{t('Draft a calendar event', 'Tạo bản nháp lịch')}</Button>}
+          <Button icon="delete-outline" textColor={theme.colors.error} contentStyle={{ minHeight: 48, justifyContent: 'flex-start' }}
+            disabled={busy || !!edit || selected.status === 'processing'}
+            onPress={() => setDeletion({ service, id: selected.id, revision: selected.revision })}>
+            {t('Delete document', 'Xóa tài liệu')}
+          </Button>
+        </View>}
+        </KeyboardSafeDialog>
         {!!selected.editorDrafts?.length && <View style={{ gap: 8 }}>
           <Text>{t('Drafts not applied yet', 'Nháp chưa áp dụng')}</Text>
           {selected.editorDrafts.map((draft) => <Button key={draft.page} contentStyle={{ minHeight: 48 }} disabled={busy || selected.status === 'processing'} onPress={() => {
@@ -181,40 +377,53 @@ export function DocumentsScreen({ service, onSelectedContent, importTools, ragTo
             setEditing({ service, id: selected.id, page: draft.page, version: draft.baseVersion, revision: selected.revision, text: draft.text });
           }}>{t(`Resume saved edit on page ${draft.page}`, `Tiếp tục bản nháp trang ${draft.page}`)}</Button>)}
         </View>}
-        {selected.status !== 'ready' && <Text accessibilityLiveRegion="polite">{t('Partial document · only processed pages.', 'Tài liệu chưa đủ trang · chỉ chọn trang đã có.')}</Text>}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {selected.pages.map((item) => <Button key={item.page} contentStyle={{ minHeight: 48 }} disabled={busy} mode={item.page === page?.page ? 'contained' : 'outlined'} accessibilityLabel={`${t('Page', 'Trang')} ${item.page}`} onPress={() => {
+        {selected.status !== 'ready' && <Text accessibilityLiveRegion="polite" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+          {t(`${selected.pages.length} of ${selected.pageCount} pages ready`, `Đã xử lý ${selected.pages.length}/${selected.pageCount} trang`)}
+        </Text>}
+        {selected.status !== 'ready' && selected.status !== 'processing' && importTools && <Button icon="file-restore-outline"
+          contentStyle={{ minHeight: 48 }} onPress={() => setFileAccess('resume')}>{t('Continue importing', 'Tiếp tục nhập tệp')}</Button>}
+        <View style={{ gap: 12 }}>
+        {inlineLibrary && edit && page && selected.pages.length > 1 && <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          {([-1, 1] as const).map(direction => {
+            const index = selected.pages.findIndex(item => item.page === page.page);
+            const target = selected.pages[index + direction];
+            return <IconButton key={direction} icon={direction === -1 ? 'chevron-left' : 'chevron-right'}
+              style={{ margin: 0, width: 48, height: 48 }} disabled={busy || !target || editConflict}
+              accessibilityLabel={direction === -1 ? t('Previous page', 'Trang trước') : t('Next page', 'Trang sau')}
+              onPress={() => {
+                if (!target) return;
+                editBuffer.current.set(edit.page, edit.text);
+                setSelection({ service, id: selected.id, page: target.page });
+                setEditing({ service, id: selected.id, page: target.page, version: selected.version,
+                  revision: selected.revision, text: editBuffer.current.get(target.page) ?? target.text });
+              }} />;
+          })}
+        </View>}
+        {selected.pages.length > 1 && !(inlineLibrary && edit) && <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 4 }}>
+          {selected.pages.map((item) => <Button key={item.page} contentStyle={{ minHeight: 48 }} disabled={busy || !!edit}
+            accessibilityState={{ selected: item.page === page?.page }} mode={item.page === page?.page ? 'contained' : 'outlined'} accessibilityLabel={`${t('Page', 'Trang')} ${item.page}`} onPress={() => {
             setSelection({ service, id: selected.id, page: item.page });
             setEditing(null);
           }}>{item.page}</Button>)}
-        </View>
-        <Text variant="titleMedium">{t('Choose pages', 'Chọn trang')}</Text>
-        {selected.pages.map((item) => <Checkbox.Item key={`select-${item.page}`} style={{ minHeight: 48 }} label={t(`Select page ${item.page}`, `Chọn trang ${item.page}`)}
-          status={chosenPages.includes(item.page) ? 'checked' : 'unchecked'} disabled={busy || !!edit || !item.text.trim() || selected.status === 'processing'}
-          onPress={() => setPageSelection({ service, id: selected.id, version: selected.version,
-            pages: chosenPages.includes(item.page) ? chosenPages.filter((number) => number !== item.page) : [...chosenPages, item.page].sort((a, b) => a - b) })} />)}
-        <Text accessibilityLiveRegion="polite">{selectionSaved
-          ? chosenPages.length ? t('Selection saved.', 'Đã lưu lựa chọn.') : t('No pages selected.', 'Chưa chọn trang nào.')
-          : t('Selection not saved.', 'Chưa lưu lựa chọn.')}</Text>
-        <Button contentStyle={{ minHeight: 48 }} disabled={busy || !!edit || selectionSaved || selected.status === 'processing'} onPress={() => void run(async () => {
-          await service.savePageSelection(selected.id, selected.version, chosenPages, selected.revision);
-        })}>{t('Save selection', 'Lưu lựa chọn')}</Button>
-        <Button contentStyle={{ minHeight: 48 }} disabled={busy || !!edit || !chosenPages.length || !onSelectedContent} onPress={() => void run(async () => {
-          const content = await service.select(selected.id, selected.version, chosenPages);
-          if (current.current === service && alive.current) onSelectedContent?.(content);
-        })}>{t('Use selected pages', 'Dùng trang đã chọn')}</Button>
-        {ragTools && <DocumentRagPanel documents={service} tools={ragTools} documentId={selected.id} version={selected.version} name={selected.name}
-          pages={chosenPages} disabled={busy || !!edit || selected.status === 'processing'} onAsk={onAskDocument} />}
-        {cloudTools && <CloudSubmitPanel documents={service} tools={cloudTools} documentId={selected.id} version={selected.version}
-          pages={chosenPages} disabled={busy || !!edit || selected.status === 'processing'} />}
-        {page && <>
-          {edit ? <TextInput accessibilityLabel={t('Page text', 'Nội dung trang')} mode="outlined" label={t('Page text', 'Nội dung trang')} value={edit.text} multiline error={editInvalid} disabled={busy} onChangeText={(text) => setEditing({ ...edit, text })} /> : <Text selectable>{page.text || t('No text.', 'Trang trống.')}</Text>}
+        </ScrollView>}
+        {page && <View style={inlineLibrary ? { gap: 16 } : {
+          ...surfaceDepth(theme.dark, 'card'), padding: 20, gap: 16, borderRadius: 18, backgroundColor: theme.colors.surface,
+        }}>
+          <Text variant="labelLarge" style={{ color: theme.colors.onSurfaceVariant }}>
+            {t(`Page ${page.page} of ${selected.pageCount}`, `Trang ${page.page}/${selected.pageCount}`)}
+          </Text>
+          {edit ? <TextInput accessibilityLabel={t('Page text', 'Nội dung trang')} mode="outlined" label={t('Page text', 'Nội dung trang')} value={edit.text} multiline style={{ minHeight: inlineLibrary ? 220 : 120 }} contentStyle={inlineLibrary ? { textAlignVertical: 'top' } : undefined} error={editInvalid} disabled={busy} onChangeText={(text) => setEditing({ ...edit, text })} /> : inlineLibrary ? <View style={{ ...surfaceDepth(theme.dark, 'field'), borderWidth: 1, borderColor: theme.colors.outline,
+            borderRadius: 4, backgroundColor: theme.colors.surface, paddingHorizontal: 14, paddingBottom: 14 }}>
+            <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant, backgroundColor: theme.colors.surface,
+              marginTop: -9, paddingHorizontal: 4, alignSelf: 'flex-start' }}>{t('Page text', 'Nội dung trang')}</Text>
+            <Text variant="bodyLarge" style={{ lineHeight: 26, marginTop: 4 }} selectable>{page.text || t('No text.', 'Trang trống.')}</Text>
+          </View> : <Text variant="bodyLarge" style={{ lineHeight: 27 }} selectable>{page.text || t('No text.', 'Trang trống.')}</Text>}
           {edit ? <>
             <HelperText type={editInvalid ? 'error' : 'info'} visible>{editInvalid
               ? t('Max 50,000 characters, no binary characters.', 'Tối đa 50.000 ký tự, không ký tự nhị phân.') : t(`${edit.text.length}/50,000`, `${edit.text.length}/50.000`)}</HelperText>
-            <Text accessibilityLiveRegion="polite">{editSaved
+            {!inlineLibrary && <Text accessibilityLiveRegion="polite">{editSaved
               ? t('Draft saved.', 'Đã lưu nháp.')
-              : t('Draft not saved.', 'Nháp chưa lưu.')}</Text>
+              : t('Draft not saved.', 'Nháp chưa lưu.')}</Text>}
             {editConflict && <View style={{ gap: 8 }}>
               <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{t('The document changed. Review the latest page first.', 'Tài liệu đã thay đổi. Xem trang mới nhất trước.')}</Text>
               <Text variant="labelLarge">{t('Latest page', 'Trang mới nhất')}</Text>
@@ -223,36 +432,154 @@ export function DocumentsScreen({ service, onSelectedContent, importTools, ragTo
                 {t('Keep my edit', 'Giữ bản của tôi')}
               </Button>
             </View>}
-            <Button contentStyle={{ minHeight: 48 }} disabled={busy || editInvalid || editConflict || editSaved || selected.status === 'processing'} onPress={() => void run(async (isCurrent) => {
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+            {!inlineLibrary && <Button contentStyle={{ minHeight: 48 }} disabled={busy || editInvalid || editConflict || editSaved || selected.status === 'processing'} onPress={() => void run(async (isCurrent) => {
               const saved = await service.saveEditorDraft(edit.id, edit.version, edit.page, edit.text, edit.revision);
-              if (isCurrent()) { setEditing({ ...edit, revision: saved.revision }); setNotice(t('Draft saved · page unchanged.', 'Đã lưu nháp · trang chưa đổi.')); }
-            })}>{t('Save draft', 'Lưu nháp')}</Button>
-            {savedEdit && (!editSaved || editConflict) && <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => setEditing({ service, id: selected.id, page: page.page, version: savedEdit.baseVersion, revision: selected.revision, text: savedEdit.text })}>
+              if (isCurrent()) { setEditing({ ...edit, revision: saved.revision }); setNotice(t('Draft saved. The page is unchanged.', 'Đã lưu nháp. Nội dung trang chưa đổi.')); }
+            })}>{t('Save draft', 'Lưu nháp')}</Button>}
+            {!inlineLibrary && savedEdit && (!editSaved || editConflict) && <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => setEditing({ service, id: selected.id, page: page.page, version: savedEdit.baseVersion, revision: selected.revision, text: savedEdit.text })}>
               {t('Restore draft', 'Khôi phục nháp')}
             </Button>}
-            <Button contentStyle={{ minHeight: 48 }} disabled={busy || editInvalid || editConflict || selected.status === 'processing'} onPress={() => void run(async (isCurrent) => {
-              await service.editPage(edit.id, edit.version, edit.page, edit.text, { expectedRevision: edit.revision, consumeEditorDraft: true });
+            <Button mode="contained" style={inlineLibrary ? { marginLeft: 'auto' } : undefined} contentStyle={{ minHeight: 48 }} disabled={busy || inlineLibrary && !changedPage || editInvalid || editConflict || selected.status === 'processing'} onPress={() => void run(async (isCurrent) => {
+              const updated = await service.editPage(edit.id, edit.version, edit.page, edit.text, { expectedRevision: edit.revision, consumeEditorDraft: true });
               if (ragTools) await ragTools.service.forget(edit.id);
-              if (isCurrent()) { setEditing(null); setNotice(t('Edit applied.', 'Đã áp dụng chỉnh sửa.')); }
+              if (isCurrent()) {
+                editBuffer.current.delete(edit.page);
+                setEditing(inlineLibrary && selected.pages.length > 1
+                  ? { ...edit, version: updated.version, revision: updated.revision } : null);
+                setNotice(t('Edit applied.', 'Đã áp dụng chỉnh sửa.'));
+              }
             })}>{t('Apply edit', 'Áp dụng')}</Button>
-            <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => setEditing(null)}>{t('Close', 'Đóng')}</Button>
-          </> : <Button contentStyle={{ minHeight: 48 }} disabled={busy || selected.status === 'processing'} onPress={() => setEditing({ service, id: selected.id, version: savedEdit?.baseVersion ?? selected.version, revision: selected.revision, page: page.page, text: savedEdit?.text ?? page.text })}>{t('Edit page', 'Sửa trang')}</Button>}
-          {savedEdit && <Button contentStyle={{ minHeight: 48 }} disabled={busy || selected.status === 'processing'} onPress={() => void run(async (isCurrent) => {
+            {!inlineLibrary && <IconButton icon="close" accessibilityLabel={t('Close', 'Đóng')} style={{ margin: 0, width: 48, height: 48 }} disabled={busy} onPress={() => setEditing(null)} />}
+            </View>
+          </> : null}
+          {!inlineLibrary && savedEdit && <Button contentStyle={{ minHeight: 48 }} disabled={busy || selected.status === 'processing'} onPress={() => void run(async (isCurrent) => {
             const next = await service.discardEditorDraft(selected.id, page.page, selected.revision);
             if (isCurrent()) { if (edit) setEditing({ ...edit, revision: next.revision }); setNotice(t('Draft deleted.', 'Đã xóa nháp.')); }
           })}>{t('Delete draft', 'Xóa nháp')}</Button>}
-          <Button contentStyle={{ minHeight: 48 }} disabled={busy || !!edit || !onSelectedContent || !page.text.trim()} onPress={() => void run(async () => {
-            const content = await service.select(selected.id, selected.version, [page.page]);
-            if (current.current === service && alive.current) onSelectedContent?.(content);
-          })}>{t('Use this page', 'Dùng trang này')}</Button>
-        </>}
-      </View>}
-      <Text variant="titleMedium">{t('Paste text', 'Dán văn bản')}</Text>
+        </View>}
+        </View>
+
+
+      </View>;
+  const readerButtons = screen === 'reader' && selected && !edit && <>
+        {page && <Button compact mode="outlined" icon="pencil-outline" style={inlineLibrary ? { maxWidth: '100%' } : undefined} contentStyle={{ minHeight: 48 }}
+          disabled={busy || selected.status === 'processing'}
+          onPress={() => {
+            setShowOptions(false);
+            editBuffer.current.clear();
+            setEditing({ service, id: selected.id, version: savedEdit?.baseVersion ?? selected.version,
+              revision: selected.revision, page: page.page, text: savedEdit?.text ?? page.text });
+            scroll.current?.scrollTo({ y: 0, animated: false });
+          }}>{t('Edit page', 'Sửa trang')}</Button>}
+        <Button mode="contained" style={inlineLibrary ? { maxWidth: '100%' } : { flexGrow: 1 }} contentStyle={{ minHeight: 48 }}
+          accessibilityLabel={t('Use pages', 'Dùng tài liệu')} disabled={busy || !selected.pages.length}
+          onPress={() => {
+            if (page?.text.trim() && !chosenPages.length && pageSelection?.id !== selected.id && (inlineLibrary || selected.pages.length === 1)) {
+              setPageSelection({ service, id: selected.id, version: selected.version, pages: [page.page] });
+            }
+            setShowOptions(false); setDeletion(null); setDocumentTask(null); setShowPageChoices(false); setReaderTab('use');
+          }}>
+          {t('Use document', 'Dùng tài liệu')}
+        </Button>
+        {!inlineLibrary && <IconButton icon="dots-vertical" style={{ margin: 0, width: 48, height: 48 }}
+          accessibilityLabel={t('Document options', 'Tùy chọn tài liệu')} accessibilityState={{ expanded: showOptions }}
+          disabled={busy} onPress={() => {
+            setShowOptions(true);
+            setDeletion(null);
+          }} />}
+  </>;
+  const readerActions = inlineLibrary ? readerButtons : readerButtons && <View style={{
+    backgroundColor: theme.colors.surface, borderTopWidth: 1, borderColor: theme.colors.outlineVariant,
+  }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8,
+      width: '100%', maxWidth: 720, alignSelf: 'center', paddingVertical: 8,
+      paddingLeft: 16 + insets.left, paddingRight: 16 + insets.right }}>
+      {readerButtons}
+    </View>
+  </View>;
+  return <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <ScreenHeader title={!inlineLibrary && screen === 'reader' ? selected?.name ?? t('Document', 'Tài liệu') : t('Documents', 'Tài liệu')}
+      leading={!inlineLibrary && screen !== 'library' && <IconButton icon="arrow-left" size={24} style={{ margin: 0, width: 48, height: 48 }}
+        accessibilityLabel={t('Back', 'Quay lại')} disabled={busy} onPress={goBack} />}
+    />
+    {busy && !pasteOpen && <ProgressBar indeterminate accessibilityRole="progressbar" accessibilityLabel={t('Working', 'Đang xử lý')} />}
+    <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingLeft: 16 + insets.left, paddingRight: 16 + insets.right, paddingBottom: 24 + insets.bottom, gap: 16, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
+      {(inlineLibrary || screen === 'library') && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          {addOptions.map(option => (
+            <Pressable key={option.icon} accessibilityRole="button" accessibilityLabel={option.label}
+              onPress={option.open}
+              style={({ pressed }) => ({ ...(!pressed && surfaceDepth(theme.dark, 'card')), flexGrow: 1, flexBasis: 124, minHeight: 84, justifyContent: 'center', gap: 8,
+                borderRadius: 18, borderWidth: 1, borderColor: theme.colors.outlineVariant, padding: 14,
+                backgroundColor: pressed ? theme.colors.surfaceVariant : theme.colors.surface })}>
+              <Icon source={option.icon} color={theme.colors.primary} size={24} />
+              <Text variant="titleSmall">{option.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {readDeviceStatus && screen === 'library' && <DeviceStatusBanner readStatus={readDeviceStatus} />}
+      {importTools && <DocumentImportPanel tools={importTools} scope={service} pickerRef={picker}
+        saveText={async (file, content) => { await service.importText(file.name, content, file.kind === 'markdown' ? 'markdown' : 'text'); }}
+        resumeDocument={selected && selected.status !== 'ready' && selected.status !== 'processing' ? { documentId: selected.id, version: selected.version, name: selected.name, pagesDone: selected.pages.length, pageCount: selected.pageCount } : null}
+        onSettled={() => {
+        if (alive.current && current.current === service) void load().catch(() => {
+          if (alive.current && current.current === service) setError(t('Could not load documents.', 'Không tải được tài liệu.'));
+        });
+      }} />}
+      <KeyboardSafeDialog visible={pasteOpen} busy={busy} placement="bottom" onClose={() => setPasteOpen(false)}
+        actionsLayout="row" actions={<>
+          <Button onPress={() => setPasteOpen(false)} disabled={busy}>{t('Close', 'Đóng')}</Button>
+          <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(importText)}>{t('Save', 'Lưu')}</Button>
+        </>}>
+      <Text accessibilityRole="header" variant="titleLarge">{t('Paste text', 'Dán văn bản')}</Text>
       <TextInput mode="outlined" label={t('Document name', 'Tên tài liệu')} placeholder={t('Example: Lecture notes', 'Ví dụ: Ghi chú bài giảng')} value={input.name} error={invalid === 'name'} disabled={busy} onChangeText={(name) => { setDraft({ ...input, name }); setInvalid(null); }} />
       {invalid === 'name' && <HelperText type="error" visible>{t('Enter a name of 1–200 characters.', 'Nhập tên từ 1–200 ký tự.')}</HelperText>}
-      <TextInput mode="outlined" label={t('Text content', 'Nội dung chữ')} placeholder={t('Paste text here', 'Dán nội dung')} value={input.text} multiline error={invalid === 'text'} disabled={busy} onChangeText={(text) => { setDraft({ ...input, text }); setInvalid(null); }} />
+      <TextInput mode="outlined" label={t('Text content', 'Nội dung')} placeholder={t('Paste text here', 'Dán nội dung')} value={input.text} multiline style={{ minHeight: 144 }} error={invalid === 'text'} disabled={busy} onChangeText={(text) => { setDraft({ ...input, text }); setInvalid(null); }} />
       <HelperText type={invalid === 'text' ? 'error' : 'info'} visible>{invalid === 'text' ? t('Enter 1–50,000 characters.', 'Nhập từ 1–50.000 ký tự.') : t(`${input.text.length}/50,000`, `${input.text.length}/50.000`)}</HelperText>
-      <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(importText)}>{t('Save', 'Lưu')}</Button>
+      {busy && <DocumentProcessingIndicator label={t('Saving document', 'Đang lưu tài liệu')} />}
+      {!!error && <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>{error}</Text>}
+      </KeyboardSafeDialog>
+      <KeyboardSafeDialog visible={fileAccess !== null} busy={false} placement="bottom" onClose={() => setFileAccess(null)}
+        actionsLayout="row" actions={<>
+          <Button onPress={() => setFileAccess(null)}>{t('Cancel', 'Hủy')}</Button>
+          <Button mode="contained" contentStyle={{ minHeight: 48 }} onPress={() => {
+            const access = fileAccess;
+            setFileAccess(null);
+            if (access === 'resume') picker.current?.resume();
+            else if (access === 'choose') picker.current?.open();
+          }}>{t('Continue to file picker', 'Mở trình chọn tệp')}</Button>
+        </>}>
+        <Text accessibilityRole="header" variant="titleLarge">{t('Allow access to selected files?', 'Cho phép đọc tệp đã chọn?')}</Text>
+        <Text>{t('Lens reads only the file you choose and processes it on this device.',
+          'Lens chỉ đọc tệp bạn chọn và xử lý ngay trên máy.')}</Text>
+      </KeyboardSafeDialog>
+      {!!notice && <Text accessibilityLiveRegion="polite">{notice}</Text>}
+      {uploadingCalendarDocumentId && <DocumentProcessingIndicator label={t('Sending pages for a calendar draft', 'Đang gửi nội dung để tạo bản nháp lịch')} />}
+      {!!error && !pasteOpen && !showOptions && readerTab !== 'use' && (!inlineLibrary || screen !== 'reader') && <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
+        <Text style={{ color: theme.colors.error }}>{error}</Text>
+        {snapshot?.service !== service && <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(load)}>{t('Reload', 'Tải lại')}</Button>}
+      </View>}
+      <View style={inlineLibrary || screen === 'library' ? undefined : { display: 'none' }}>
+        {cloudOverview ? cloudOverview(renderCompleted, completedDocuments.length > 0, openDocument) : <>
+          <Text accessibilityRole="header" variant="titleMedium">{t('Files on this device', 'Tệp trên máy')}</Text>
+          {renderCompleted(new Set())}
+          {snapshot?.service === service && completedDocuments.length === 0 && !error && <Text>{t('No files yet.', 'Chưa có tệp nào.')}</Text>}
+        </>}
+      </View>
+      {!inlineLibrary && reader}
     </ScrollView>
+    {!inlineLibrary && readerActions}
+    {inlineLibrary && screen === 'reader' && selected && readerTab !== 'use' && <KeyboardSafeDialog visible busy={busy} onClose={goBack}
+      actions={readerActions} actionsLayout="row">
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Text accessibilityRole="header" variant="titleLarge" style={{ flex: 1 }}>{selected.name}</Text>
+        <IconButton icon="close" accessibilityLabel={t('Close document', 'Đóng tài liệu')} onPress={goBack} disabled={busy} />
+      </View>
+      {!!error && !showOptions && <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>{error}</Text>}
+      {reader}
+    </KeyboardSafeDialog>}
+    {useDialog}
   </KeyboardAvoidingView>;
 }

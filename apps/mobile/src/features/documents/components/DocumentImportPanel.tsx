@@ -1,13 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
+import { surfaceDepth } from '../../../shared/components/surface-depth';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { View } from 'react-native';
-import { ActivityIndicator, Button, Text, useTheme } from 'react-native-paper';
+import { IconButton, ProgressBar, Text, useTheme } from 'react-native-paper';
+import { Button } from '../../../shared/components/DepthControls';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { DocumentError } from '../types/document.types';
 import type { DocumentImportController, ImportItem, PickedFile } from '../services/document-import-controller';
+import { KeyboardSafeDialog } from '../../../shared/components/KeyboardSafeDialog';
+import { DocumentFileIcon } from './DocumentFileIcon';
+import { DocumentProcessingIndicator } from './DocumentProcessingIndicator';
+
+export type ImportFile = Omit<PickedFile, 'kind'> & { kind: PickedFile['kind'] | 'docx' | 'markdown' | 'text' };
 
 export interface DocumentImportTools {
   /** System picker only; cancellation returns []. Never uploads files. */
-  pickFiles(): Promise<PickedFile[]>;
+  pickFiles(single?: boolean): Promise<ImportFile[]>;
+  readText?(file: ImportFile): Promise<string>;
+  releaseFile?(uri: string): Promise<void>;
   /** A controller bound to the current owner, local storage and native source. */
   createController(onChange: (items: ImportItem[]) => void): Pick<DocumentImportController, 'importAll' | 'resume' | 'cancel'>;
 }
@@ -19,16 +28,20 @@ export interface DocumentImportPanelProps {
   onSettled(): void;
   /** Saved, non-running document selected from local history after recovery/restart. */
   resumeDocument?: { documentId: string; version: number; name: string; pagesDone: number; pageCount: number } | null;
+  saveText?(file: ImportFile, text: string): Promise<void>;
+  pickerRef?: Ref<{ open(): void; resume(): void }>;
 }
 
 /** Foreground local extraction. Resumption is explicit and keeps original file/checkpoint IDs. */
-export function DocumentImportPanel({ tools, scope, onSettled, resumeDocument }: DocumentImportPanelProps) {
+export function DocumentImportPanel({ tools, scope, onSettled, resumeDocument, pickerRef, saveText }: DocumentImportPanelProps) {
   const { t } = usePreferences();
   const theme = useTheme();
   const [items, setItems] = useState<ImportItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState('');
+  const [selection, setSelection] = useState<ImportFile | null>(null);
+  const selecting = useRef(false);
   const generation = useRef(0);
   const lock = useRef(false);
   const stopRequested = useRef(false);
@@ -43,6 +56,8 @@ export function DocumentImportPanel({ tools, scope, onSettled, resumeDocument }:
     const version = ++generation.current;
     files.current = [];
     lock.current = false;
+    selecting.current = false;
+    setSelection(null);
     setItems([]); setBusy(false); setStopping(false); setError('');
     try {
       controller.current = tools.createController((changes) => {
@@ -78,8 +93,65 @@ export function DocumentImportPanel({ tools, scope, onSettled, resumeDocument }:
     }
   };
 
+  const release = (batch: ImportFile[]) => {
+    for (const file of batch) void tools.releaseFile?.(file.uri).catch(() => undefined);
+  };
+  const reviewFiles = async () => {
+    if (selecting.current || lock.current) return;
+    const version = generation.current;
+    selecting.current = true;
+    setError('');
+    try {
+      const picked = await tools.pickFiles(true);
+      if (generation.current !== version) { release(picked); return; }
+      if (!picked.length) return;
+      if (picked.length !== 1) {
+        release(picked);
+        setError(t('Choose one file at a time.', 'Chọn một tệp mỗi lần.'));
+        return;
+      }
+      if (selection) release([selection]);
+      setSelection(picked[0]);
+    } catch (cause) {
+      if (generation.current === version) setError(importError(cause instanceof DocumentError ? cause.code : '', t));
+    } finally { if (generation.current === version) selecting.current = false; }
+  };
+  const closeSelection = () => {
+    if (selecting.current || lock.current) return;
+    if (selection) release([selection]);
+    setSelection(null); setError('');
+  };
+  const processSelection = () => {
+    if (!selection || selecting.current || lock.current) return;
+    const file = selection;
+    void execute(async (active, version) => {
+      const item = { fileId: file.id, name: file.name, status: 'waiting' as const, pagesDone: 0 };
+      setItems([item]);
+      try {
+        if (file.kind === 'image' || file.kind === 'pdf') {
+          const completed = await active.importAll([{ ...file, kind: file.kind }]);
+          if (generation.current !== version) return;
+          release(files.current);
+          files.current = completed[0]?.status === 'ready' ? [] : [{ ...file, kind: file.kind }];
+          if (!files.current.length) release([file]);
+        } else {
+          if (!tools.readText || !saveText) throw new DocumentError('UNSUPPORTED_TYPE');
+          const content = await tools.readText(file);
+          if (generation.current !== version) return;
+          await saveText(file, content);
+          if (generation.current !== version) return;
+          release([file]);
+          setItems([]);
+        }
+        setSelection(null);
+      } catch (cause) {
+        if (generation.current === version) setItems([]);
+        throw cause;
+      }
+    });
+  };
   const pick = () => execute(async (active, version) => {
-    const picked = await tools.pickFiles();
+    const picked = (await tools.pickFiles()).filter((file): file is PickedFile => file.kind === 'pdf' || file.kind === 'image');
     if (generation.current !== version || stopRequested.current || picked.length === 0) return;
     // Keep the last valid batch if admission fails before the first controller notification.
     const previousFiles = files.current;
@@ -103,7 +175,7 @@ export function DocumentImportPanel({ tools, scope, onSettled, resumeDocument }:
   const resumeSaved = () => execute(async (active, version) => {
     const target = resumeDocument;
     if (!target) return;
-    const picked = await tools.pickFiles();
+    const picked = (await tools.pickFiles()).filter((file): file is PickedFile => file.kind === 'pdf' || file.kind === 'image');
     if (generation.current !== version || stopRequested.current || picked.length === 0 ||
       resumeTarget.current?.documentId !== target.documentId || resumeTarget.current.version !== target.version) return;
     if (picked.length !== 1) throw new DocumentError('RESUME_ONE_FILE');
@@ -113,9 +185,17 @@ export function DocumentImportPanel({ tools, scope, onSettled, resumeDocument }:
     await active.resume(files.current[0], target.documentId);
   });
 
+  useImperativeHandle(pickerRef, () => ({ open: () => void reviewFiles(), resume: () => void resumeSaved() }));
+  const activeItems = items.filter(item => item.status !== 'ready');
+  const showProgress = !!pickerRef && busy && (selection !== null || items.length > 0);
+  const progressItems = items.length ? items : [];
+  const count = progressItems.length;
+  const progress = count ? progressItems.reduce((total, item) => total + (item.status === 'ready' ? 1 : item.pagesDone / (item.pageCount || 1)), 0) / count : 0;
+  if (pickerRef && !selection && !busy && !error && !activeItems.length) return null;
+
   return <View style={{ gap: 12 }}>
-    <Text variant="titleMedium">{t('Import PDF or images', 'Nhập PDF hoặc ảnh')}</Text>
-    <Text>{t('Up to 3 files · 25 MB · 50 PDF pages. Processed on device.', 'Tối đa 3 tệp · 25 MB · 50 trang PDF. Xử lý trên máy.')}</Text>
+    {!pickerRef && <>
+    <Text variant="bodyMedium">{t('PDF or images. Up to 3 files, 25 MB and 50 PDF pages per file.', 'PDF hoặc ảnh. Tối đa 3 tệp, 25 MB và 50 trang PDF mỗi tệp.')}</Text>
     <Button mode="contained-tonal" contentStyle={{ minHeight: 48 }} disabled={busy || !controller.current} onPress={() => void pick()}>
       {t('Choose files', 'Chọn tệp')}
     </Button>
@@ -125,15 +205,47 @@ export function DocumentImportPanel({ tools, scope, onSettled, resumeDocument }:
         {t('Choose original file', 'Chọn tệp gốc')}
       </Button>
     </View>}
-    {busy && <ActivityIndicator accessibilityLabel={t('Importing', 'Đang nhập')} />}
-    {busy && <Button contentStyle={{ minHeight: 48 }} disabled={stopping} onPress={() => {
+    </>}
+    {pickerRef && <KeyboardSafeDialog visible={selection !== null || showProgress} busy={busy}
+      onClose={closeSelection} actionsLayout="row"
+      actions={showProgress ? null : <>
+        <Button onPress={closeSelection}>{t('Cancel', 'Hủy')}</Button>
+        <Button mode="contained" disabled={!selection} onPress={processSelection}>{t('Confirm and process', 'Xác nhận xử lý')}</Button>
+      </>}>
+      <Text accessibilityRole="header" variant="titleLarge">{t('Selected file', 'Tệp đã chọn')}</Text>
+      {showProgress ? <>
+        <View style={{ alignItems: 'center' }}>
+          <DocumentProcessingIndicator compact label={t('Processing file', 'Đang xử lý tệp')} />
+        </View>
+        <ProgressBar indeterminate={!progressItems.some(item => item.pageCount)} progress={progress}
+          accessibilityRole="progressbar" accessibilityLabel={t('File processing progress', 'Tiến độ xử lý tệp')}
+          accessibilityValue={progressItems.some(item => item.pageCount) ? { min: 0, max: 100, now: Math.floor(progress * 100) } : undefined} />
+        <Text>{selection?.name ?? items[0]?.name}</Text>
+      </> : <>
+        {!!error && <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>{error}</Text>}
+        {selection && <View style={{ ...surfaceDepth(theme.dark, 'card'), paddingLeft: 12, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>
+          <DocumentFileIcon kind={selection.kind} />
+          <Text variant="titleSmall" style={{ flex: 1 }} numberOfLines={2}>{selection.name}</Text>
+          <IconButton icon="close" style={{ width: 48, height: 48, margin: 0 }}
+            accessibilityLabel={t(`Remove ${selection.name}`, `Bỏ ${selection.name}`)} onPress={closeSelection} />
+        </View>}
+        <Button icon="file-upload-outline" contentStyle={{ minHeight: 48 }}
+          style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: theme.colors.outline, borderRadius: 12 }}
+          onPress={() => void reviewFiles()}>{t('Replace', 'Thay tệp')}</Button>
+      </>}
+    </KeyboardSafeDialog>}
+    {!pickerRef && busy && <DocumentProcessingIndicator label={t('Processing files', 'Đang xử lý tệp')} />}
+    {!pickerRef && busy && <Button contentStyle={{ minHeight: 48 }} disabled={stopping} onPress={() => {
       stopRequested.current = true; setStopping(true); controller.current?.cancel();
     }}>{t('Stop after this page', 'Dừng sau trang này')}</Button>}
-    {stopping && <Text accessibilityLiveRegion="polite">{t('Stopping · pages are kept.', 'Đang dừng · giữ các trang đã xử lý.')}</Text>}
-    {!!error && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{error}</Text>}
-    {items.map((item) => <View key={item.fileId} style={{ padding: 12, gap: 8, borderRadius: 12, backgroundColor: theme.colors.surface }}>
+    {!pickerRef && stopping && <Text accessibilityLiveRegion="polite">{t('Stopping. Saved pages are kept.', 'Đang dừng. Các trang đã lưu vẫn được giữ.')}</Text>}
+    {!!error && !selection && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{error}</Text>}
+    {(!pickerRef ? items : busy ? [] : activeItems).map((item) => <View key={item.fileId} style={{ ...surfaceDepth(theme.dark, 'card'), padding: 12, gap: 8, borderRadius: 12, backgroundColor: theme.colors.surface }}>
       <Text variant="titleSmall">{item.name}</Text>
       <Text accessibilityLiveRegion="polite">{importStatus(item, t)}</Text>
+      {item.status === 'processing' && !!item.pageCount && <ProgressBar progress={Math.min(1, item.pagesDone / item.pageCount)}
+        accessibilityRole="progressbar" accessibilityLabel={item.name}
+        accessibilityValue={{ min: 0, max: item.pageCount, now: Math.min(item.pagesDone, item.pageCount) }} />}
       <Text>{t(`Saved pages: ${item.pagesDone}${item.pageCount ? `/${item.pageCount}` : ''}`, `Trang đã lưu: ${item.pagesDone}${item.pageCount ? `/${item.pageCount}` : ''}`)}</Text>
       {!!item.errorCode && <Text style={{ color: theme.colors.error }}>{importError(item.errorCode, t)}</Text>}
       {item.status !== 'ready' && item.status !== 'processing' && <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void resume(item)}>
@@ -142,6 +254,7 @@ export function DocumentImportPanel({ tools, scope, onSettled, resumeDocument }:
     </View>)}
   </View>;
 }
+
 
 type Translate = (...copy: readonly string[]) => string;
 
@@ -161,8 +274,10 @@ function importError(code: string, t: Translate): string {
   switch (code) {
     case 'RESUME_ONE_FILE': return t('Choose only the original file.', 'Chỉ chọn đúng tệp gốc.');
     case 'ATTACHMENTS_INVALID': case 'DUPLICATE_ATTACHMENT': return t('Check file count, size and page limits.', 'Kiểm tra số tệp, dung lượng và số trang.');
+    case 'UNSUPPORTED_TYPE': return t('Choose a PDF, DOCX, MD, TXT or supported image.', 'Chọn PDF, DOCX, MD, TXT hoặc ảnh được hỗ trợ.');
+    case 'TEXT_TOO_LONG': return t('Text exceeds 50,000 characters.', 'Văn bản vượt quá 50.000 ký tự.');
     case 'DISK_FULL': return t('Not enough storage.', 'Không đủ bộ nhớ.');
-    case 'OUT_OF_MEMORY': return t('Not enough RAM. Close other apps.', 'Thiếu RAM, hãy đóng bớt app.');
+    case 'OUT_OF_MEMORY': return t('Not enough RAM. Close other apps.', 'Thiếu RAM. Hãy đóng bớt ứng dụng.');
     case 'DEVICE_PAUSED': return t('Paused due to device state. Continue when ready.', 'Tạm dừng do trạng thái máy. Tiếp tục khi sẵn sàng.');
     case 'SOURCE_CHANGED': case 'SOURCE_UNAVAILABLE': return t('Original file changed or missing. Choose it again.', 'Tệp gốc đã đổi hoặc mất, hãy chọn lại.');
     case 'CANCELLED': return t('Stopped. Tap continue when ready.', 'Đã dừng. Bấm tiếp tục khi sẵn sàng.');

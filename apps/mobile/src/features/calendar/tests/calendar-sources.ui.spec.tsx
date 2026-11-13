@@ -1,7 +1,7 @@
 import React from 'react';
 import * as Native from 'react-native';
 import { act, render, screen, fireEvent, within } from '@testing-library/react-native';
-import { MD3DarkTheme, PaperProvider } from 'react-native-paper';
+import { MD3DarkTheme, MD3LightTheme, PaperProvider } from 'react-native-paper';
 import { CalendarScreen } from '../screens/CalendarScreen';
 import { DeviceCalendarSelection } from '../components/DeviceCalendarSelection';
 import { CreateDestinations } from '../components/CreateDestinations';
@@ -10,7 +10,7 @@ jest.mock('../hooks/useCalendar', () => ({ useCalendar: () => mockGoogle }));
 jest.mock('../hooks/useDeviceCalendar', () => ({ useDeviceCalendar: () => mockDevice }));
 jest.mock('../hooks/useCalendarSource', () => ({ useCalendarSource: () => {
   const [source, update] = require('react').useState(mockInitialSource);
-  return { source, sourceError: null, setSource: async (next: string) => { update(next); return true; } };
+  return { source, sourceReady: true, sourceError: null, setSource: async (next: string) => { update(next); return true; } };
 } }));
 jest.mock('../../../shared/preferences/PreferencesProvider', () => ({ usePreferences: () => ({ language: mockLanguage, effectiveTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone, t: (en: string, vi: string) => mockLanguage === 'vi' ? vi : en }) }));
 jest.mock('../../../shared/components/AppIcon', () => ({ AppIcon: () => null }));
@@ -26,6 +26,19 @@ const mockGoogle: any = { status: { status: 'connected', calendarId: 'google-1',
 const mockDevice: any = { binding: null, options: [], events: [], busy: false, error: null, updatedAt: null, restored: true,
   refresh: jest.fn(), showCalendars: jest.fn(), select: jest.fn(), disconnect: jest.fn(), submit: jest.fn() };
 const show = (dark = false) => render(<PaperProvider theme={dark ? MD3DarkTheme : undefined} settings={{ icon: () => null }}><CalendarScreen /></PaperProvider>);
+it('waits for Google connection status before offering to add a calendar', async () => {
+  const status = mockGoogle.status;
+  try {
+    mockGoogle.status = null;
+    const view = await show();
+    expect(screen.getByLabelText('Loading calendar')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Choose calendar' })).toBeNull();
+    mockGoogle.status = status;
+    await view.rerender(<PaperProvider settings={{ icon: () => null }}><CalendarScreen /></PaperProvider>);
+    expect(screen.getByRole('button', { name: 'Create task' })).toBeTruthy();
+  } finally { mockGoogle.status = status; }
+});
 it('opens a chatbot proposal as editable calendar review without creating an event', async () => {
   const consumed = jest.fn();
   await render(<PaperProvider settings={{ icon: () => null }}><CalendarScreen externalReview={{ version: 2,
@@ -34,6 +47,17 @@ it('opens a chatbot proposal as editable calendar review without creating an eve
   expect(screen.getByLabelText('Title')).toHaveDisplayValue('Synthetic proposed meeting');
   expect(screen.getByRole('button', { name: 'Confirm and create' })).toBeTruthy(); expect(consumed).toHaveBeenCalled();
   expect(mockGoogle.submit).not.toHaveBeenCalled(); expect(mockDevice.submit).not.toHaveBeenCalled();
+});
+it('uses the Calendar pickers for a document draft with missing dates', async () => {
+  await render(<PaperProvider settings={{ icon: () => null }}><CalendarScreen externalReview={{
+    source: 'document', requestId: '8ff68d83-3448-412b-8cb8-d1a01bbfc2ad',
+    draft: { title: 'Draft from document', date: '', endDate: '', allDay: false, start: '09:00', end: '10:00' },
+  }} /></PaperProvider>);
+  expect(screen.getByLabelText('Title')).toHaveDisplayValue('Draft from document');
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose start date' }));
+  expect(screen.getByText('Choose date')).toBeTruthy();
+  expect(mockGoogle.submit).not.toHaveBeenCalled();
+  expect(mockDevice.submit).not.toHaveBeenCalled();
 });
 it('keeps returning-account decisions compact with X instead of duplicate email, settings and footer Close', async () => {
   mockInitialSource = 'device'; mockDevice.binding = accountOne;
@@ -233,7 +257,7 @@ it.each(['en', 'vi'])('uses honest compact local/unknown account fallbacks witho
 });
 it('renders refresh as compact orange white text with ten-point corners', async () => {
   await show();
-  expect(screen.getByRole('button', { name: 'Refresh calendar' })).toHaveStyle({ borderRadius: 10, backgroundColor: '#C14B12' });
+  expect(screen.getByRole('button', { name: 'Refresh calendar' })).toHaveStyle({ borderRadius: 10, backgroundColor: '#A43705' });
 });
 it('closes the color overlay by X or outside without losing date/title or sending a write', async () => {
   await show(true); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
@@ -491,7 +515,7 @@ it('shows the chosen blue as a visible tint on a device event card instead of th
   mockDevice.binding = { id: '42', identity: 'a'.repeat(64), name: 'Phone', timezone: 'UTC', writable: true };
   mockDevice.events = [{ id: 'blue-event', nativeId: '5', title: 'Blue task', date: new Date().toLocaleDateString('en-CA'), endDate: new Date().toLocaleDateString('en-CA'), start: '09:00', end: '10:00', color: '#039BE5', colorKey: 'blue' }];
   await show();
-  expect(screen.getByRole('button', { name: 'Blue task, 09:00, View details' })).toHaveStyle({ backgroundColor: '#039BE514', borderLeftColor: '#039BE5' });
+  expect(screen.getByRole('button', { name: 'Blue task, 09:00, View details' })).toHaveStyle({ backgroundColor: MD3LightTheme.colors.surface, borderLeftColor: '#039BE5' });
 });
 it('keeps automatic sync silent and removes the cooldown countdown without hiding events', async () => {
   mockGoogle.syncing = true; mockGoogle.busy = true; mockGoogle.syncCooldown = true;
@@ -929,6 +953,7 @@ it('keeps the device summary concise and retains account/calendar names inside t
   await show();
   expect(screen.getByRole('button', { name: 'Lịch trên máy' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Lịch trên máy - Work' })).toBeNull();
+  expect(screen.getByText('Tạo công việc')).toBeVisible();
   await fireEvent.press(screen.getByRole('button', { name: 'Tạo công việc' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Lưu vào lịch' }));
   expect(screen.getByRole('checkbox', { name: 'Tạo trong tài khoản one@example.com' })).toBeChecked();
@@ -1047,4 +1072,22 @@ it('loads the true master anchor before editing an entire series from a later oc
   await fireEvent.press(screen.getByRole('button', { name: 'Confirm changes' }));
   expect(screen.queryByRole('button', { name: 'Custom…' })).toBeNull();
   expect(mockGoogle.submit).toHaveBeenCalledWith(expect.objectContaining({ eventId: 'master', etag: 'master-etag', date: '2026-01-01', scope: 'series', recurrence: { frequency: 'daily', interval: 2, count: 3 } }));
+});
+
+it('shows the saved Google reminder in the edit form and lets the user turn it off', async () => {
+  const date = new Date().toLocaleDateString('en-CA');
+  mockGoogle.events = [{ id: 'with-reminder', title: 'Reminder meeting', date, endDate: date,
+    start: '09:00', end: '10:00', editable: true, etag: 'v1', reminderMinutes: 15 }];
+  await show();
+  await fireEvent.press(screen.getByRole('button', { name: /Reminder meeting, 09:00/ }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit' }));
+  expect(screen.getByText('15 min before')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Set a reminder' }));
+  expect(screen.getByRole('checkbox', { name: 'Set a reminder', checked: false })).toBeTruthy();
+  expect(screen.queryByText('15 min before')).toBeNull();
+  expect(screen.queryByText('Keep existing setting')).toBeNull();
+  expect(screen.queryByText('Turn off reminders')).toBeNull();
+  expect(screen.queryByText('Reminders will be off')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Confirm changes' }));
+  expect(mockGoogle.submit).toHaveBeenCalledWith(expect.objectContaining({ eventId: 'with-reminder', reminderMinutes: null }));
 });

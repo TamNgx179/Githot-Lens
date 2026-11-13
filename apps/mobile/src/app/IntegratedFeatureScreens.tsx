@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, View } from 'react-native';
-import { ActivityIndicator, Button, Text } from 'react-native-paper';
+import { ActivityIndicator, Text } from 'react-native-paper';
+import { Button } from '../shared/components/DepthControls';
 import { randomUUID } from 'expo-crypto';
 import * as Picker from 'expo-document-picker';
 import { deleteAsync } from 'expo-file-system/legacy';

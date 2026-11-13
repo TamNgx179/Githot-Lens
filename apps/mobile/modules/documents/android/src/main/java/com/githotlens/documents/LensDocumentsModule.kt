@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.StatFs
+import android.util.Xml
 import androidx.exifinterface.media.ExifInterface
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
@@ -26,6 +27,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.zip.ZipFile
+import org.xmlpull.v1.XmlPullParser
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
@@ -76,18 +79,19 @@ class LensDocumentsModule : Module() {
 
     AsyncFunction("inspect") { uri: String, taskId: String -> inspect(uri, taskId) }
 
+    AsyncFunction("readWordText") { uri: String -> readWordText(uri) }
+
     AsyncFunction("extractPage") { taskId: String, page: Int, maxLongEdge: Int, maxPixels: Int ->
       extractPage(taskId, page, maxLongEdge, maxPixels)
     }
 
     Function("cancel") { taskId: String ->
-      if (isValidTaskId(taskId)) cancelled.add(taskId)
+      cancelTask(taskId)
       Unit
     }
 
     AsyncFunction("release") { taskId: String ->
-      tasks.remove(taskId)?.file?.delete()
-      cancelled.remove(taskId)
+      releaseTask(taskId)
       Unit
     }
 
@@ -95,6 +99,49 @@ class LensDocumentsModule : Module() {
       for (task in tasks.values) task.file.delete()
       tasks.clear()
       cancelled.clear()
+    }
+  }
+
+  private fun readWordText(uri: String): String {
+    val parsed = Uri.parse(uri)
+    if (parsed.scheme != "file") throw LensDocumentsException("INVALID_URI")
+    val source = File(parsed.path ?: throw LensDocumentsException("INVALID_URI")).canonicalFile
+    if (!source.toPath().startsWith(context.cacheDir.canonicalFile.toPath())) throw LensDocumentsException("INVALID_URI")
+    if (!source.isFile || source.length() > MAX_SOURCE_BYTES) throw LensDocumentsException("FILE_TOO_LARGE")
+    return ZipFile(source).use { zip ->
+      val entry = zip.getEntry("word/document.xml") ?: throw LensDocumentsException("UNSUPPORTED_TYPE")
+      val maxXmlBytes = 2_000_000
+      val xml = zip.getInputStream(entry).use { input ->
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+          val count = input.read(buffer)
+          if (count < 0) break
+          if (output.size() + count > maxXmlBytes) throw LensDocumentsException("TEXT_TOO_LONG")
+          output.write(buffer, 0, count)
+        }
+        output.toByteArray()
+      }
+      val parser = Xml.newPullParser()
+      parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
+      parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
+      parser.setInput(xml.inputStream(), null)
+      val text = StringBuilder()
+      val wordNamespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+      val strictNamespace = "http://purl.oclc.org/ooxml/wordprocessingml/main"
+      while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+        if (parser.namespace == wordNamespace || parser.namespace == strictNamespace) {
+          if (parser.eventType == XmlPullParser.START_TAG) when (parser.name) {
+            "t" -> text.append(parser.nextText())
+            "tab" -> text.append('\t')
+            "br" -> text.append('\n')
+          }
+          if (parser.eventType == XmlPullParser.END_TAG && parser.name == "p") text.append('\n')
+          if (text.length > 50_000) throw LensDocumentsException("TEXT_TOO_LONG")
+        }
+        parser.next()
+      }
+      text.toString().trim()
     }
   }
 
@@ -154,12 +201,19 @@ class LensDocumentsModule : Module() {
 
   // --- Inspect ---------------------------------------------------------------------------------
 
-  private fun inspect(uri: String, taskId: String): Map<String, Any> {
+  internal fun cancelTask(taskId: String) { if (isValidTaskId(taskId)) cancelled.add(taskId) }
+
+  internal fun releaseTask(taskId: String) {
+    tasks.remove(taskId)?.file?.delete()
+    cancelled.remove(taskId)
+  }
+
+  internal fun inspect(uri: String, taskId: String, sourceContext: Context = context): Map<String, Any> {
     if (!isValidTaskId(taskId)) throw LensDocumentsException("INVALID_TASK")
     if (tasks.containsKey(taskId)) throw LensDocumentsException("TASK_EXISTS")
     val parsed = Uri.parse(uri)
     if (parsed.scheme != "content" && parsed.scheme != "file") throw LensDocumentsException("INVALID_URI")
-    val dir = File(context.cacheDir, "lens-documents").apply { mkdirs() }
+    val dir = File(sourceContext.cacheDir, "lens-documents").apply { mkdirs() }
     // Refuse before copying when the copy itself could fill the device (E-13/E-66).
     if (StatFs(dir.path).availableBytes < MAX_SOURCE_BYTES + DISK_RESERVE_BYTES) throw LensDocumentsException("DISK_FULL")
     val target = File(dir, "$taskId.bin")
@@ -168,7 +222,7 @@ class LensDocumentsModule : Module() {
     var headerLength = 0
     var size = 0L
     try {
-      val input = context.contentResolver.openInputStream(parsed) ?: throw LensDocumentsException("SOURCE_UNREADABLE")
+      val input = sourceContext.contentResolver.openInputStream(parsed) ?: throw LensDocumentsException("SOURCE_UNREADABLE")
       input.use { stream ->
         target.outputStream().use { output ->
           val buffer = ByteArray(64 * 1024)
@@ -245,12 +299,12 @@ class LensDocumentsModule : Module() {
 
   // --- Extract ---------------------------------------------------------------------------------
 
-  private fun extractPage(taskId: String, page: Int, maxLongEdge: Int, maxPixels: Int): Map<String, Any> {
+  internal fun extractPage(taskId: String, page: Int, maxLongEdge: Int, maxPixels: Int, sourceContext: Context = context): Map<String, Any> {
     val task = tasks[taskId] ?: throw LensDocumentsException("TASK_NOT_FOUND")
     if (page < 1 || page > task.pageCount) throw LensDocumentsException("INVALID_PAGE")
     if (maxLongEdge !in 256..4096 || maxPixels !in 65_536..MAX_RENDER_PIXELS) throw LensDocumentsException("INVALID_POLICY")
     checkCancelled(taskId)
-    if (context.cacheDir.usableSpace < DISK_RESERVE_BYTES) throw LensDocumentsException("DISK_FULL")
+    if (sourceContext.cacheDir.usableSpace < DISK_RESERVE_BYTES) throw LensDocumentsException("DISK_FULL")
     // API 35 reads original text without allocating a page bitmap. Older devices and scans
     // retain the existing bounded OCR path. Never merge OCR with text from the same page.
     if (task.kind == "pdf" && Build.VERSION.SDK_INT >= 35) {
@@ -296,7 +350,7 @@ class LensDocumentsModule : Module() {
       }
     }
 
-  private fun renderPdfPage(file: File, page: Int, maxLongEdge: Int, maxPixels: Int): Bitmap =
+  internal fun renderPdfPage(file: File, page: Int, maxLongEdge: Int, maxPixels: Int): Bitmap =
     openRenderer(file).use { renderer ->
       if (page > renderer.pageCount) throw LensDocumentsException("INVALID_PAGE")
       renderer.openPage(page - 1).use { pdfPage ->

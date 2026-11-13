@@ -255,7 +255,8 @@ export function useCalendar(selected: string, enabled = true) {
     }
   });
   const week = weekDates(selected)[0];
-  useEffect(() => { receipts.current.clear(); setEvents([]); cachedVersion.current = ''; if (focused && enabled) void refresh(false); }, [focused, enabled, week, user?.id, effectiveTimezone]);
+  useEffect(() => { receipts.current.clear(); setEvents([]); cachedVersion.current = ''; }, [enabled, week, user?.id, effectiveTimezone]);
+  useEffect(() => { if (focused && enabled) void refresh(false); }, [focused, enabled, week, user?.id, effectiveTimezone]);
   // Cache-only foreground refresh: this never requests a Google API sync per tick.
   useEffect(() => {
     if (!focused || !enabled) return;

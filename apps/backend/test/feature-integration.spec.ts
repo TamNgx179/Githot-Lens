@@ -5,6 +5,8 @@ import type { INestApplication, DynamicModule } from '@nestjs/common';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
+import { Redis } from 'ioredis';
+import { CalendarConfig } from '../src/features/calendar/calendar.config.js';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { FeatureIntegrationModule } from '../src/feature-integration.module.js';
@@ -41,15 +43,26 @@ describe('Tâm feature composition, real auth HTTP + Mongo RAG job lifecycle', (
     const config = Object.assign(new Configuration(), { mongoUri: mongo.getUri('lens_feature_test'), jwtSecret: randomBytes(48).toString('hex') });
     const original = (Reflect.getMetadata('imports', AppModule) as DynamicModule[]).find(value => value.module === FeatureIntegrationModule)!;
     const module = await Test.createTestingModule({ imports: [AppModule] }).overrideModule(original).useModule(FeatureIntegrationModule.register(true))
-      .overrideProvider(Configuration).useValue(config).overrideProvider(AI_CONFIG).useValue(readAiConfig({ NODE_ENV: 'test', AI_PROVIDER: 'fake' })).compile();
+      .overrideProvider(Configuration).useValue(config)
+      .overrideProvider(CalendarConfig).useValue(Object.assign(new CalendarConfig(), { enabled: false, redisUrl: process.env.CALENDAR_TEST_REDIS_URL }))
+      .overrideProvider(AI_CONFIG).useValue(readAiConfig({ NODE_ENV: 'test', AI_PROVIDER: 'fake' })).compile();
     app = module.createNestApplication({ logger: false }); configureApp(app, config); await app.init();
     jobs = app.get(CloudJobsService); store = app.get(RagIndexRepository);
-    app.get(DocumentJobHandlerRegistry).register(createRagIndexHandler(app.get<EmbeddingProvider>(EMBEDDING_PROVIDER), store));
+    app.get(DocumentJobHandlerRegistry).register(createRagIndexHandler(app.get<EmbeddingProvider>(EMBEDDING_PROVIDER), store), ['rag-index']);
+    const redis = new Redis(process.env.CALENDAR_TEST_REDIS_URL!);
+    try {
+      await redis.set('lens-worker:singleton', 'synthetic-integration-owner', 'PX', 45_000);
+      await redis.set('lens-worker:health', JSON.stringify({ owner: 'synthetic-integration-owner', running: true, at: Date.now(), maintenanceAgeMs: 0, purposes: ['rag-index'] }), 'PX', 30_000);
+    } finally { redis.disconnect(); }
     const account = async () => (await request(app.getHttpServer()).post('/v1/auth/register').set('X-Lens-Client', 'mobile')
       .send({ email: `integration-${randomUUID()}@example.invalid`, password }).expect(201)).body;
     owner = await account(); other = await account();
   });
-  afterAll(async () => { await app?.close(); await mongo?.stop(); delete process.env.LENS_CHAT_ENABLED; delete process.env.LENS_RAG_INDEX_ENABLED; });
+  afterAll(async () => {
+    const redis = new Redis(process.env.CALENDAR_TEST_REDIS_URL!);
+    try { await redis.del('lens-worker:singleton', 'lens-worker:health'); } finally { redis.disconnect(); }
+    await app?.close(); await mongo?.stop(); delete process.env.LENS_CHAT_ENABLED; delete process.env.LENS_RAG_INDEX_ENABLED;
+  });
   it('protects capabilities and chat, advertises eligible demo chat but keeps RAG quality gate off', async () => {
     await request(app.getHttpServer()).get('/v1/integrations/features').expect(401);
     await request(app.getHttpServer()).get('/v1/integrations/features/worker').expect(401);
@@ -109,8 +122,8 @@ describe('Tâm feature composition, real auth HTTP + Mongo RAG job lifecycle', (
     const registry = new DocumentJobHandlerRegistry();
     registry.register({ kind: 'rag.index', version: 1, parse: input => input, parseResult: value => value,
       async run() { return { kind: 'rag-index', documentId: 'wrong-document', version: 1, chunkCount: 1,
-        embeddingModel: 'synthetic:model', dimensions: 2, expiresAt: new Date(Date.now() + 60000).toISOString(), reused: false }; }, async cleanup() {} });
-    const isolated = new CloudJobsService(jobs.connection, registry), text = JSON.stringify(batch(owner.user.id)), input = manifest(text);
+        embeddingModel: 'synthetic:model', dimensions: 2, expiresAt: new Date(Date.now() + 60000).toISOString(), reused: false }; }, async cleanup() {} }, ['rag-index']);
+    const isolated = new CloudJobsService(jobs.connection, registry, jobs.availability), text = JSON.stringify(batch(owner.user.id)), input = manifest(text);
     const created = await isolated.create(owner.user.id, input);
     await isolated.upload(owner.user.id, created.jobId, input.files[0].fileId, Readable.from([text])); await isolated.submit(owner.user.id, created.jobId);
     await isolated.process(created.jobId, async () => {});

@@ -1,6 +1,6 @@
 /** Date navigation and confirmed draft validation, without bundled event data. */
 import { normalizeRepeat, validCalendarDate, type RepeatRule } from './calendar-options';
-export type CalendarDraft = { title: string; date: string; start: string; end: string; endDate?: string; allDay?: boolean; recurrence?: RepeatRule | null; colorKey?: string | null };
+export type CalendarDraft = { title: string; date: string; start: string; end: string; endDate?: string; allDay?: boolean; recurrence?: RepeatRule | null; colorKey?: string | null; reminderMinutes?: number | null };
 export type DraftErrors = Partial<Record<keyof CalendarDraft, 'required' | 'date' | 'time' | 'order' | 'length'>>;
 
 export function dateKey(date: Date): string {

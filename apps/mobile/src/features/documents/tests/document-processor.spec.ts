@@ -209,4 +209,24 @@ describe('foreground document processor', () => {
     pending.resolve({ page: 1, text: 'text', method: 'ocr' });
     await work;
   });
+  it.each(['OUT_OF_MEMORY', 'SOURCE_UNREADABLE', 'DISK_FULL'])('retains checkpoints and releases resources for injected %s, then resumes from persisted data', async code => {
+    const source = nativeSource(3);
+    const extract = source.extractPage;
+    source.extractPage = jest.fn(async (page, policy, signal) => {
+      if (page === 2) throw new DocumentError(code); // Controlled injection, not real resource exhaustion.
+      return extract(page, policy, signal);
+    });
+    await expect(fixture.processor.process('Synthetic failure', source)).rejects.toThrow(code);
+    const saved = await fixture.service.read('extracted');
+    expect(saved.pages).toHaveLength(1); expect(saved.nextPage).toBe(2);
+    expect(saved.errorCode).toBe(code); expect(source.release).toHaveBeenCalledTimes(1);
+    const restarted = new DocumentProcessor({ store: fixture.store, session: fixture.identity,
+      createId: () => 'unused', now: () => 5000, sampleDevice: async () => healthyDevice });
+    const reopened = nativeSource(3);
+    const result = await restarted.process('Synthetic failure', reopened, saved.id);
+    expect(result.status).toBe('ready'); expect(result.pages[0]).toEqual(saved.pages[0]);
+    expect(reopened.extractPage).toHaveBeenNthCalledWith(1, 2, expect.objectContaining({ mode: 'conservative' }), expect.any(AbortSignal));
+    expect(reopened.release).toHaveBeenCalledTimes(1);
+  });
+
 });

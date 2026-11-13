@@ -1,4 +1,4 @@
-import { Equals, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, MaxLength, Min } from 'class-validator';
+import { Equals, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min } from 'class-validator';
 export class CalendarExchangeDto {
   @IsUUID() attemptId!: string;
   @IsString() @Length(1, 4096) serverAuthCode!: string;
@@ -28,6 +28,7 @@ export class CalendarWriteDto {
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) endDate?: string;
   @IsOptional() @IsObject() recurrence?: Record<string, unknown> | null;
   @IsOptional() @IsString() @Length(1, 128) colorKey?: string | null;
+  @IsOptional() @IsInt() @Min(0) @Max(40320) reminderMinutes?: number | null;
   @IsOptional() @IsIn(['instance', 'series']) scope?: 'instance' | 'series';
   @IsOptional() @IsString() @Length(1, 64) originalStartTime?: string;
 }

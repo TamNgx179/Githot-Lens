@@ -70,3 +70,45 @@ Kiểm tra ngày 23/10/2026 trên base `68fcdf7` + working diff của nhánh nà
 Metro và máy ảo được để chạy để chủ dự án xem. Container test đã được runner tự dọn; stack local trước đó được giữ và cập nhật. Cảnh báo Gradle deprecated APIs/Expo patch update và npm báo 1 moderate vulnerability trong dependency tree của Docker build vẫn được ghi nhận; không tự nâng phiên bản hoặc chạy audit fix ngoài phạm vi.
 
 Live AI/VPS, Google writes, benchmark thiết bị thật và bài kiểm định relevance của Phát chưa nằm trong bằng chứng này. Chưa có project e2e/device automation hoàn chỉnh. Không gọi phần này là production-ready hoặc đã triển khai tính năng mới lên VPS. Trạng thái xuất bản nhánh sẽ được xác nhận riêng sau CP2; tài liệu không khẳng định đã commit/push/merge.
+
+## Bổ sung Tâm tuần 4 — Part 4 Auth/Profile (08/11/2026)
+
+STORE-RULES: reviewed. Nền `c0f0e69`, nhánh `week4-tam`. Chỉ nối vòng đời xóa tài khoản; giữ các phần tuần 4 trước đó. Chưa xuất bản/deploy bản bổ sung này.
+
+Trước đây root `authApi.deleteAccount` tự đăng xuất và dọn local ngay trong callback `SessionManager.authorized`. Vì đăng xuất đổi mã phiên, bộ kiểm tra phiên coi chính phản hồi thành công là `SESSION_CHANGED`, làm mất thông báo xác nhận. API giờ chỉ làm request; root `accountActions` điều phối chung cho Profile và đường Auth dự phòng: nhận `{ok:true}` → thông báo một lần → vô hiệu phiên → dọn dữ liệu đúng chủ sở hữu. Không nới kiểm tra phiên hay chính sách backend, không thêm Google consent/scopes.
+
+Lỗi mạng/phản hồi không xác nhận không được coi là đã xóa, không dọn local và không tự gửi lại DELETE. Cơ chế refresh đúng một lần sau 401 hiện có được giữ. Hai thao tác đồng thời dùng chung khóa. Phản hồi hoặc lỗi đến sau khi đổi tài khoản/mã phiên không được đăng xuất phiên mới hay hiện thông báo cũ. Server đã xác nhận nhưng SecureStore/SQLite lỗi thì hiển thị thông tin dọn local chưa hoàn tất, không báo thành xóa trên server thất bại.
+
+Dọn local dùng hàng đợi ghi và journal sẵn có của `LocalFeatureRuntime`, chỉ xóa documents/chat/cloud references của owner đã xác nhận; giữ owner khác, tùy chọn cài đặt và sự kiện lịch trên máy. Journal đã ghi được sẽ được xử lý khi runtime khởi tạo lại. Nếu ghi journal thất bại thì chưa có bảo đảm tự khôi phục. Nếu cùng owner đăng nhập bằng phiên mới trong lúc chờ phản hồi cũ, hoãn dọn để tránh xóa dữ liệu của phiên mới; chưa có marker bền mới cho nhánh này. Mất phản hồi mạng cũng không chứng minh server chưa xóa. Đây là các giới hạn cần lưu ý khi hỗ trợ người dùng.
+
+Kiểm tra cục bộ: `npm run mobile:check` đạt TypeScript, 77 suites logic/746 tests và 24 suites UI/310 tests; sau ba ca biên cuối, TypeScript và 7 suites logic liên quan/55 tests chạy lại đạt. Có test actual root module, SessionManager và HTTP client với biên mạng giả; SQLite thật trong bộ nhớ; UI Auth/Profile/FeedbackProvider được render, xác nhận bằng nút/text. Các ca gồm đổi phiên khi phản hồi đến muộn, chống bấm trùng, proof mật khẩu, EN/VN, thông báo còn sau khi đóng Profile, lỗi SecureStore, journal/SQLite và khôi phục runtime. Không xóa tài khoản của người dùng trên máy ảo.
+
+`npm run api:build`, backend 23 suites/391 tests với Mongo replica set và Redis kiểm thử cô lập, dev scripts 24 tests, policy 3 tests và static rules đều đạt. Không sửa backend, module AI/OCR của Thanh/Phát, env, schema, deadline hoặc CI/deploy. Thay đổi chỉ TypeScript nên không yêu cầu build native mới; kiểm thử trên đây không phải nghiệm thu xóa tài khoản thật hoặc provider/VPS.
+
+## Chốt kiểm tra tuần 4 — Part 5 (08/11/2026)
+
+Đối chiếu nhánh `week4-tam` tại `51d4d06` với phân công tuần 4: Part 5 là tổng hợp nghiệm thu và bàn giao các phần đã ghép, không thêm một tính năng ngoài phân công. Không sửa deadline hay tự đánh dấu các gate phát hành của nhóm là đạt.
+
+| Luồng | Bằng chứng hiện có | Phần cần nghiệm thu tiếp |
+| --- | --- | --- |
+| Cloud consent, admission và kết quả | Test kiểm purpose, consent, mất phản hồi create, request ID bền, checksum và trạng thái thật; UI không coi waiting/failure là thành công | API/worker/mobile cùng contract; gửi tài liệu mẫu có đồng ý, đóng/mở app rồi lấy kết quả thật |
+| Bản nháp → Calendar | Test kiểm lại nguồn/version, result hết hạn và bước chọn lịch/xác nhận; không tự lưu khi mở kết quả | Sửa tiêu đề/giờ/múi giờ/lịch đích rồi xác nhận một lần trên môi trường đã deploy |
+| Calendar sync | Backend có test mất/trùng webhook, 410 rebuild, renew/reconcile và fencing; mobile có test nguồn thiết bị và timezone | Thay đổi/xóa sự kiện mẫu bên Google, refetch; webhook HTTPS và renewal thật |
+| Auth/Profile | Part 4 đã kiểm actual root composition, đổi phiên, lỗi SecureStore/SQLite, journal và thông báo | Không dùng tài khoản người dùng để thử xóa; nếu nghiệm thu phá hủy cần tài khoản thử riêng |
+
+Giữ kết quả test đã chạy trong Part 4, không chạy lại toàn bộ chỉ để tăng số lượt: mobile 746 logic/310 UI; sau ba ca biên cuối, TypeScript và 55 tests liên quan đạt; backend 391, dev 24, policy 3/static đạt. Chạy thêm `node --test apps/worker/tests/*.spec.mjs`: 3/3 đạt, gồm process treo/exit và drain có giới hạn. Đây là bằng chứng từng lớp với biên provider được kiểm soát, chưa phải một phiên Android → VPS → provider thật xuyên suốt.
+
+Kiểm tra bổ sung gặp hai giới hạn môi trường local: `npm run admin:check` dừng ở TS2688 vì chưa cài `vite/client` (Vite/Vitest có khai báo nhưng không resolve được); tests/build Admin chưa chạy. `node --test scripts/deploy/tests/*.spec.mjs` đạt 21, lỗi 3 ca shell vì WSL không có `/bin/bash`; chưa kết luận CI Linux hoặc code deploy bị lỗi. Không sửa code/lockfile của Phát để né các kiểm tra này.
+
+Máy ảo hiện có trong Android Studio đã mở được Chat, Tài liệu/cloud, Hồ sơ và Lịch; giữ nguyên phiên/dữ liệu. Panel cloud hiện báo chưa kiểm tra/xác nhận được khả năng xử lý và hiển thị trạng thái job cũ trung thực. Lịch mở được không đồng nghĩa đã chứng minh đồng bộ thành công hoặc đã có sự kiện. Không gửi AI mới, tạo/xóa sự kiện hoặc xóa tài khoản trong lượt kiểm tra này.
+
+Chưa tạo AAB phát hành: `apps/mobile/android/app/build.gradle` vẫn dùng `signingConfigs.debug` cho release, `versionCode` hiện là 1; workflow Verify hiện kiểm source và backend image, chưa có bằng chứng build AAB ký phát hành. Giữ nguyên khóa/cấu hình ký và `release-readiness.json`; không coi APK debug là bản store. Bản này chỉ cần cập nhật JS cho các sửa Auth/Profile, không build APK/AAB lớn thêm khi chưa cần.
+
+Thứ tự nghiệm thu tiếp: merge các phần đã được duyệt trên `week4-tam` khi chủ dự án cho phép → đợi CI/deploy API và worker cùng SHA → cập nhật mobile → kiểm capabilities đúng purpose → dùng một tài liệu công khai để chạy consent → job → đóng/mở app → xem/sửa bản nháp → xác nhận lịch → kiểm thay đổi từ Google. Ghi riêng SHA, môi trường và kết quả thực tế; không đánh dấu E2E đạt nếu chỉ có test fixture hoặc readiness API. Phần Admin/deploy shell cần môi trường dependency/Linux phù hợp; ký AAB và gate store là bước riêng.
+
+## Kiểm tra trước merge (09/11/2026)
+
+- Git mô phỏng ghép `week4-tam` (`51d4d06`) với `origin/main` (`3ef332e`) thành công, không có xung đột. Phần mới từ main gồm bản sửa mount thư mục xác thực Codex vào worker và kiểm tra preflight đi kèm. Xác nhận lại worker sau khi deploy bản kết hợp vì Git chỉ kiểm tra khả năng ghép source.
+- Build thử AAB local trên `51d4d06` đạt. Gradle chạy `:app:bundleRelease -PreactNativeArchitectures=arm64-v8a` với init script local để bỏ cấu hình ký release và dùng thư mục CMake ngắn cho Google Sign-In. Lượt đầu thiếu dependency trong cache. Sau khi tải dependency, Ninja bị lặp tạo lại `build.ninja`. Lượt dùng thư mục ngắn đạt trong 2 phút 16 giây, gồm release lint. Không cần sửa Gradle của dự án để chạy lượt thử.
+- Artifact ở `apps/mobile/android/app/build/outputs/bundle/release/app-release.aab`, 34.452.211 byte, SHA-256 `e3e1a1cc92339435542cc74c906b0a4621f3eec04a48c48374eeef1192d471e7`. Kiểm tra ZIP, manifest và thư viện ARM64 đạt. AAB chưa ký và lượt build dùng cấu hình public để kiểm đóng gói, chưa kiểm Google Sign-In trên binary. Pipeline hiện có kiểm tra source, topology và build image backend. Bước xuất artifact Android từ pipeline của Phát vẫn còn. Ký phát hành thuộc mốc ký app của kế hoạch.
+- Nghiệm thu sau deploy dùng tài liệu mẫu công khai. Xác nhận cloud trả đúng kết quả khi mở lại app, bản nháp chỉ lưu khi người dùng xác nhận, và sự kiện mẫu do Google thay đổi hoặc xóa được đồng bộ về Lens.

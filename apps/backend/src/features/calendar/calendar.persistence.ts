@@ -13,7 +13,7 @@ export interface CalendarConnection {
 }
 export interface CalendarJob {
   _id: string; userId: string; generation: number; calendarId: string;
-  kind: 'sync' | 'view' | 'create' | 'edit' | 'delete' | 'watch'; state: string;
+  kind: 'sync' | 'view' | 'create' | 'edit' | 'delete' | 'watch' | 'disconnect-cleanup'; state: string;
   payload?: Record<string, any>; payloadHash?: string; eventId?: string;
   etag?: string; result?: Record<string, any>; error?: string;
   pageToken?: string; baseSyncToken?: string; snapshot: string;

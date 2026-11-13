@@ -123,8 +123,10 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
     // Only the read epoch may have changed while the system requested permission.
     return epoch.current;
   };
+  const week = weekDates(selected)[0];
+  useEffect(() => { setEvents([]); setUpdatedAt(null); }, [enabled, restored, linked, configurationVersion, week, owner, effectiveTimezone]);
   useEffect(() => {
-    ++epoch.current; setEvents([]);
+    ++epoch.current;
     if (!enabled || !focused || !restored || !linked) return;
     let timer: ReturnType<typeof setTimeout> | undefined, listener: { remove(): void } | undefined;
     let disposed = false, cycle = 0;
@@ -141,7 +143,7 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
     void attach();
     const subscription = AppState.addEventListener('change', state => { detach(); ++epoch.current; if (state === 'active') void attach(); });
     return () => { disposed = true; ++epoch.current; detach(); subscription.remove(); };
-  }, [enabled, focused, restored, linked, configurationVersion, weekDates(selected)[0], owner, effectiveTimezone]);
+  }, [enabled, focused, restored, linked, configurationVersion, week, owner, effectiveTimezone]);
   const saveSelection = (items: DeviceCalendar[], destinationId: string | null, mode: 'all' | 'filtered' = 'filtered') => run(async ticket => {
     const available = await deviceCalendar.calendars();
     const fresh = { ...validateSelection(items, destinationId, available), viewMode: mode };
@@ -262,11 +264,11 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
     submit: (input: CalendarWrite) => run(async ticket => {
       try {
         ticket = await prepareMutation(input);
-        await deviceCalendar.write(owner, input);
+        const result = await deviceCalendar.write(owner, input);
         if (ticket !== epoch.current || ownerRef.current !== owner || !current.current.enabled) return;
         try { await load(); }
         catch (cause) { if (alive.current && ticket === epoch.current) setError(deviceError(cause)); }
-        return { saved: true as const };
+        return { saved: true as const, ...(result?.reminderUnconfirmed ? { reminderUnconfirmed: true } : {}) };
       } catch (cause) {
         const code = deviceError(cause);
         if (alive.current && ticket === epoch.current) setError(code);
