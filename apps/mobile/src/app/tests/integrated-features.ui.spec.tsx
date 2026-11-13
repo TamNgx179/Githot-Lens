@@ -10,12 +10,6 @@ import type { RagIndexService } from '../../features/documents/services/rag-inde
 jest.mock('../FeatureRuntimeProvider', () => ({ useLocalFeatures: () => mockContext,
   LocalFeatureBoundary: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock('../CloudJobsPanel', () => ({ CloudJobsPanel: () => null }));
-jest.mock('../../features/calendar/screens/CalendarScreen', () => ({
-  CalendarScreen: ({ externalReview }: { externalReview: { draft: { date: string } } }) => {
-    const { Text } = require('react-native');
-    return <Text>{externalReview.draft.date}</Text>;
-  },
-}));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../../../modules/documents', () => ({ get LensDocuments() { return mockNative; } }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
@@ -73,9 +67,10 @@ it('keeps text import usable without native OCR and never converts document sele
   expect(screen.queryByRole('button', { name: 'Document options' })).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Use pages' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Draft an event' }));
-  await screen.findByText('2026-11-15');
-  expect(await chat.service.list()).toEqual([]);
-  expect(mockContext.requestCalendarDocument).not.toHaveBeenCalled();
+  await waitFor(() => expect(mockContext.requestCalendarDocument).toHaveBeenCalledTimes(1));
+  expect(mockContext.requestCalendarDocument).toHaveBeenCalledWith(expect.objectContaining({
+    text: 'Event: Team meeting\n15/11/2026 09:00-10:00',
+  }));
   expect(mockNavigate).not.toHaveBeenCalled(); expect(await chat.service.list()).toEqual([]);
   expect(mockContext.requestConsent).not.toHaveBeenCalled();
 });
