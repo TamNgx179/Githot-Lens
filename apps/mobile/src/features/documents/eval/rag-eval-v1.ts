@@ -1,9 +1,10 @@
 /**
  * AC-16 retrieval question set v1 (Thanh, week 7). Synthetic public content only: names, email and
  * dates are invented. 15 questions have an answer on exactly one page, 5 are not in the document.
- * Import the pages as one document (version 1) with default chunking: every page is one chunk, so the
- * gold source is `v1:p<page>:c1`. Running the set against the real AI/index is a separate measured run;
- * this file holds no results.
+ * Import it as ONE 3-page PDF (version 1): `node scripts/dev/rag-eval.mjs export <dir>` writes an HTML
+ * file to print to PDF. Pasted text/Markdown becomes a single page and is not valid for this set.
+ * With default chunking every page is one chunk, so the gold source is `v1:p<page>:c1`. Running the
+ * set against the real AI/index is a separate measured run; this file holds no results.
  */
 export interface RagEvalQuestion {
   id: string;
