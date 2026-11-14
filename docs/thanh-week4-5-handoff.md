@@ -62,4 +62,4 @@ Chỉ dùng `x86_64` khi thiết bị đúng kiến trúc này; điện thoại 
 
 Các ca OOM/disk/read failure ở processor dùng lỗi **được tiêm có kiểm soát**, SQLite thật và resume/checksum/checkpoint thật; không cố làm đầy bộ nhớ/ổ đĩa hoặc giả nhiệt độ thiết bị. Test đã có tiếp tục kiểm hủy, nền/foreground, đổi phiên và cold-start. Chưa nghiệm thu đầy đủ xuyên UI sau force-stop trên máy thật.
 
-**Còn chờ:** thiết bị API <=34 cho fallback thực tế; ba nhóm điện thoại vật lý; pin/nhiệt và đánh giá chất lượng OCR trên corpus đa dạng thực tế. PDF có chữ và ảnh **cùng một trang** vẫn ưu tiên text layer như hiện có, không tuyên bố đã hợp nhất OCR phần ảnh. Không đổi các mục này thành hoàn thành chỉ từ máy ảo.
+**Đổi phạm vi 14/11/2026:** đo trên điện thoại thật (API <=34, ba nhóm máy, pin/nhiệt, chất lượng OCR trên corpus thực tế) đã bỏ khỏi việc của Thanh; không còn là mục chờ. PDF có chữ và ảnh **cùng một trang** vẫn ưu tiên text layer như hiện có, không tuyên bố đã hợp nhất OCR phần ảnh. Không đổi các mục này thành hoàn thành chỉ từ máy ảo.

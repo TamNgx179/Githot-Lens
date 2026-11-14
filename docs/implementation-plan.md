@@ -208,7 +208,7 @@ Tâm chuẩn bị AAB từ pipeline Phát; cả bốn bàn giao evidence phần 
 | Người | Công việc | Đầu ra |
 | --- | --- | --- |
 | Tâm | Calendar reminders/unknown-write/disconnect/cache retention; cancel/delete/TTL cloud | Không ghi/nhắc trùng; OAuth revoke, cache cleanup, pagination và connection-generation race tests |
-| Thanh | Điều chỉnh DevicePolicy bằng đo RAM/pin/nhiệt/version/network; queue/recovery | Bảng đo 3 nhóm máy; pause/resume/unknown/fallback; không tự đẩy lên cloud |
+| Thanh | Điều chỉnh DevicePolicy theo RAM/pin/nhiệt/version/network; queue/recovery | Pause/resume/unknown/fallback có test; không tự đẩy lên cloud. Bảng đo 3 nhóm máy thật đã bỏ khỏi phạm vi (cập nhật 14/11/2026) |
 | Phát | CD manual/auto rollback/catalog ≤5; push dedupe/retry/invalid token/session revoke | Demo rollback và retention; push lỗi không làm job failed, không gửi phiên cũ |
 | Nam | Chuẩn bị Data safety nháp, danh sách SDK/quyền và nội dung trang privacy/support/deletion; bổ sung CLI tổng hợp kết quả JSON/CSV | Khai báo có dẫn chứng từ chủ feature/build; Phát host nội dung đã duyệt; CLI xuất tỷ lệ/P50/P95/số mẫu/unknown, tests số học và file sai; không tự thu sensor |
 
@@ -219,7 +219,7 @@ RAG: Thanh kiểm sửa/đổi tài liệu và citation UI; Phát kiểm TTL/del
 | Người | Công việc | Đầu ra |
 | --- | --- | --- |
 | Tâm | Auth/account deletion và lịch/job ownership; singleton qua deploy; ký app | Negative Auth/job/calendar tests; Google deletion gap giải quyết trước store |
-| Thanh | Document/chat injection/safety/UI accessibility/disk/OOM; khai báo dữ liệu local | Fault matrix local/chat, font lớn/keyboard/EN-VN; evidence thiết bị |
+| Thanh | Document/chat injection/safety/UI accessibility/disk/OOM; khai báo dữ liệu local | Fault matrix local/chat, font lớn/keyboard/EN-VN bằng test tự động; không yêu cầu evidence máy thật hay đo RAM (cập nhật 14/11/2026) |
 | Phát | Admin MFA/CSRF/audit; mount/post-switch/restore-failure drills, release SDK/16 KB/dependencies | CI/release checklist, rollback runbook, privacy/push/backend data map |
 | Nam | Đối chiếu policy/Data safety với bản build, URL và luồng xóa thực; sửa copy/Help của mình, kiểm EN/VN/font lớn; hoàn thiện allowlist đầu ra CLI | Ma trận khai báo–hành vi–bằng chứng và mục chưa đạt; regression tests/ảnh UI, không token/email/nội dung riêng tư; chủ dự án duyệt, Nam không tự nộp Console |
 
@@ -232,7 +232,7 @@ Không gọi test mock là nghiệm thu FCM/provider/Calendar thật; không c�
 | Người | Công việc | Đầu ra |
 | --- | --- | --- |
 | Tâm | 20 ca lịch (≥10 từ ảnh), worker crash/recovery/concurrency/TTL; 30 phiên thử | Độ đúng ≥18/20, 100% ghi có xác nhận; worker evidence và 30 phiên |
-| Thanh | 20 câu hỏi/OCR/PDF, so adaptive với cấu hình cố định; 30 phiên thử | ≥18/20 chat hoàn tất; thời gian/RAM/pin/dữ liệu gửi theo cùng điều kiện |
+| Thanh | Bộ 20 câu hỏi/đáp án/đoạn chuẩn và hàm chấm AC-16; OCR/PDF; 30 phiên thử | Dataset + scorer có test. So adaptive/cố định đo RAM/pin trên máy thật đã bỏ khỏi phạm vi (cập nhật 14/11/2026) |
 | Phát | Provider budget/FCM delivery/admin/CI/CD/retention; 30 phiên thử | Chi phí/delivery/health/rollback evidence, ≤5 image và 30 phiên |
 | Nam | Chạy10 phiên độc lập; tổng hợp số liệu bằng CLI, quay video; kiểm hướng dẫn/FAQ/policy khớp demo, ghi lỗi và giới hạn | Tổng nhóm100 phiên không đếm trùng; bảng tỷ lệ/latency có mẫu số và measurement IDs; video không PII; policy thay đổi phải review lại, không nghiệm thu kỹ thuật thay chủ feature |
 
@@ -245,7 +245,7 @@ Mục tiêu tổng ≥100 phiên trên 3 nhóm máy, ≥98% không crash; địn
 | Người | Công việc | Đầu ra |
 | --- | --- | --- |
 | Tâm | Khóa Auth/Profile/lịch/job/worker, root wiring và AAB | Source/test/video lịch-worker-auth; build đã ký, cấu hình/giới hạn |
-| Thanh | Khóa chat/local documents/device policy, video các ca lỗi | Source/test/video OCR-chat-adaptive, dataset và kết quả đo |
+| Thanh | Khóa chat/local documents/device policy, video các ca lỗi | Source/test/video OCR-chat, dataset; không bàn giao số đo RAM/pin máy thật (cập nhật 14/11/2026) |
 | Phát | Khóa AI/admin/push/CI/CD; tổng hợp build/store gate và bàn giao VPS | Source/test/video push/rollback, runbook vận hành/chi phí/trạng thái release |
 | Nam | Chốt Help/CLI/tests, bộ policy đã duyệt và hướng dẫn sử dụng/xóa/hỗ trợ; hoàn thiện báo cáo/slide/video, ma trận bằng chứng và lịch sử phiên bản | Chạy lại bảng từ dữ liệu ẩn danh; links thật được kiểm, phân biệt Draft/Approved/Published; hạn chế/ca lỗi và đóng góp code theo commit; không thêm tính năng hoặc tự công bố tuân thủ |
 
