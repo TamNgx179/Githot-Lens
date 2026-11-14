@@ -222,3 +222,42 @@ it('lets the user replace a staged file before starting extraction', async () =>
   await waitFor(() => expect([...setup.saved.values()][0]?.status).toBe('ready'));
   expect(setup.createSource).toHaveBeenCalledWith(expect.objectContaining({ name: 'replacement.pdf' }));
 });
+
+describe('damaged and disguised files (week 6 fault matrix, native errors injected)', () => {
+  it.each([
+    ['PDF_INVALID', 'The PDF is damaged or incomplete. Export it again and retry.'],
+    ['UNSUPPORTED_TYPE', 'This file type is not supported. Lens checks the real content, not only the file name. Use a PDF, DOCX, MD, TXT or image.'],
+    ['PDF_LOCKED', 'The PDF is password protected. Remove the password first.'],
+    ['EMPTY_FILE', 'The file is empty.'],
+  ])('%s from inspect shows specific copy, extracts nothing and releases the source', async (code, copy) => {
+    const setup = fixture();
+    const { DocumentError } = jest.requireActual('../types/document.types');
+    // A ".pdf" name with non-PDF bytes is reported by native byte sniffing as UNSUPPORTED_TYPE.
+    setup.createSource.mockImplementationOnce(() => ({
+      inspect: async () => { throw new DocumentError(code); },
+      extractPage: setup.extract, release: setup.release,
+    }));
+    await show(setup.tools);
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
+    await waitFor(() => expect(screen.getByText(copy)).toBeTruthy());
+    expect(setup.extract).not.toHaveBeenCalled();
+    expect(setup.release).toHaveBeenCalledTimes(1);
+    expect([...setup.saved.values()].filter((document) => document.pages.length)).toEqual([]);
+  });
+
+  it('keeps already saved pages when a later page is corrupt', async () => {
+    const setup = fixture();
+    const { DocumentError } = jest.requireActual('../types/document.types');
+    setup.extract.mockImplementation(async (page: number) => {
+      if (page === 2) throw new DocumentError('OCR_FAILED');
+      return { page, text: `Text ${page}`, method: 'ocr' as const };
+    });
+    await show(setup.tools);
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
+    await waitFor(() => expect(screen.getByText('Text recognition failed on this page. Saved pages are kept.')).toBeTruthy());
+    const [document] = setup.saved.values();
+    expect(document.pages.map((page) => page.text)).toEqual(['Text 1']);
+    expect(document.status).toBe('partial');
+    expect(setup.release).toHaveBeenCalledTimes(1);
+  });
+});

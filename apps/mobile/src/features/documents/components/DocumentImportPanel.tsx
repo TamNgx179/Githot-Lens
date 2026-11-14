@@ -270,11 +270,23 @@ function importStatus(item: ImportItem, t: Translate): string {
   }
 }
 
-function importError(code: string, t: Translate): string {
+/** User-facing copy for import failures. Exported so every native code can be checked in both languages. */
+export function importError(code: string, t: Translate): string {
   switch (code) {
     case 'RESUME_ONE_FILE': return t('Choose only the original file.', 'Chỉ chọn đúng tệp gốc.');
     case 'ATTACHMENTS_INVALID': case 'DUPLICATE_ATTACHMENT': return t('Check file count, size and page limits.', 'Kiểm tra số tệp, dung lượng và số trang.');
-    case 'UNSUPPORTED_TYPE': return t('Choose a PDF, DOCX, MD, TXT or supported image.', 'Chọn PDF, DOCX, MD, TXT hoặc ảnh được hỗ trợ.');
+    // Type is detected from the file's bytes, so a renamed file (fake extension) lands here too.
+    case 'UNSUPPORTED_TYPE': return t('This file type is not supported. Lens checks the real content, not only the file name. Use a PDF, DOCX, MD, TXT or image.', 'Không hỗ trợ loại tệp này. Lens kiểm nội dung thật, không chỉ đuôi tên tệp. Hãy dùng PDF, DOCX, MD, TXT hoặc ảnh.');
+    case 'EMPTY_FILE': return t('The file is empty.', 'Tệp trống.');
+    case 'PDF_INVALID': return t('The PDF is damaged or incomplete. Export it again and retry.', 'PDF bị hỏng hoặc không đầy đủ. Hãy xuất lại tệp rồi thử lại.');
+    case 'IMAGE_INVALID': return t('The image is damaged or cannot be read.', 'Ảnh bị hỏng hoặc không đọc được.');
+    case 'PDF_LOCKED': return t('The PDF is password protected. Remove the password first.', 'PDF có mật khẩu. Hãy gỡ mật khẩu trước.');
+    case 'FILE_TOO_LARGE': return t('File is larger than 25 MB.', 'Tệp lớn hơn 25 MB.');
+    case 'IMAGE_TOO_LARGE': return t('Image resolution is too large to process safely.', 'Ảnh có độ phân giải quá lớn để xử lý an toàn.');
+    case 'INVALID_PAGE_COUNT': return t('PDF must have 1–50 pages.', 'PDF phải có từ 1 đến 50 trang.');
+    case 'PERMISSION_DENIED': case 'SOURCE_UNREADABLE': case 'INVALID_URI': return t('Lens cannot read this file. Choose it again from the file picker.', 'Lens không đọc được tệp này. Hãy chọn lại từ trình chọn tệp.');
+    case 'OCR_TIMEOUT': case 'OCR_FAILED': return t('Text recognition failed on this page. Saved pages are kept.', 'Nhận dạng chữ trang này bị lỗi. Trang đã lưu vẫn giữ.');
+    case 'NATIVE_UNAVAILABLE': return t('File processing is not available in this app build.', 'Bản app này chưa hỗ trợ xử lý tệp.');
     case 'TEXT_TOO_LONG': return t('Text exceeds 50,000 characters.', 'Văn bản vượt quá 50.000 ký tự.');
     case 'DISK_FULL': return t('Not enough storage.', 'Không đủ bộ nhớ.');
     case 'OUT_OF_MEMORY': return t('Not enough RAM. Close other apps.', 'Thiếu RAM. Hãy đóng bớt ứng dụng.');
