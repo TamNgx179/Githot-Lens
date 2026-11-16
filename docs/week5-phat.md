@@ -6,7 +6,7 @@ Cấu hình prod hiện tại (đọc trên VPS 16/11/2026, không chứa secret
 
 | Đầu việc | Trạng thái | Bằng chứng |
 | --- | --- | --- |
-| Rollback thủ công + catalog ≤5 + dọn image | Implemented, test bằng Docker giả lập. **Chưa diễn tập trên VPS** | `scripts/deploy/deploy.mjs`, `deploy/ci-deploy.sh`, `.github/workflows/deploy.yml`; 31 test `scripts/deploy/tests` |
+| Rollback thủ công + catalog ≤5 + dọn image | Implemented; đã diễn tập CLI trên VPS prod 16/11. **Chưa diễn tập qua workflow** (cần cài lại forced command) | `scripts/deploy/deploy.mjs`, `deploy/ci-deploy.sh`, `.github/workflows/deploy.yml`; 31 test `scripts/deploy/tests` |
 | Push: thử lại, chống trùng, token hỏng/hết hạn, đăng xuất | Implemented, Mongo thật + FCM giả lập. **Chưa gửi FCM thật** (prod đang tắt FCM) | `notifications/`, `auth/security/session.service.ts`, `push-open.ts`; `phat-week5.spec.ts`, `push-policy.spec.ts` |
 | Hết quota Codex/Gemini/Groq | Implemented: cooldown dùng chung API + worker qua Redis, admin xem và mở lại | `ai/provider-gate.ts`, `ai-gateway.service.ts`, `ai-budget.ts`, `platform-admin/`; `phat-week5.spec.ts` |
 | Dọn chỉ mục RAG hết hạn / lệch model | Implemented: worker quét 5 phút/lần, admin thấy số còn chờ dọn | `rag/rag-index.store.ts`, `rag-retriever.ts`, `apps/worker/src/consumer.mjs`; `phat-week5.spec.ts` |
@@ -20,7 +20,12 @@ Cấu hình prod hiện tại (đọc trên VPS 16/11/2026, không chứa secret
 - CI: forced command thêm `rollback [image]` và `releases`, cùng regex image với `deploy`. Workflow **Deploy backend** chạy tay với `action=rollback`, `ref` để trống (bản ngay trước) hoặc SHA 40 ký tự; không build, không đổi cây code.
 - Giới hạn: rollback dùng compose của cây code hiện tại với image cũ (giống rollback tự động). Rollback không hoàn tác dữ liệu/migration. Deploy backend không đổi bản Android.
 
-Diễn tập cần làm trên VPS (chưa làm): chạy workflow `action=rollback`, xác nhận `/v1/health/readiness`, image trong admin Tình trạng, rồi deploy lại SHA mới nhất.
+### Diễn tập trên VPS prod (16/11/2026)
+
+1. 14:35:05 UTC chạy `deploy.mjs --rollback` trực tiếp trên VPS dưới user deploy: preflight PASS, kết quả `reverted` sau 14 giây, backend + worker chạy `37f3d51`, readiness công khai `ready`, catalog có dòng `kind: rollback`, `LENS_BACKEND_IMAGE` đổi theo.
+2. Chạy workflow Deploy backend với `action=deploy`, `ref=8c70e19`: candidate đạt, thay xong 14:36:57 UTC, backend + worker chạy `8c70e19`, worker 0 lần restart, readiness `ready`.
+
+Chưa diễn tập: đường `action=rollback` qua workflow. Forced command đang cài trên VPS (`/srv/githot-lens/bin/ci-deploy`, bản 23/10) chưa có verb `rollback`/`releases`; chủ máy cần cài lại từ `deploy/ci-deploy.sh` (`install -m 700`, giữ owner là user deploy) trước khi dùng workflow rollback. Chưa diễn tập ca bản đích không ready trên máy thật (chỉ có test giả lập).
 
 ## Push "kết quả sẵn sàng"
 
@@ -65,4 +70,4 @@ Diễn tập cần làm trên VPS (chưa làm): chạy workflow `action=rollback
 
 Bộ đầy đủ `npm run verify` (gồm Redis thật cho `RedisGateStore`, `cloud-jobs`, `calendar`) chạy ở CI của PR, không chạy được ở máy local trong đợt này.
 
-**Chưa có:** diễn tập rollback trên VPS; FCM + thiết bị Android thật (AC-11); consent cho provider dự phòng ở chat; MFA admin (AC-12, tuần 6). `release-readiness.json` giữ nguyên.
+**Chưa có:** rollback qua workflow (forced command trên VPS còn bản cũ); FCM + thiết bị Android thật (AC-11); consent cho provider dự phòng ở chat; MFA admin (AC-12, tuần 6). `release-readiness.json` giữ nguyên.
