@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { errorMessage, type AdminClient, type AuditItem, type Page } from '../../api/client';
 
-const ACTIONS: Record<string, string> = { 'flag.update': 'Đổi cờ', 'report.triage': 'Xử lý báo cáo', 'role.update': 'Đổi vai trò (CLI)' };
+const ACTIONS: Record<string, string> = { 'flag.update': 'Đổi cờ', 'report.triage': 'Xử lý báo cáo', 'role.update': 'Đổi vai trò (CLI)', 'ai.resume': 'Mở lại AI provider' };
 const describe = (value: Record<string, unknown>) => Object.entries(value).map(([key, item]) => `${key}=${String(item)}`).join(', ');
 
 /** Metadata-only trail (who/what/when/why); never user content. */

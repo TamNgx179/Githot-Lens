@@ -1,15 +1,29 @@
 import { useEffect, useState } from 'react';
-import { errorMessage, type AdminClient, type AdminStatus } from '../../api/client';
+import { errorMessage, type AdminClient, type AdminStatus, type ProviderGateStatus } from '../../api/client';
 
 const JOB_LABELS: Record<string, string> = { uploading: 'Đang tải lên', waiting_handler: 'Chờ bộ xử lý', dispatch_pending: 'Chờ gửi', queued: 'Trong hàng đợi',
   processing: 'Đang xử lý', succeeded: 'Thành công', failed: 'Lỗi', cancelled: 'Đã hủy', deletion_pending: 'Chờ xóa', deleted: 'Đã xóa', expired: 'Hết hạn' };
-const PUSH_LABELS: Record<string, string> = { sent: 'Đã gửi', skipped: 'Bỏ qua', failed: 'Lỗi', stale: 'Quá hạn', unknown: 'Không rõ', sending: 'Đang gửi', pending: 'Chờ gửi' };
+const PUSH_LABELS: Record<string, string> = { retry: 'Chờ thử lại', sent: 'Đã gửi', skipped: 'Bỏ qua', failed: 'Lỗi', stale: 'Quá hạn', unknown: 'Không rõ', sending: 'Đang gửi', pending: 'Chờ gửi' };
 
-/** Read-only. Releases/rollback are CD jobs on the host, never buttons here (BR-23). */
-export function StatusView({ client }: { client: AdminClient }) {
+/** One line per provider: open, cooling down (429) or paused (quota). Never shows keys or provider messages. */
+export function gateLabel(gate: ProviderGateStatus): string {
+  if (!gate.shared) return 'Không đọc được trạng thái dùng chung (Redis)';
+  if (!gate.blocked) return 'Đang mở';
+  const until = gate.retryAt ? ` đến ${new Date(gate.retryAt).toLocaleString('vi-VN')}` : ', chưa biết giờ mở lại';
+  return (gate.reason === 'QUOTA_EXHAUSTED' ? 'Hết quota' : 'Tạm dừng do 429') + until;
+}
+
+/** Releases/rollback are CD jobs on the host, never buttons here (BR-23). The only action is resuming a paused AI provider. */
+export function StatusView({ client, canWrite = false }: { client: AdminClient; canWrite?: boolean }) {
   const [status, setStatus] = useState<AdminStatus | null>(null), [error, setError] = useState('');
   const load = () => client.get<AdminStatus>('/v1/admin/status').then(value => { setStatus(value); setError(''); }).catch(cause => setError(errorMessage(cause)));
   useEffect(() => { void load(); const timer = setInterval(() => { void load(); }, 15_000); return () => clearInterval(timer); }, []);
+  const resume = async (gate: ProviderGateStatus) => {
+    const reason = window.prompt(`Mở lại ${gate.id} (${gate.model}) cho mọi tiến trình? Chỉ làm khi quota đã có lại ở provider. Nhập lý do (5–200 ký tự):`);
+    if (reason === null) return;
+    try { await client.post(`/v1/admin/ai/providers/${encodeURIComponent(gate.id)}/resume`, { reason }); await load(); }
+    catch (cause) { setError(errorMessage(cause)); }
+  };
   if (!status) return <section><h2>Tình trạng hệ thống</h2>{error ? <p role="alert" className="error">{error}</p> : <p>Đang tải…</p>}</section>;
   const health = (ok: boolean, text: string) => <span className={ok ? 'pill on' : 'pill off'}>{text}</span>;
   return <section>
@@ -23,7 +37,12 @@ export function StatusView({ client }: { client: AdminClient }) {
       <article><h3>Worker</h3><p>{!status.worker.configured ? health(false, 'Chưa cấu hình Redis') : health(status.worker.ready, status.worker.ready ? 'Sẵn sàng' : 'Không sẵn sàng')}</p>
         <p className="small">{status.worker.heartbeatAgeMs !== null ? `Heartbeat ${Math.round(status.worker.heartbeatAgeMs / 1000)} giây trước` : 'Không có heartbeat'}</p></article>
       <article><h3>Báo cáo AI chờ xử lý</h3><p className="big">{status.reports.open ?? '—'}</p></article>
-      <article><h3>AI provider</h3><p className="mono">{status.ai.provider ?? 'Chưa cấu hình'}</p></article>
+      <article><h3>AI provider</h3><p className="mono">{status.ai.provider ?? 'Chưa cấu hình'}{status.ai.fallback ? ` → dự phòng ${status.ai.fallback}` : ''}</p>
+        {(status.ai.gate ?? []).map(gate => <p key={`${gate.id}:${gate.model}`} className="small">
+          <span className={gate.blocked || !gate.shared ? 'pill off' : 'pill on'}>{gate.id}</span> {gateLabel(gate)}
+          {canWrite && gate.blocked && <> <button type="button" onClick={() => { void resume(gate); }}>Mở lại</button></>}</p>)}</article>
+      <article><h3>Chỉ mục tài liệu (RAG)</h3><p className="big">{status.rag?.live ?? '—'}</p>
+        <p className="small">Hết hạn chờ dọn: {status.rag?.expiredPendingCleanup ?? '—'}</p></article>
     </div>
     <h3>Tác vụ cloud theo trạng thái (bản ghi còn giữ)</h3>
     {status.jobs.byState ? <dl className="counts">{Object.entries(status.jobs.byState).map(([state, count]) =>

@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { createHash } from 'node:crypto';
 import { Model } from 'mongoose';
 import { PUSH_DELIVERY, type PushDelivery } from './adapters/push-delivery.js';
 import { User } from '../users/schemas/user.schema.js';
@@ -88,20 +89,31 @@ export class NotificationsService {
     );
     return { ok: true };
   }
-  /** Internal boundary for the future single BullMQ processor; never a public send endpoint. */
-  async sendJobReady(userId: string, jobId: string) {
+  /**
+   * Internal boundary for the worker's outbox drain; never a public send endpoint.
+   * `already` holds device keys that got this job's ping in an earlier attempt, so a retry never
+   * notifies the same device twice. A device whose registration is older than 30 days, whose token
+   * FCM rejected, or whose session was signed out/revoked is unbound here instead of being skipped
+   * forever. One failing device does not stop the others; `retry` tells the caller to try again later.
+   */
+  async sendJobReady(userId: string, jobId: string, already: readonly string[] = []): Promise<JobReadyDelivery> {
     if (!/^[a-zA-Z0-9-]{1,80}$/.test(jobId)) throw new Error('INVALID_JOB_ID');
     if (process.env.FCM_ENABLED !== 'true')
       throw new ServiceUnavailableException({ code: 'PUSH_NOT_CONFIGURED' });
     const user = await this.users
       .findOne({ _id: userId, status: 'active', pushEnabled: true })
       .select('+pushDevices');
-    if (!user) return { sent: 0 };
+    if (!user) return { sent: 0, delivered: [], retry: false };
     this.delivery.prepare();
-    let sent = 0;
-    for (const device of user.pushDevices.filter(
-      (d) => d.updatedAt > new Date(Date.now() - 30 * 86400000),
-    )) {
+    const delivered: string[] = [];
+    const seen = new Set<string>(already);
+    let retry = false;
+    const unbind = (token: string) => this.users.updateOne({ _id: userId }, { $pull: { pushDevices: { token } } });
+    for (const device of user.pushDevices) {
+      const key = pushDeviceKey(device);
+      // Same installation or same token listed twice must not produce two notifications.
+      if (seen.has(key) || seen.has(pushDeviceKey({ token: device.token }))) continue;
+      if (!(device.updatedAt > new Date(Date.now() - PUSH_DEVICE_MAX_AGE_MS))) { await unbind(device.token); continue; }
       if (
         !(await this.sessions.exists({
           _id: device.sessionId,
@@ -110,18 +122,31 @@ export class NotificationsService {
           revokedAt: { $exists: false },
           expiresAt: { $gt: new Date() },
         }))
-      )
+      ) { await unbind(device.token); continue; }
+      let outcome: 'sent' | 'invalid-token';
+      try {
+        outcome = await this.delivery.sendJobReady(device.token, jobId);
+      } catch {
+        retry = true;
         continue;
-      const outcome = await this.delivery.sendJobReady(device.token, jobId);
-      if (outcome === 'sent') {
-        sent++;
-      } else {
-        await this.users.updateOne(
-          { _id: userId },
-          { $pull: { pushDevices: { token: device.token } } },
-        );
       }
+      seen.add(key); seen.add(pushDeviceKey({ token: device.token }));
+      if (outcome === 'sent') delivered.push(key);
+      else await unbind(device.token);
     }
-    return { sent };
+    return { sent: delivered.length, delivered, retry };
   }
+}
+
+export const PUSH_DEVICE_MAX_AGE_MS = 30 * 86_400_000;
+export interface JobReadyDelivery {
+  sent: number;
+  /** Opaque keys of the devices reached in this attempt; safe to store (no token, no installation id). */
+  delivered: string[];
+  /** At least one device failed for a transient reason. */
+  retry: boolean;
+}
+/** Stable, non-reversible device key for dedupe records. */
+export function pushDeviceKey(device: { installationId?: string; token: string }) {
+  return createHash('sha256').update(device.installationId ? `i:${device.installationId}` : `t:${device.token}`).digest('hex').slice(0, 24);
 }

@@ -2,6 +2,7 @@ import type { OnModuleDestroy } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { AiProviderError } from './ai-provider.error.js';
 import type { AiProviderId, AiRequest, EmbeddingProvider } from './ai.types.js';
+import type { ProviderGate } from './provider-gate.js';
 
 /**
  * Lens-side AI budget (BR-43, E-16): request size caps plus daily call counters shared by
@@ -166,18 +167,31 @@ export class AiBudget implements OnModuleDestroy {
   }
 }
 
-/** Every embedding HTTP batch counts against the provider budget like a chat call. */
+/**
+ * Every embedding HTTP batch counts against the provider budget like a chat call. With a gate the
+ * embedding model obeys the same shared cooldown/quota pause as chat (a 429 is never hammered).
+ */
 export class BudgetedEmbeddingProvider implements EmbeddingProvider {
   readonly id: AiProviderId;
   readonly model: string;
-  constructor(private readonly inner: EmbeddingProvider, private readonly budget: AiBudget, private readonly batchSize = 100) {
+  constructor(private readonly inner: EmbeddingProvider, private readonly budget: AiBudget, private readonly batchSize = 100,
+    private readonly gate?: ProviderGate) {
     this.id = inner.id;
     this.model = inner.model;
   }
 
   async embed(texts: string[], purpose: 'document' | 'query', signal: AbortSignal): Promise<number[][]> {
+    if (this.gate) {
+      await this.gate.sync(this.id, this.model);
+      this.gate.check(this.id, this.model);
+    }
     await this.budget.consume(this.id, this.model, undefined, Math.max(1, Math.ceil(texts.length / this.batchSize)));
-    return this.inner.embed(texts, purpose, signal);
+    try {
+      return await this.inner.embed(texts, purpose, signal);
+    } catch (error) {
+      if (this.gate && error instanceof AiProviderError) await this.gate.record(error, this.model);
+      throw error;
+    }
   }
 }
 

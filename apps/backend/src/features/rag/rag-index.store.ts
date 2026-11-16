@@ -28,7 +28,18 @@ export interface RagIndexStore {
   deleteByJob(ownerId: string, writer: RagIndexWriter): Promise<number>;
   deleteDocument(ownerId: string, documentId: string): Promise<number>;
   deleteOwner(ownerId: string): Promise<number>;
+  /**
+   * Physical cleanup for the worker sweep (week 5): expired indexes, plus live ones built with another
+   * embedding model when `currentModel` is given (they can never be retrieved again, E-34). Bounded per call.
+   */
+  sweep(now: Date, currentModel?: string, limit?: number): Promise<RagSweepResult>;
 }
+
+export interface RagSweepResult {
+  expired: number;
+  staleModel: number;
+}
+export const RAG_SWEEP_LIMIT = 200;
 
 const key = (ownerId: string, documentId: string, version: number) => `${ownerId}:${documentId}:${version}`;
 
@@ -97,6 +108,17 @@ export class MongoRagIndexStore implements RagIndexStore {
   async deleteOwner(ownerId: string) {
     return (await this.indexes.deleteMany({ ownerId })).deletedCount;
   }
+
+  async sweep(now: Date, currentModel?: string, limit = RAG_SWEEP_LIMIT): Promise<RagSweepResult> {
+    // Ids first, then delete with the same condition: an index refreshed in between is kept.
+    const remove = async (filter: mongo.Filter<RagIndexDocument>) => {
+      const ids = (await this.indexes.find(filter, { projection: { _id: 1 } }).limit(limit).toArray()).map((d) => d._id);
+      return ids.length ? (await this.indexes.deleteMany({ ...filter, _id: { $in: ids } })).deletedCount : 0;
+    };
+    const expired = await remove({ expiresAt: { $lte: now } });
+    const staleModel = currentModel ? await remove({ expiresAt: { $gt: now }, embeddingModel: { $ne: currentModel } }) : 0;
+    return { expired, staleModel };
+  }
 }
 
 /** Single-process store for unit tests; same fencing/replacement rules as Mongo. */
@@ -143,6 +165,14 @@ export class MemoryRagIndexStore implements RagIndexStore {
 
   async deleteOwner(ownerId: string) {
     return this.remove((v) => v.ownerId === ownerId);
+  }
+
+  async sweep(now: Date, currentModel?: string, limit = RAG_SWEEP_LIMIT): Promise<RagSweepResult> {
+    let budget = limit;
+    const expired = this.remove((v) => v.expiresAt <= now && budget-- > 0);
+    budget = limit;
+    const staleModel = currentModel ? this.remove((v) => v.expiresAt > now && v.embeddingModel !== currentModel && budget-- > 0) : 0;
+    return { expired, staleModel };
   }
 
   private remove(match: (v: StoredRagIndex) => boolean) {
