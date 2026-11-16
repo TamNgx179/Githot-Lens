@@ -30,6 +30,26 @@ export class AiGateway {
     return { id: this.provider.id, model: this.provider.model, ...this.gate.status(this.provider.id, this.provider.model) };
   }
 
+  /** Admin view: gate state of the main and the backup provider, read from the shared store. */
+  async gateStatus() {
+    const providers = [this.provider, ...(this.fallback ? [this.fallback] : [])];
+    return Promise.all(providers.map(async (p, index) => {
+      let shared = true;
+      try { await this.gate.sync(p.id, p.model); } catch { shared = false; }
+      const state = this.gate.status(p.id, p.model);
+      return { id: p.id, model: p.model, role: index ? 'fallback' as const : 'primary' as const, shared, blocked: state.blocked,
+        reason: state.blocked ? state.reason : null, retryAt: state.blocked && state.retryAt ? state.retryAt.toISOString() : null };
+    }));
+  }
+
+  /** Operator resume after a quota was restored at the provider. Returns false for an unknown provider id. */
+  async resumeProvider(id: string): Promise<boolean> {
+    const target = [this.provider, this.fallback].find((p) => p?.id === id);
+    if (!target) return false;
+    await this.gate.resume(target.id, target.model);
+    return true;
+  }
+
   async *stream(request: AiRequest, signal: AbortSignal): AsyncGenerator<AiEvent> {
     assertToolDefinitions(request.tools);
     if (!request.messages.length) throw new AiProviderError('INVALID_INPUT', this.provider.id, 'No messages.');
@@ -56,6 +76,8 @@ export class AiGateway {
 
   private async *run(provider: AiProvider, request: AiRequest, signal: AbortSignal): AsyncGenerator<AiEvent> {
     const maxOutputTokens = this.budget.limitRequest(provider.id, request);
+    // Shared with the worker/API: a 429 or exhausted quota seen by the other process stops this call too.
+    await this.gate.sync(provider.id, provider.model);
     this.gate.check(provider.id, provider.model);
     // Counted before the call: a timeout after the provider accepted the request still cost a call.
     await this.budget.consume(provider.id, provider.model, request.ownerId);
@@ -69,7 +91,7 @@ export class AiGateway {
       }
       if (!completed) throw new AiProviderError('INVALID_OUTPUT', provider.id, 'Stream ended without complete.');
     } catch (error) {
-      if (error instanceof AiProviderError) this.gate.record(error, provider.model);
+      if (error instanceof AiProviderError) await this.gate.record(error, provider.model);
       throw error;
     }
   }

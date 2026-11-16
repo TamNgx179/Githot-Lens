@@ -456,7 +456,10 @@ export class CloudJobsService implements OnModuleInit {
       // withTransaction can return an uncertain ACK. Majority read-back precedes any recovery decision.
       const current = await this.jobs.findOne({ _id: id }, { readConcern: { level: 'majority' } });
       if (current?.state === 'succeeded' || current?.generation !== job.generation) return;
-      const definitiveRetry = error instanceof AiProviderError && !error.partial && error.code === 'RATE_LIMITED';
+      // Refused before any provider effect: a short cooldown, or a quota/budget whose reset is known. The retry
+      // below still needs retryAt < deadline, so a day-long quota fails now with its own diagnostic.
+      const definitiveRetry = error instanceof AiProviderError && !error.partial && (error.code === 'RATE_LIMITED' ||
+        (['COOLDOWN', 'QUOTA_EXHAUSTED', 'BUDGET_EXCEEDED'].includes(error.code) && error.retryAfterMs !== undefined));
       const delay = Math.max(500 + Math.floor(Math.random() * Math.min(30_000, 1000 * 2 ** (job.executions ?? 1))), definitiveRetry ? error.retryAfterMs ?? 60_000 : 0);
       const retryAt = new Date(Date.now() + delay);
       const resume = (current?.checkpoint as any)?.phase === 'validated_result';

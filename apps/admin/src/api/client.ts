@@ -35,6 +35,7 @@ export class AdminClient {
 
   get<T>(path: string) { return this.call<T>(path, { method: 'GET' }); }
   patch<T>(path: string, body: unknown) { return this.call<T>(path, { method: 'PATCH', body: JSON.stringify(body) }); }
+  post<T>(path: string, body: unknown) { return this.call<T>(path, { method: 'POST', body: JSON.stringify(body) }); }
 
   private async call<T>(path: string, init: RequestInit): Promise<T> {
     if (!this.accessToken && !await this.refresh()) throw new ApiError(401, 'SESSION_INVALID');
@@ -65,6 +66,8 @@ export type AuditItem = { id: string; at: string; actorId: string; action: strin
 export type ReportItem = { id: string; createdAt: string; reason: string; excerpt: string; note: string; model: string | null; status: string; ownerRef: string; triagedAt: string | null };
 export type Page<T> = { items: T[]; next: string | null };
 export type FeatureGate = { configured: boolean; flag: boolean };
+export type ProviderGateStatus = { id: string; model: string; role: 'primary' | 'fallback'; shared: boolean; blocked: boolean;
+  reason: 'RATE_LIMITED' | 'QUOTA_EXHAUSTED' | null; retryAt: string | null };
 export type AdminStatus = {
   generatedAt: string;
   release: { image: string | null; apiStartedAt: string; node: string };
@@ -74,7 +77,8 @@ export type AdminStatus = {
   push: { ok: boolean; last24h: Record<string, number> | null };
   reports: { ok: boolean; open: number | null };
   features: Record<string, FeatureGate>;
-  ai: { provider: string | null };
+  rag?: { ok: boolean; live: number | null; expiredPendingCleanup: number | null };
+  ai: { provider: string | null; fallback?: string | null; gate?: ProviderGateStatus[] | null };
 };
 
 /** Short Vietnamese message for an API error; never echoes server internals. */
@@ -87,6 +91,9 @@ export function errorMessage(error: unknown): string {
     case 'FLAG_REVISION_CONFLICT': return 'Cờ đã được người khác thay đổi. Đã tải lại giá trị mới, hãy kiểm tra rồi thử lại.';
     case 'REPORT_ALREADY_TRIAGED': return 'Báo cáo đã được người khác xử lý. Đã tải lại danh sách.';
     case 'FLAG_STORE_UNAVAILABLE': case 'REPORT_UNAVAILABLE': return 'Chưa lưu được (CSDL/audit lỗi). Không có thay đổi nào được ghi.';
+    case 'REASON_REQUIRED': return 'Cần lý do 5–200 ký tự.';
+    case 'GATE_UNAVAILABLE': return 'Chưa mở lại được (Redis lỗi). Provider vẫn đang tạm dừng.';
+    case 'PROVIDER_UNKNOWN': return 'Provider này không được cấu hình.';
     case 'AUTH_RATE_LIMIT': return 'Quá nhiều lần thử. Hãy đợi rồi thử lại.';
     case 'ORIGIN_FORBIDDEN': return 'Origin trang quản trị chưa nằm trong WEB_ORIGINS của API.';
     default: return error.status === 400 ? 'Dữ liệu chưa hợp lệ (lý do cần 5–300 ký tự).' : error.status === 401 ? 'Email hoặc mật khẩu không đúng.' : 'Đã có lỗi. Hãy thử lại.';

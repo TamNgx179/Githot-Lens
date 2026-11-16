@@ -13,9 +13,14 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      action:
+        description: deploy = triển khai SHA; rollback = quay về bản trước (hoặc SHA trong catalog 5 bản gần nhất)
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
       ref:
-        description: Commit SHA trên main cần triển khai
-        required: true
+        description: deploy → commit SHA trên main; rollback → để trống (bản ngay trước) hoặc SHA 40 ký tự đã từng chạy
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -25,7 +30,7 @@ jobs:
   image:
     # Chỉ deploy commit đã qua CI trên chính repo này (không từ fork/PR).
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && inputs.action != 'rollback') ||
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
@@ -42,7 +47,11 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.event.workflow_run.head_sha }}
           fetch-depth: 0
       - name: Only commits already on main
-        run: git merge-base --is-ancestor HEAD origin/main
+        env:
+          REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.event.workflow_run.head_sha }}
+        run: |
+          [[ "$REF" =~ ^[0-9a-f]{40}$ ]] || { echo "Cần commit SHA đủ 40 ký tự"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main
       - id: meta
         run: |
           sha=$(git rev-parse HEAD)
@@ -98,6 +107,53 @@ jobs:
           status=0
           remote deploy "$IMAGE" || status=$?
           remote logout || true
+          exit $status
+      - name: Public smoke test
+        if: vars.LENS_PUBLIC_URL != ''
+        env:
+          URL: ${{ vars.LENS_PUBLIC_URL }}
+        run: |
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "$URL/v1/health/readiness"
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$URL/v1/users/me")" = 401
+  rollback:
+    # Quay về thủ công: không build, không đổi cây code; VPS chỉ nhận image đã nằm trong catalog của chính nó.
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'rollback'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: SSH setup (host key pinned, no trust-on-first-use)
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Roll back on VPS
+        env:
+          HOST: ${{ secrets.VPS_HOST }}
+          USER: ${{ secrets.VPS_USER }}
+          REF: ${{ inputs.ref }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          remote() { ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o BatchMode=yes "$USER@$HOST" "$@"; }
+          target=
+          if [ -n "$REF" ]; then
+            [[ "$REF" =~ ^[0-9a-f]{40}$ ]] || { echo "ref phải là SHA 40 ký tự hoặc để trống"; exit 1; }
+            target="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/githot-lens-backend:$REF"
+          fi
+          remote releases || true
+          # Login only matters when the old image was pruned locally and must be pulled again.
+          printf '%s' "$TOKEN" | remote login "$ACTOR"
+          status=0
+          remote rollback $target || status=$?
+          remote logout || true
+          remote releases || true
           exit $status
       - name: Public smoke test
         if: vars.LENS_PUBLIC_URL != ''

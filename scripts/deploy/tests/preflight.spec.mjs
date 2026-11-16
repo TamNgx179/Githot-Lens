@@ -94,7 +94,12 @@ test('backend env: groq as provider or opt-in fallback needs its own key/model',
   assert.deepEqual(backendEnvIssues({ ...gemini, AI_FALLBACK_PROVIDER: 'groq', GROQ_API_KEY: 'k', GROQ_MODEL: 'm' }), []);
   assert.match(backendEnvIssues({ ...gemini, AI_FALLBACK_PROVIDER: 'groq' }).join(), /AI_FALLBACK_PROVIDER=groq cần GROQ_API_KEY/);
   assert.match(backendEnvIssues({ ...goodEnv, AI_PROVIDER: 'groq' }).join(), /AI_PROVIDER=groq cần GROQ_MODEL/);
-  assert.match(backendEnvIssues({ ...goodEnv, AI_PROVIDER: 'groq', GROQ_API_KEY: 'k', GROQ_MODEL: 'm', AI_FALLBACK_PROVIDER: 'groq' }).join(), /chỉ nhận groq khi provider chính/);
+  assert.match(backendEnvIssues({ ...goodEnv, AI_PROVIDER: 'groq', GROQ_API_KEY: 'k', GROQ_MODEL: 'm', AI_FALLBACK_PROVIDER: 'groq' }).join(), /AI_FALLBACK_PROVIDER chỉ nhận groq/);
+  // Week 5: Gemini may back up Codex only, and needs its key and chat model.
+  const codex = { ...goodEnv, AI_PROVIDER: 'codex', CODEX_MODEL: 'c', CODEX_AUTH_FILE: '/run/secrets/codex/auth.json' };
+  assert.deepEqual(backendEnvIssues({ ...codex, AI_FALLBACK_PROVIDER: 'gemini', GEMINI_API_KEY: 'k', GEMINI_MODEL: 'm' }), backendEnvIssues(codex));
+  assert.match(backendEnvIssues({ ...codex, AI_FALLBACK_PROVIDER: 'gemini', GEMINI_API_KEY: 'k' }).join(), /AI_FALLBACK_PROVIDER=gemini cần GEMINI_MODEL/);
+  assert.match(backendEnvIssues({ ...gemini, AI_FALLBACK_PROVIDER: 'gemini' }).join(), /chỉ dùng khi provider chính là codex/);
 });
 
 test('tunnel edge: no caddy, backend only on loopback, relaxed public URL/AI requirements', () => {

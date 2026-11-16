@@ -11,6 +11,7 @@ import { EMBEDDING_PROVIDER } from '../../backend/dist/src/features/ai/ai.tokens
 import { AiGateway } from '../../backend/dist/src/features/ai/ai-gateway.service.js';
 import { RagIndexRepository } from '../../backend/dist/src/features/rag/rag.module.js';
 import { createRagIndexHandler } from '../../backend/dist/src/features/rag/rag-index.handler.js';
+import { sweepRagIndexes } from '../../backend/dist/src/features/rag/rag-retriever.js';
 import { createCalendarDocumentHandler } from '../../backend/dist/src/features/document-jobs/calendar-document.handler.js';
 import { JobReadyPushDispatcher } from '../../backend/dist/src/features/notifications/job-ready-push.dispatcher.js';
 
@@ -31,7 +32,15 @@ let stopping = false, ready = false;
 // Job-ready push (Phát): drains the completion outbox only while this process holds the worker singleton.
 const push = app.get(JobReadyPushDispatcher);
 const pushTimer = setInterval(() => { if (ready && !stopping) void worker.assertOwner().then(() => push.drain()).catch(() => undefined); }, 5000);
-const stop = async () => { if (stopping) return; stopping = true; clearInterval(timer); clearInterval(pushTimer); await worker.stop(); await app.close(); };
+// Expired / model-orphaned RAG indexes (Phát, week 5): bounded sweep every 5 minutes, only under the singleton.
+// Counts only in the log line; never owner or document ids.
+const ragStore = app.get(RagIndexRepository, { strict: false });
+const ragEmbedder = process.env.LENS_RAG_INDEX_ENABLED === 'true' ? app.get(EMBEDDING_PROVIDER, { strict: false }) : null;
+const ragSweep = () => { if (ready && !stopping) void worker.assertOwner().then(() => sweepRagIndexes(ragStore, ragEmbedder))
+  .then((result) => { if (result.expired || result.staleModel) console.warn(`RAG_SWEEP expired=${result.expired} staleModel=${result.staleModel}`); }).catch(() => undefined); };
+const ragTimer = setInterval(ragSweep, 5 * 60_000);
+const ragFirst = setTimeout(ragSweep, 20_000);
+const stop = async () => { if (stopping) return; stopping = true; clearInterval(timer); clearInterval(pushTimer); clearInterval(ragTimer); clearTimeout(ragFirst); await worker.stop(); await app.close(); };
 const timer = setInterval(() => { if (ready && process.send) process.send({ type: 'worker-progress', ...worker.progress }); }, 1000);
 for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { void stop(); });
 if (!await worker.start()) { console.warn('WORKER_NOT_STARTED'); await stop(); process.exitCode = 1; } else ready = true;

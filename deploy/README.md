@@ -83,7 +83,20 @@ Chủ repo cấu hình (chỉ owner/admin làm được):
 
 Nếu image GHCR để private, token của job deploy (packages: read) được truyền qua stdin để VPS pull rồi `docker logout`.
 
-Rollback thủ công/catalog đầy đủ và diễn tập là việc tuần 5.
+### Quay về bản trước (tuần 5)
+
+Tự động: bản mới không ready sau khi thay thì script deploy quay về image trước (exit 1). Thủ công, khi bản đã thay xong mới lộ lỗi:
+
+```bash
+node scripts/deploy/deploy.mjs --releases --compose-env <compose.env>                       # xem catalog
+node scripts/deploy/deploy.mjs --rollback --env <backend.env> --compose-env <compose.env>   # về bản ngay trước
+node scripts/deploy/deploy.mjs --rollback --to <image trong catalog> --env … --compose-env …
+```
+
+Hoặc chạy workflow **Deploy backend** với `action=rollback` (`ref` trống = bản ngay trước, hoặc SHA 40 ký tự đã từng chạy). Chỉ nhận image
+trong catalog 5 bản gần nhất của chính máy đó; không chạy candidate; bản đích không ready thì bản đang dùng được khởi động lại.
+Sau mỗi lần thay thành công, image cũ của cùng repository ngoài 5 bản được giữ bị xóa khỏi máy (repository khác không bị động tới).
+Rollback không hoàn tác dữ liệu và dùng compose của cây code hiện tại. Chi tiết và phần chưa diễn tập: `docs/week5-phat.md`.
 
 
 ## Chế độ tunnel cho VPS dùng chung (`LENS_EDGE=tunnel`)

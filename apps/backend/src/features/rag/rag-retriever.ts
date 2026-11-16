@@ -31,3 +31,12 @@ export class RagRetriever {
     return retrieve(await this.store.find(query.ownerId, query.documentId, query.version), query, this.embedder, signal, this.now());
   }
 }
+
+/**
+ * Worker-side physical cleanup (week 5). The Mongo TTL monitor already removes expired documents, but
+ * it gives no evidence and never removes indexes orphaned by an embedding-model change. Runs only under
+ * the worker singleton; reads stay safe without it because every read checks expiresAt and the model.
+ */
+export async function sweepRagIndexes(store: Pick<RagIndexStore, 'sweep'>, embedder: Pick<EmbeddingProvider, 'id' | 'model'> | null, now = new Date()) {
+  return store.sweep(now, embedder ? `${embedder.id}:${embedder.model}` : undefined);
+}
