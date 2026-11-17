@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
+
+export const HeaderNotification = createContext<ReactNode>(null);
 import { View } from 'react-native';
 import { Text, useTheme } from 'react-native-paper';
 import { glossyPrimary } from './surface-depth';
@@ -10,6 +12,7 @@ export function ScreenHeader({ title, leading, trailing }: {
   trailing?: ReactNode;
 }) {
   const { colors, dark } = useTheme();
+  const notification = useContext(HeaderNotification);
   const insets = useSafeAreaInsets();
   return (
     <View style={{ backgroundColor: colors.background, borderBottomWidth: 1, borderColor: colors.outlineVariant,
@@ -20,6 +23,7 @@ export function ScreenHeader({ title, leading, trailing }: {
         <Text accessibilityRole="header" variant="headlineSmall" numberOfLines={2}
           style={{ flex: 1, color: dark ? colors.primary : glossyPrimary }}>{title}</Text>
         {trailing}
+        {notification}
       </View>
     </View>
   );

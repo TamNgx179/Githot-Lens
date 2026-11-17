@@ -27,6 +27,8 @@ import { FeatureRuntimeProvider } from '../FeatureRuntimeProvider';
 import { IntegratedChatScreen, IntegratedDocumentsScreen } from '../IntegratedFeatureScreens';
 import { PushOpenRouter } from '../../features/notifications/services/push-open';
 import { PushTargetProvider, usePushTarget } from '../../features/notifications/PushTargetProvider';
+import { HeaderNotification } from '../../shared/components/ScreenHeader';
+import { useNotificationInbox } from '../../features/notifications/useNotificationInbox';
 import { useFeedback } from '../../shared/feedback/FeedbackProvider';
 const Tabs = createBottomTabNavigator<MainTabParams>();
 const Stack = createNativeStackNavigator<MainStackParams>();
@@ -108,6 +110,13 @@ function MainNavigationContent() {
     if (navigationRef.isReady()) navigationRef.navigate('MainTabs', { screen: 'Documents' });
     else pendingDocuments.current = true;
   };
+  const inbox = useNotificationInbox(jobId => {
+    pushTarget.focus(jobId);
+    if (navigationRef.isReady() && navigationRef.getCurrentRoute()?.name === 'Notifications') navigationRef.goBack();
+    openDocuments();
+  }, () => { if (navigationRef.isReady()) navigationRef.navigate('Notifications'); });
+  const inboxHandlers = useRef(inbox);
+  inboxHandlers.current = inbox;
   // Latest handlers for long-lived listeners (language can change while subscribed).
   const handlers = useRef({ openDocuments, focus: pushTarget.focus, notice: (message: string) => feedback.show(message, 'info'), t });
   handlers.current = { openDocuments, focus: pushTarget.focus, notice: (message: string) => feedback.show(message, 'info'), t };
@@ -118,7 +127,7 @@ function MainNavigationContent() {
     });
     // Payload IDs are not authorization: focus only a job this session holds, refetched with owner checks.
     const router = new PushOpenRouter({
-      open: (target) => { handlers.current.focus(target.jobId); handlers.current.openDocuments(); },
+      open: (target) => { void inboxHandlers.current.markPush(target.jobId); handlers.current.focus(target.jobId); handlers.current.openDocuments(); },
       ready: () => handlers.current.notice(handlers.current.t(
         'A cloud result is ready. Open Documents to view it.',
         'Đã xử lý xong. Mở Tài liệu để xem kết quả.',
@@ -137,7 +146,7 @@ function MainNavigationContent() {
       })
       .catch(() => {});
     const foreground = Notifications.addNotificationReceivedListener((received) =>
-      router.received(received.request.content.data),
+      { router.received(received.request.content.data); void inboxHandlers.current.refresh(); },
     );
     const app = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
@@ -152,7 +161,7 @@ function MainNavigationContent() {
     };
   }, []);
   return (
-    <View
+    <HeaderNotification.Provider value={inbox.bell}><View
       style={{
         flex: 1,
         paddingTop: insets.top,
@@ -195,6 +204,14 @@ function MainNavigationContent() {
           <Tabs.Screen name="Calendar" component={CalendarScreen} />
           <Tabs.Screen name="Profile" component={ProfileScreen} />
         </Tabs.Navigator>}</Stack.Screen>
+        <Stack.Screen name="Notifications" options={({ navigation }) => ({
+          headerShown: true,
+          title: t('Notifications', 'Thông báo'),
+          headerStyle: { backgroundColor: theme.colors.background },
+          headerTintColor: theme.dark ? theme.colors.primary : glossyPrimary,
+          headerShadowVisible: false,
+          headerLeft: () => <IconButton icon="arrow-left" accessibilityLabel={t('Back', 'Quay lại')} onPress={() => navigation.goBack()} />,
+        })}>{() => inbox.screen}</Stack.Screen>
         <Stack.Screen name="EditProfile" component={EditProfileScreen} options={({ navigation }) => ({
           headerShown: true,
           title: t('Edit profile', 'Sửa hồ sơ'),
@@ -213,6 +230,6 @@ function MainNavigationContent() {
           'Mở Tài liệu để kiểm tra kết quả. Thông báo không cấp quyền truy cập hoặc tự thay đổi lịch.',
         )}</Text>
       </KeyboardSafeDialog>
-    </View>
+    </View></HeaderNotification.Provider>
   );
 }
