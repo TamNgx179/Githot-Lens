@@ -14,6 +14,7 @@ import {
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { MainStackParams, MainTabParams } from './navigation.types';
 import { EditProfileScreen } from '../../features/profile/screens/EditProfileScreen';
+import { HelpScreen } from '../../features/help/screens/HelpScreen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, IconButton, Text, useTheme,  } from 'react-native-paper';
 import { Button } from '../../shared/components/DepthControls';
@@ -203,6 +204,7 @@ function MainNavigationContent() {
           headerShadowVisible: false,
           headerLeft: () => <IconButton icon="arrow-left" iconColor={theme.colors.primary} accessibilityLabel={t('Back', 'Quay lại')} onPress={() => navigation.goBack()} />,
         })} />
+        <Stack.Screen name="Help" component={HelpScreen} options={{ headerShown: false }} />
         </Stack.Navigator>
       </NavigationContainer>
       <KeyboardSafeDialog visible={notification} busy={false} onClose={() => setNotification(false)}
