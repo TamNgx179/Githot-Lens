@@ -28,6 +28,7 @@ export type PushOpenPorts = {
  */
 export class PushOpenRouter {
   private readonly handled: string[] = [];
+  private readonly announced: string[] = [];
   constructor(private readonly ports: PushOpenPorts, private readonly current: () => boolean = () => true) {}
   response(identifier: string, data: unknown) {
     if (!identifier || this.handled.includes(identifier)) return;
@@ -40,7 +41,12 @@ export class PushOpenRouter {
   received(data: unknown) {
     if (!this.current()) return;
     const target = parsePushOpen(data);
-    if (target) this.ports.ready(target); else this.ports.generic();
+    if (!target) { this.ports.generic(); return; }
+    // The same job can arrive twice (server retry, token rotation): announce it once per session.
+    if (this.announced.includes(target.jobId)) return;
+    this.announced.push(target.jobId);
+    if (this.announced.length > 50) this.announced.shift();
+    this.ports.ready(target);
   }
 }
 

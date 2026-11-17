@@ -1,8 +1,11 @@
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { InjectConnection } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
 import { Redis } from 'ioredis';
 import { FeatureFlagsService } from '../../feature-flags/services/feature-flags.service.js';
+import { AiGateway } from '../../ai/ai-gateway.service.js';
+import { AdminAuditService } from './admin-audit.service.js';
 
 const JOB_STATES = ['uploading', 'waiting_handler', 'dispatch_pending', 'queued', 'processing', 'succeeded', 'failed', 'cancelled', 'deletion_pending', 'deleted', 'expired'] as const;
 const DAY = 86_400_000;
@@ -15,18 +18,19 @@ const startedAt = new Date();
 @Injectable()
 export class AdminStatusService implements OnModuleDestroy {
   private redis?: Redis;
-  constructor(@InjectConnection() private readonly connection: Connection, private readonly flags: FeatureFlagsService) {}
+  constructor(@InjectConnection() private readonly connection: Connection, private readonly flags: FeatureFlagsService,
+    private readonly modules: ModuleRef, private readonly audit: AdminAuditService) {}
   onModuleDestroy() { this.redis?.disconnect(); }
 
   async status() {
-    const [database, worker, jobs, push, reports, flags] = await Promise.all([
-      this.database(), this.worker(), this.jobs(), this.push(), this.reports(), this.flags.snapshot(),
+    const [database, worker, jobs, push, reports, flags, rag, gate] = await Promise.all([
+      this.database(), this.worker(), this.jobs(), this.push(), this.reports(), this.flags.snapshot(), this.rag(), this.gate(),
     ]);
     const env = process.env;
     return {
       version: 1, generatedAt: new Date().toISOString(),
       release: { image: env.LENS_RELEASE_IMAGE || null, apiStartedAt: startedAt.toISOString(), node: process.version },
-      database, worker, jobs, push, reports,
+      database, worker, jobs, push, reports, rag,
       // `configured` is the deployment (env) gate; `flag` is the admin kill switch. Effective = both.
       features: {
         chat: { configured: env.LENS_CHAT_ENABLED === 'true', flag: flags.chat },
@@ -36,7 +40,8 @@ export class AdminStatusService implements OnModuleDestroy {
         cloudJobs: { configured: true, flag: flags.cloudJobs },
         jobReadyPush: { configured: env.FCM_ENABLED === 'true', flag: flags.jobReadyPush },
       },
-      ai: { provider: env.AI_PROVIDER || null },
+      // `gate`: shared cooldown/quota pause per provider (null when AI is not configured in this deployment).
+      ai: { provider: env.AI_PROVIDER || null, fallback: env.AI_FALLBACK_PROVIDER || null, gate },
     };
   }
 
@@ -84,6 +89,47 @@ export class AdminStatusService implements OnModuleDestroy {
       ], { maxTimeMS: 2000 }).toArray();
       return { ok: true, last24h: Object.fromEntries(rows.map(row => [row._id ?? 'pending', row.count])) };
     } catch { return { ok: false, last24h: null }; }
+  }
+
+  /** AI is an optional module: resolve it lazily instead of forcing AiModule into every deployment. */
+  private gateway(): AiGateway | null {
+    try { return this.modules.get(AiGateway, { strict: false }); } catch { return null; }
+  }
+
+  private async gate() {
+    try { return await this.gateway()?.gateStatus() ?? null; } catch { return null; }
+  }
+
+  /**
+   * Operator clears a provider pause after the quota was restored at the provider. The audit row and
+   * the resume are not one transaction (Redis + Mongo), so the audit is written first: a resume that
+   * then fails is reported as an error and leaves an audit row, never an unaudited resume.
+   */
+  async resumeProvider(actorId: string, provider: string, reason: string) {
+    const trimmed = typeof reason === 'string' ? reason.trim() : '';
+    if (trimmed.length < 5 || trimmed.length > 200) throw new BadRequestException({ code: 'REASON_REQUIRED' });
+    const gateway = this.gateway();
+    const before = (await gateway?.gateStatus().catch(() => null))?.find(item => item.id === provider);
+    if (!gateway || !before) throw new NotFoundException({ code: 'PROVIDER_UNKNOWN' });
+    const session = await this.connection.startSession();
+    try {
+      await session.withTransaction(() => this.audit.record({ actorId, action: 'ai.resume', target: `${before.id}:${before.model}`,
+        before: { blocked: before.blocked, reason: before.reason, retryAt: before.retryAt }, after: { blocked: false }, reason: trimmed }, session));
+    } finally { await session.endSession(); }
+    try { await gateway.resumeProvider(provider); } catch { throw new ServiceUnavailableException({ code: 'GATE_UNAVAILABLE' }); }
+    return { provider: before.id, model: before.model, blocked: false };
+  }
+
+  /** Counts only. `expired` > 0 for long means the worker sweep is not running. */
+  private async rag() {
+    try {
+      const collection = this.connection.db!.collection('rag_indexes'), now = new Date();
+      const [live, expired] = await Promise.all([
+        collection.countDocuments({ expiresAt: { $gt: now } }, { maxTimeMS: 2000 }),
+        collection.countDocuments({ expiresAt: { $lte: now } }, { maxTimeMS: 2000 }),
+      ]);
+      return { ok: true, live, expiredPendingCleanup: expired };
+    } catch { return { ok: false, live: null, expiredPendingCleanup: null }; }
   }
 
   private async reports() {

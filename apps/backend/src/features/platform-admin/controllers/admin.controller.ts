@@ -1,4 +1,4 @@
-import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { Principal } from '../../auth/security/session.service.js';
 import { AccessTokenGuard } from '../../rbac/guards/access-token.guard.js';
 import { Roles, RolesGuard } from '../../rbac/guards/roles.guard.js';
@@ -20,6 +20,11 @@ export class AdminController {
     return { userId: req.user.userId, roles, canWrite: roles.some(role => ADMIN_WRITE.includes(role)), mfa: 'not-implemented' };
   }
   @Get('status') status() { return this.statusService.status(); }
+  /** Clears a provider cooldown/quota pause for every process. Operator/owner only, reason required, audited. */
+  @Post('ai/providers/:provider/resume') @HttpCode(200) @Roles(...ADMIN_WRITE)
+  resume(@Req() req: { user: Principal }, @Param('provider') provider: string, @Body() body: { reason?: unknown }) {
+    return this.statusService.resumeProvider(req.user.userId, String(provider).slice(0, 20), body?.reason as string);
+  }
   @Get('audit') list(@Query('before') before?: string, @Query('limit') limit?: string) {
     return this.audit.list(before || undefined, Number(limit) || 50);
   }

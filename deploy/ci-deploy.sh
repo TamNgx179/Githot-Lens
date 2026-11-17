@@ -8,6 +8,8 @@
 #   login <github-actor>      stdin: registry token; docker login ghcr.io
 #   deploy <image>            ghcr.io/<owner>/githot-lens-backend:<40-hex sha>, via scripts/deploy/deploy.mjs
 #   logout                    docker logout ghcr.io
+#   rollback [<image>]        back to the release before the active one, or to a catalog image of this repo
+#   releases                  prints the release catalog (image references only)
 set -euo pipefail
 umask 077
 
@@ -51,12 +53,25 @@ case "$verb" in
     cd "$REPO"
     exec node scripts/deploy/deploy.mjs --image "$arg" --env "$SECRETS/backend.docker.env" --compose-env "$SECRETS/compose.env"
     ;;
+  rollback)
+    [ -z "$arg" ] || [[ "$arg" =~ ^ghcr\.io/${OWNER}/githot-lens-backend:[0-9a-f]{40}$ ]] || { echo "ci-deploy: image not allowed" >&2; exit 64; }
+    [ -f "$REPO/scripts/deploy/deploy.mjs" ] || { echo "ci-deploy: no code tree; run repo first" >&2; exit 65; }
+    cd "$REPO"
+    # deploy.mjs only accepts a target that is in the catalog of releases that already ran on this host.
+    exec node scripts/deploy/deploy.mjs --rollback ${arg:+--to "$arg"} --env "$SECRETS/backend.docker.env" --compose-env "$SECRETS/compose.env"
+    ;;
+  releases)
+    [ -z "$arg" ] || { echo "ci-deploy: releases takes no argument" >&2; exit 64; }
+    [ -f "$REPO/scripts/deploy/deploy.mjs" ] || { echo "ci-deploy: no code tree; run repo first" >&2; exit 65; }
+    cd "$REPO"
+    exec node scripts/deploy/deploy.mjs --releases --compose-env "$SECRETS/compose.env"
+    ;;
   logout)
     docker logout ghcr.io >/dev/null 2>&1 || true
     echo "ci-deploy: registry logout"
     ;;
   *)
-    echo "ci-deploy: verbs are repo|login|deploy|logout" >&2
+    echo "ci-deploy: verbs are repo|login|deploy|logout|rollback|releases" >&2
     exit 64
     ;;
 esac

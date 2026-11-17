@@ -1,10 +1,10 @@
-import { Module } from '@nestjs/common';
+import { Injectable, Module, type OnModuleDestroy } from '@nestjs/common';
 import { AI_PROVIDER, type AiProvider, type EmbeddingProvider } from './ai.types.js';
 import { AI_CONFIG, AI_FALLBACK_PROVIDER, EMBEDDING_PROVIDER } from './ai.tokens.js';
 import { type AiConfig, readAiConfig } from './ai.config.js';
 import { AiGateway } from './ai-gateway.service.js';
 import { AiBudget, BudgetedEmbeddingProvider, MemoryBudgetStore, RedisBudgetStore } from './ai-budget.js';
-import { ProviderGate } from './provider-gate.js';
+import { ProviderGate, RedisGateStore } from './provider-gate.js';
 import { FakeAiAdapter } from './adapters/fake.adapter.js';
 import { GeminiAdapter } from './adapters/gemini.adapter.js';
 import { GroqAdapter } from './adapters/groq.adapter.js';
@@ -27,6 +27,7 @@ export function createAiProvider(config: AiConfig): AiProvider {
 
 /** Backup chat provider, only when AI_FALLBACK_PROVIDER is set; the gateway still needs per-request consent. */
 export function createFallbackProvider(config: AiConfig): AiProvider | null {
+  if (config.fallbackProvider === 'gemini') return new GeminiAdapter(config.gemini);
   return config.fallbackProvider === 'groq' ? new GroqAdapter(config.groq) : null;
 }
 
@@ -34,11 +35,11 @@ export function createFallbackProvider(config: AiConfig): AiProvider | null {
  * Embeddings stay on Gemini (synthetic/demo data) or fake even when chat uses Codex: the Codex
  * backend has no confirmed embedding endpoint, and the index model must not change silently.
  */
-export function createEmbeddingProvider(config: AiConfig, budget: AiBudget = new AiBudget(config.budget)): EmbeddingProvider | null {
-  if (config.provider === 'fake') return new BudgetedEmbeddingProvider(new FakeAiAdapter(), budget);
+export function createEmbeddingProvider(config: AiConfig, budget: AiBudget = new AiBudget(config.budget), gate?: ProviderGate): EmbeddingProvider | null {
+  if (config.provider === 'fake') return new BudgetedEmbeddingProvider(new FakeAiAdapter(), budget, 100, gate);
   // `model` must name the embedding model: it is stored with every index and checked on retrieval.
   if (config.gemini.apiKey && config.gemini.embeddingModel) {
-    return new BudgetedEmbeddingProvider(new GeminiAdapter({ ...config.gemini, model: config.gemini.embeddingModel }), budget);
+    return new BudgetedEmbeddingProvider(new GeminiAdapter({ ...config.gemini, model: config.gemini.embeddingModel }), budget, 100, gate);
   }
   return null;
 }
@@ -48,14 +49,26 @@ export function createAiBudget(config: AiConfig): AiBudget {
   return new AiBudget(config.budget, config.redisUrl ? new RedisBudgetStore(config.redisUrl) : new MemoryBudgetStore());
 }
 
+/** Redis when configured so API and worker share one cooldown/quota state; in-memory only for local/test. */
+export function createProviderGate(config: AiConfig): ProviderGate {
+  return new ProviderGate(Date.now, Math.random, config.redisUrl ? new RedisGateStore(config.redisUrl) : undefined);
+}
+
+@Injectable()
+class ProviderGateLifecycle implements OnModuleDestroy {
+  constructor(private readonly gate: ProviderGate) {}
+  onModuleDestroy() { this.gate.disconnect(); }
+}
+
 @Module({
   providers: [
     { provide: AI_CONFIG, useFactory: () => readAiConfig() },
     { provide: AI_PROVIDER, useFactory: createAiProvider, inject: [AI_CONFIG] },
     { provide: AI_FALLBACK_PROVIDER, useFactory: createFallbackProvider, inject: [AI_CONFIG] },
     { provide: AiBudget, useFactory: createAiBudget, inject: [AI_CONFIG] },
-    { provide: EMBEDDING_PROVIDER, useFactory: createEmbeddingProvider, inject: [AI_CONFIG, AiBudget] },
-    { provide: ProviderGate, useFactory: () => new ProviderGate() },
+    { provide: ProviderGate, useFactory: createProviderGate, inject: [AI_CONFIG] },
+    { provide: EMBEDDING_PROVIDER, useFactory: createEmbeddingProvider, inject: [AI_CONFIG, AiBudget, ProviderGate] },
+    ProviderGateLifecycle,
     AiGateway,
   ],
   exports: [AiGateway, EMBEDDING_PROVIDER],

@@ -126,7 +126,10 @@ export function backendEnvIssues(env, fs, { edge = 'caddy' } = {}) {
     for (const name of ['GROQ_API_KEY', 'GROQ_MODEL']) if (!env[name]) issues.push(`AI_PROVIDER=groq cần ${name}`);
   } else if (provider) issues.push('AI_PROVIDER phải là gemini/codex/groq');
   if (env.AI_FALLBACK_PROVIDER) {
-    if (env.AI_FALLBACK_PROVIDER !== 'groq' || provider === 'groq') issues.push('AI_FALLBACK_PROVIDER chỉ nhận groq khi provider chính là gemini/codex');
+    if (env.AI_FALLBACK_PROVIDER === 'gemini') {
+      if (provider !== 'codex') issues.push('AI_FALLBACK_PROVIDER=gemini chỉ dùng khi provider chính là codex');
+      else for (const name of ['GEMINI_API_KEY', 'GEMINI_MODEL']) if (!env[name]) issues.push(`AI_FALLBACK_PROVIDER=gemini cần ${name}`);
+    } else if (env.AI_FALLBACK_PROVIDER !== 'groq' || provider === 'groq') issues.push('AI_FALLBACK_PROVIDER chỉ nhận groq (provider chính gemini/codex) hoặc gemini (provider chính codex)');
     else for (const name of ['GROQ_API_KEY', 'GROQ_MODEL']) if (!env[name]) issues.push(`AI_FALLBACK_PROVIDER=groq cần ${name}`);
   }
   for (const name of provider ? ['AI_PROVIDER_CALLS_PER_DAY', 'AI_USER_CALLS_PER_DAY'] : []) {

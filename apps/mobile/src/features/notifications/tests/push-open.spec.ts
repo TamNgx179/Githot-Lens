@@ -28,6 +28,8 @@ describe('job-ready push open', () => {
     const router = new PushOpenRouter(ports, () => current);
     router.received({ kind: 'job-ready', jobId: 'job-2' });
     expect(ports.ready).toHaveBeenCalledWith({ kind: 'job-ready', jobId: 'job-2' });
+    router.received({ kind: 'job-ready', jobId: 'job-2' });
+    expect(ports.ready).toHaveBeenCalledTimes(1);
     expect(ports.open).not.toHaveBeenCalled();
     current = false;
     router.response('notification-3', { kind: 'job-ready', jobId: 'job-3' });

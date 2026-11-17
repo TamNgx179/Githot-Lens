@@ -17,15 +17,16 @@ describe('FCM external boundary', () => {
   }
   it('unconfigured fails closed; revoked session sends nothing', async () => {
     process.env.FCM_ENABLED = 'false'; await expect(service().service.sendJobReady('u', 'job-1')).rejects.toMatchObject({ response: { code: 'PUSH_NOT_CONFIGURED' } });
-    process.env.FCM_ENABLED = 'true'; expect(await service(false).service.sendJobReady('u', 'job-1')).toEqual({ sent: 0 }); expect(send).not.toHaveBeenCalled();
+    process.env.FCM_ENABLED = 'true'; expect(await service(false).service.sendJobReady('u', 'job-1')).toMatchObject({ sent: 0, retry: false }); expect(send).not.toHaveBeenCalled();
   });
   it('generic payload only; invalid token pruned; transient failure surfaced', async () => {
     process.env.FCM_ENABLED = 'true'; send.mockResolvedValueOnce('message-id');
-    expect(await service().service.sendJobReady('u', 'job-1')).toEqual({ sent: 1 });
+    expect(await service().service.sendJobReady('u', 'job-1')).toMatchObject({ sent: 1, retry: false });
     expect(send.mock.calls[0][0].data).toEqual({ kind: 'job-ready', jobId: 'job-1' });
     send.mockRejectedValueOnce({ code: 'messaging/registration-token-not-registered' }); const invalid = service();
-    expect(await invalid.service.sendJobReady('u', 'job-1')).toEqual({ sent: 0 }); expect(invalid.pull).toHaveBeenCalled();
-    send.mockRejectedValueOnce({ code: 'messaging/internal-error' }); await expect(service().service.sendJobReady('u', 'job-1')).rejects.toMatchObject({ response: { code: 'PUSH_TEMPORARILY_UNAVAILABLE' } });
+    expect(await invalid.service.sendJobReady('u', 'job-1')).toMatchObject({ sent: 0, retry: false }); expect(invalid.pull).toHaveBeenCalled();
+    send.mockRejectedValueOnce({ code: 'messaging/internal-error' }); expect(await service().service.sendJobReady('u', 'job-1')).toMatchObject({ sent: 0, retry: true });
+    expect(send.mock.calls.at(-1)![0].android).toMatchObject({ collapseKey: 'job-job-1', notification: { tag: 'job-1' } });
   });
   it('provider initialization failure stays sanitized and does not send', async () => {
     process.env.FCM_ENABLED = 'true';

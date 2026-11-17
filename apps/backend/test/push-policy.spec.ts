@@ -32,7 +32,7 @@ describe('push business policy through DI port', () => {
   it('inactive/non-opted-in owner, stale device or revoked session cannot send', async () => {
     process.env.FCM_ENABLED = 'true';
     for (const f of [fixture(null), fixture({ pushDevices: [{ ...device, updatedAt: new Date(0) }], authVersion: 7 }), fixture(undefined, false)]) {
-      expect(await f.service.sendJobReady('u', 'job-1')).toEqual({ sent: 0 });
+      expect(await f.service.sendJobReady('u', 'job-1')).toMatchObject({ sent: 0, retry: false });
       expect(f.delivery.sendJobReady).not.toHaveBeenCalled();
       expect(f.users.findOne).toHaveBeenCalledWith({ _id: 'u', status: 'active', pushEnabled: true });
     }
@@ -40,9 +40,30 @@ describe('push business policy through DI port', () => {
   it('checks owner/session version before sending and prunes invalid tokens', async () => {
     process.env.FCM_ENABLED = 'true'; const f = fixture();
     f.delivery.sendJobReady.mockResolvedValue('invalid-token');
-    expect(await f.service.sendJobReady('u', 'job-1')).toEqual({ sent: 0 });
+    expect(await f.service.sendJobReady('u', 'job-1')).toMatchObject({ sent: 0 });
     expect(f.sessions.exists).toHaveBeenCalledWith(expect.objectContaining({ _id: device.sessionId, userId: 'u', authVersion: 7, revokedAt: { $exists: false } }));
     expect(f.users.updateOne).toHaveBeenCalledWith({ _id: 'u' }, { $pull: { pushDevices: { token: device.token } } });
+  });
+  it('week 5: expired registration and signed-out session are unbound; one device is notified once; a failing device does not stop the others', async () => {
+    process.env.FCM_ENABLED = 'true';
+    const stale = fixture({ pushDevices: [{ ...device, updatedAt: new Date(0) }], authVersion: 7 });
+    await stale.service.sendJobReady('u', 'job-1');
+    expect(stale.users.updateOne).toHaveBeenCalledWith({ _id: 'u' }, { $pull: { pushDevices: { token: device.token } } });
+    const signedOut = fixture(undefined, false);
+    await signedOut.service.sendJobReady('u', 'job-1');
+    expect(signedOut.users.updateOne).toHaveBeenCalledWith({ _id: 'u' }, { $pull: { pushDevices: { token: device.token } } });
+    const a = { ...device, installationId: 'install-a', token: 'token-a' }, b = { ...device, installationId: 'install-b', token: 'token-b' };
+    // Same installation listed twice (token rotation race) plus a second phone.
+    const many = fixture({ pushDevices: [a, { ...a, token: 'token-a2' }, b], authVersion: 7 });
+    many.delivery.sendJobReady.mockImplementation(async (token: string) => { if (token === 'token-a') throw new Error('fcm 503'); return 'sent'; });
+    const first = await many.service.sendJobReady('u', 'job-1');
+    expect(first).toMatchObject({ sent: 2, retry: true });
+    expect(many.delivery.sendJobReady.mock.calls.map(call => call[0])).toEqual(['token-a', 'token-a2', 'token-b']);
+    // Retry with the recorded keys reaches nobody twice.
+    many.delivery.sendJobReady.mockClear(); many.delivery.sendJobReady.mockResolvedValue('sent');
+    expect(await many.service.sendJobReady('u', 'job-1', first.delivered)).toMatchObject({ sent: 0, retry: false });
+    expect(many.delivery.sendJobReady).not.toHaveBeenCalled();
+    expect(first.delivered.join()).not.toMatch(/token|install/);
   });
   it('NotificationsModule resolves its production adapter binding', async () => {
     const f = fixture();

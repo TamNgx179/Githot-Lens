@@ -26,7 +26,8 @@ export class FcmPushAdapter implements PushDelivery {
           body: 'Your result is ready. Open the app to view it.',
         },
         data: { kind: 'job-ready', jobId },
-        android: { notification: { channelId: 'lens-updates' }, ttl: 3600000 },
+        // Same tag/collapse key per job: a duplicate delivery replaces the notification instead of stacking.
+        android: { collapseKey: `job-${jobId}`.slice(0, 64), notification: { channelId: 'lens-updates', tag: jobId }, ttl: 3600000 },
       });
       return 'sent';
     } catch (error: unknown) {

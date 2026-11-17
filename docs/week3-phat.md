@@ -13,7 +13,7 @@ Nhánh `feat/phat-week3` (từ main `7f1be4b`, 23/10/2026). Phạm vi theo [kế
 
 Image build trên GitHub, đẩy GHCR tag = commit SHA; VPS chỉ pull. Candidate chạy song song bản active nhưng giới hạn `mem_limit` 256m và heap 160 MB, không ở mạng edge, không publish port, mount Codex read-only. Trước khi chạy, script đọc `MemAvailable`; dưới 256 + 64 MiB thì dừng và giữ bản cũ — không tắt bản active để lấy chỗ. Chi tiết và danh sách secrets cần cấu hình: [deploy/README.md](../deploy/README.md).
 
-Giới hạn: một instance nên recreate backend có gián đoạn ngắn; readiness chỉ chứng minh API + Mongo. Rollback thủ công, catalog và diễn tập là tuần 5.
+Giới hạn: một instance nên recreate backend có gián đoạn ngắn; readiness chỉ chứng minh API + Mongo. Rollback thủ công và catalog: xem [tuần 5](week5-phat.md).
 
 ## Push FE
 

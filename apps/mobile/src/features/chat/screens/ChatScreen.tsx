@@ -9,6 +9,7 @@ import { Button, TextInput } from '../../../shared/components/DepthControls';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import type { ChatService } from '../services/chat-service';
 import { segmentAnswer } from '../services/citation-display';
+import { chatErrorLabel } from '../services/chat-error-copy';
 import type { ChatConsent, ChatRagSelection, ChatSourceRef, ChatToolProposal, ChatTurn, Conversation, ConversationSummary } from '../types/chat.types';
 
 export interface ChatScreenProps {
@@ -139,9 +140,11 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
     setError('');
     setNotice('');
     try { await operation(); }
-    catch {
+    catch (cause) {
       if (alive.current && lifecycle.current === generation && currentService.current === service) {
-        setError(t('Not completed. Saved replies are kept.', 'Chưa hoàn tất. Phản hồi đã lưu vẫn được giữ.'));
+        const code = cause && typeof cause === 'object' ? (cause as { code?: unknown }).code : undefined;
+        setError(chatErrorLabel(typeof code === 'string' ? code : undefined, t)
+          ?? t('Not completed. Saved replies are kept.', 'Chưa hoàn tất. Phản hồi đã lưu vẫn được giữ.'));
       }
     } finally {
       if (alive.current && lifecycle.current === generation && currentService.current === service) {
@@ -328,6 +331,20 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
           </Button>)}
         </View>}
         <Text accessibilityLiveRegion="polite">{statusLabel(turn.status, t)}</Text>
+        {(turn.status === 'failed' || turn.status === 'interrupted') && !!chatErrorLabel(turn.errorCode, t) &&
+          <Text style={{ color: theme.colors.onSurfaceVariant }}>{chatErrorLabel(turn.errorCode, t)}</Text>}
+        {(turn.status === 'failed' || turn.status === 'interrupted' || turn.status === 'cancelled') && <Button mode="outlined" contentStyle={{ minHeight: 48 }}
+          disabled={busy || !composer} accessibilityHint={t('Copies this question into the question box. Nothing is sent until you send it.', 'Chép câu hỏi này vào ô nhập. Chưa gửi cho đến khi bạn bấm gửi.')}
+          onPress={() => {
+            // BR-08: never resend automatically; the user reviews, consents and sends as a new turn.
+            setNotice(''); setError('');
+            if (prompt.trim() && prompt !== turn.prompt) {
+              setError(t('Send or clear the question you are writing first.', 'Hãy gửi hoặc xóa câu hỏi đang soạn trước.'));
+              return;
+            }
+            updateComposer(selectedId, { text: turn.prompt, ...(turn.rag ? { rag: { ...turn.rag } } : {}) });
+            setNotice(t('Question copied below. Review it, then send.', 'Đã chép câu hỏi xuống ô nhập. Kiểm tra rồi gửi.'));
+          }}>{t('Ask again', 'Hỏi lại')}</Button>}
         {turn.status === 'queued' && <View style={{ gap: 8 }}>
           <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={busy || !requestConsent} onPress={() => void run(() => send(turn))}>{t('Review and send', 'Xem lại và gửi')}</Button>
           {turn.approval
