@@ -33,7 +33,7 @@ export function DeviceCalendarSelection({ options, selected, destination, busy, 
     if (items.some(item => item.id === target) && (all || items.some(item => item.id === target && checked.some(value => value.id === item.id && !sameCalendar(value, item))))) setTarget(null);
   };
   const accountCount = new Set(checked.map(accountKey)).size;
-  const dropdownStyle = { minHeight: 50, padding: 12, borderWidth: 1, borderColor: theme.colors.outline, borderRadius: 12, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8 };
+  const dropdownStyle = { ...surfaceDepth(theme.dark, accountsOpen ? 'field' : 'control'), minHeight: 50, padding: 12, borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.colors.surfaceVariant, borderRadius: 16, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8 };
   return <View style={{ gap: 8 }}>
     <Text style={{ fontWeight: '700' }}>{t('Accounts to show', 'Tài khoản hiển thị')}</Text>
     <Pressable accessibilityRole="button" accessibilityLabel={t('Accounts to show', 'Tài khoản hiển thị')} accessibilityState={{ expanded: accountsOpen, disabled: busy }} disabled={busy} onPress={() => setAccountsOpen(!accountsOpen)} style={dropdownStyle}>
@@ -67,3 +67,4 @@ export function DeviceCalendarSelection({ options, selected, destination, busy, 
     </View>
   </View>;
 }
+import { surfaceDepth } from '../../../shared/components/surface-depth';

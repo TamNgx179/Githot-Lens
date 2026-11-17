@@ -1,3 +1,4 @@
+import { DocumentsEmpty } from '../components/DocumentsEmpty';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -263,7 +264,7 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
             onPress={() => { setDocumentTask(null); setReaderTab('read'); }} />
         </View> : <Text accessibilityRole="header" variant="titleLarge">{t('Choose pages', 'Chọn trang')}</Text>}
         {inlineLibrary && canChoosePages && <Pressable accessibilityRole="button" accessibilityState={{ expanded: showPageChoices }}
-          onPress={() => setShowPageChoices(value => !value)} style={{ ...card, borderRadius: 12, padding: 12,
+          onPress={() => setShowPageChoices(value => !value)} style={{ ...card, ...surfaceDepth(theme.dark, showPageChoices ? 'field' : 'control'), backgroundColor: theme.colors.surfaceVariant, borderRadius: 16, padding: 12,
             minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Icon source="file-document-outline" size={20} color={theme.colors.primary} />
           <Text style={{ flex: 1 }}>{chosenPages.length === 1 ? t('1 page selected', 'Đã chọn 1 trang')
@@ -565,7 +566,7 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
         {cloudOverview ? cloudOverview(renderCompleted, completedDocuments.length > 0, openDocument) : <>
           <Text accessibilityRole="header" variant="titleMedium">{t('Files on this device', 'Tệp trên máy')}</Text>
           {renderCompleted(new Set())}
-          {snapshot?.service === service && completedDocuments.length === 0 && !error && <Text>{t('No files yet.', 'Chưa có tệp nào.')}</Text>}
+          {snapshot?.service === service && completedDocuments.length === 0 && !error && <DocumentsEmpty />}
         </>}
       </View>
       {!inlineLibrary && reader}

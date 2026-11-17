@@ -1,3 +1,4 @@
+import { DocumentsEmpty } from '../features/documents/components/DocumentsEmpty';
 import { surfaceDepth } from '../shared/components/surface-depth';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -271,7 +272,7 @@ export function CloudJobsPanel({ features, shared, compact = false, inlineHistor
       {rows(fullList.slice(0, limit))}
       {fullList.length > limit && <Button onPress={() => setLimit(value => value + pageSize)}>{t('Show more', 'Xem thêm')}</Button>}
       {renderCompleted?.(represented)}
-      {!loading && !stale && !historyRefs.length && !hasCompleted && <Text>{t('No files yet.', 'Chưa có tệp nào.')}</Text>}
+      {!loading && !stale && !historyRefs.length && !hasCompleted && <DocumentsEmpty />}
     </>}
     {review && <CalendarJobResult key={review.jobId} jobId={review.jobId} action={api} reviewRequest={review.request}
       onUseDocument={review.documentId && openDocument ? () => {

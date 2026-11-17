@@ -187,7 +187,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
   const stateLabel = busy ? t('Updating…', 'Đang cập nhật…') : needsPermission ? t('Reconnect required', 'Cần cấp lại quyền') :
     quotaPaused ? t('Sync paused', 'Tạm dừng đồng bộ') : syncCode || activeError ? t('Not updated', 'Chưa cập nhật được') :
     !connected ? t('Choose a calendar', 'Chọn lịch để sử dụng') : updatedAt ? `${t('Updated', 'Đã cập nhật')} ${new Date(updatedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}` : t('Waiting for first update', 'Đang chờ cập nhật lần đầu');
-  const dateOnOwnRow = width < 380 || fontScale >= 1.3;
+  const compactDateLabel = width / fontScale < 315;
   const close = () => {
     if (googleWorking.current) return;
     if (batchWritingRef.current) return;
@@ -404,8 +404,8 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
     if (code.includes('UNKNOWN_RESULT')) return t('The result is not confirmed. Check its status before repeating this action.', 'Chưa xác nhận được kết quả. Kiểm tra trạng thái trước khi thực hiện lại.');
     return t('Could not complete the request. Check your connection and try again.', 'Chưa hoàn tất yêu cầu. Kiểm tra kết nối rồi thử lại.');
   };
-  const iconButton = (name: string, label: string, onPress: () => void, disabled = false) => <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
-    style={({ pressed }) => ({ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', opacity: disabled ? .45 : pressed ? .6 : 1 })}><AppIcon name={name} color={primary} size={20} /></Pressable>;
+  const iconButton = (name: string, label: string, onPress: () => void, disabled = false, size = 20) => <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+    style={({ pressed }) => ({ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', opacity: disabled ? .45 : pressed ? .6 : 1 })}><AppIcon name={name} color={primary} size={size} /></Pressable>;
   const fieldError = (error: DraftErrors[keyof CalendarDraft]) => error === 'order' ? t('End must be after start.', 'Giờ kết thúc phải sau giờ bắt đầu.') :
     error === 'date' ? t('Choose a date from 2026 to 2100.', 'Chọn ngày từ năm 2026 đến 2100.') : t('Check this field.', 'Vui lòng kiểm tra ô này.');
   const colorOverlay = pane === 'color' ? <>
@@ -424,7 +424,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
         {loadingCalendar && <ActivityIndicator size={20} accessibilityLabel={t('Loading calendar', 'Đang tải lịch')} />}
       </View> : linked ? <View style={{ flexDirection: 'row', gap: 8, alignItems: 'stretch' }}><Pressable accessibilityRole="button" accessibilityLabel={sourceLabel} accessibilityHint={t('Manage or change this calendar', 'Quản lý hoặc thay đổi lịch này')}
         onPress={() => setPane('manage')} style={({ pressed }) => ({ flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, gap: 8, flexDirection: 'row', alignItems: 'center', borderRadius: 14,
-          borderWidth: 1, borderColor: theme.colors.outline, backgroundColor: theme.colors.surface, opacity: pressed ? .7 : 1 })}>
+          ...surfaceDepth(theme.dark, pressed ? 'field' : 'control'), borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.colors.surfaceVariant, opacity: pressed ? .85 : 1 })}>
         {source === 'google' ? <GoogleCalendarIcon size={20} /> : <AppIcon name="calendar-month-outline" color={primary} size={20} />}
         <Text numberOfLines={1} style={{ flex: 1, flexShrink: 1, color: primary, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>{sourceLabel}</Text>
         <AppIcon name="chevron-down" color={primary} size={18} />
@@ -459,24 +459,23 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
         {calendar.operation.state !== 'done' && <Button compact onPress={() => void calendar.retryOperation()}>{t('Check status', 'Kiểm tra trạng thái')}</Button>}
       </View>}
       <View style={{ ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.surface, borderRadius: 18, paddingVertical: 8, gap: 4 }}>
-        <View style={{ marginHorizontal: 8, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', rowGap: 4 }}>
-          <View style={{ flexBasis: dateOnOwnRow ? '100%' : undefined, alignItems: 'flex-start' }}>
+        <View style={{ marginHorizontal: 8, flexDirection: 'row', alignItems: 'center' }}>
           <Pressable accessibilityRole="button" accessibilityLabel={t('Jump to date', 'Chọn ngày để xem lịch')} accessibilityHint={t('Open month and year picker', 'Mở lịch để chọn ngày, tháng và năm')}
-            onPress={() => setPane('jump')} style={({ pressed }) => ({ minHeight: 48, justifyContent: 'center', opacity: pressed ? .7 : 1 })}>
-            <View style={{ minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 10,
-              borderWidth: 1, borderColor: theme.colors.outline, backgroundColor: theme.colors.surfaceVariant }}>
-              <AppIcon name="calendar-month-outline" color={primary} size={16} />
-              <Text style={{ color: primary, fontWeight: '600', fontSize: 13 }}>{formatted(selected, { month: 'short', year: 'numeric' })}</Text>
+            onPress={() => setPane('jump')} style={({ pressed }) => ({ flexShrink: 1, minWidth: 0, minHeight: 48, justifyContent: 'center', opacity: pressed ? .75 : 1 })}>
+            <View style={{ ...surfaceDepth(theme.dark, 'control'), minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 14,
+              borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.colors.surfaceVariant }}>
+              {!compactDateLabel && <AppIcon name="calendar-month-outline" color={primary} size={16} />}
+              <Text numberOfLines={1} style={{ flexShrink: 1, color: primary, fontWeight: '600', fontSize: 13 }}>{formatted(selected, { month: compactDateLabel ? 'numeric' : 'short', year: 'numeric' })}</Text>
               <AppIcon name="chevron-down" color={primary} size={14} />
             </View>
-          </Pressable></View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', flex: dateOnOwnRow ? 1 : undefined }}>
+          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', flexShrink: 0, marginLeft: 'auto' }}>
           <Pressable accessibilityRole="button" accessibilityLabel={t('Today', 'Hôm nay')} onPress={() => setSelected(today)}
-            style={({ pressed }) => ({ minHeight: 48, flexShrink: 0, minWidth: 68, paddingHorizontal: 6, justifyContent: 'center', alignItems: 'center', opacity: pressed ? .7 : 1 })}>
+            style={({ pressed }) => ({ minHeight: 48, minWidth: 68, flexShrink: 0, paddingHorizontal: 8, justifyContent: 'center', alignItems: 'center', opacity: pressed ? .7 : 1 })}>
             <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: '600', color: primary }}>{t('Today', 'Hôm nay')}</Text>
           </Pressable>
-          {iconButton('chevron-left', t('Previous week', 'Tuần trước'), () => setSelected(navigateWeek(selected, -1)))}
-          {iconButton('chevron-right', t('Next week', 'Tuần sau'), () => setSelected(navigateWeek(selected, 1)))}
+          {iconButton('chevron-left', t('Previous week', 'Tuần trước'), () => setSelected(navigateWeek(selected, -1)), false, 16)}
+          {iconButton('chevron-right', t('Next week', 'Tuần sau'), () => setSelected(navigateWeek(selected, 1)), false, 16)}
           </View>
         </View>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>

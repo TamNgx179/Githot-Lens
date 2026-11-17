@@ -255,9 +255,9 @@ it.each(['en', 'vi'])('uses honest compact local/unknown account fallbacks witho
   expect(screen.queryByText(/Private local title|Private unknown title|LOCAL/)).toBeNull();
   expect(mockDevice.createCopies).not.toHaveBeenCalled();
 });
-it('renders refresh as compact orange white text with ten-point corners', async () => {
+it('renders refresh as a compact orange clay button', async () => {
   await show();
-  expect(screen.getByRole('button', { name: 'Refresh calendar' })).toHaveStyle({ borderRadius: 10, backgroundColor: '#A43705' });
+  expect(screen.getByRole('button', { name: 'Refresh calendar' })).toHaveStyle({ borderRadius: 10, backgroundColor: '#A5480D' });
 });
 it('closes the color overlay by X or outside without losing date/title or sending a write', async () => {
   await show(true); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));

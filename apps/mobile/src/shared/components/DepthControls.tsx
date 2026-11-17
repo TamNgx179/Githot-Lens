@@ -3,12 +3,13 @@ import { Button as PaperButton, TextInput as PaperTextInput, useTheme } from 're
 import { glossyPrimary, surfaceDepth } from './surface-depth';
 
 export function Button({ style, mode, disabled, loading, buttonColor, ...props }: ComponentProps<typeof PaperButton>) {
-  const { dark } = useTheme();
-  const glossy = !disabled && !loading;
+  const { colors, dark } = useTheme();
+  const interactive = !disabled && !loading;
   const raised = mode === 'contained' || mode === 'contained-tonal' || mode === 'elevated' || mode === 'outlined';
+  const primary = mode === 'contained' && !dark && !buttonColor;
   return <PaperButton {...props} mode={mode} disabled={disabled} loading={loading}
-    buttonColor={buttonColor ?? (glossy && mode === 'contained' && !dark ? glossyPrimary : undefined)}
-    style={[raised && glossy && surfaceDepth(dark, mode === 'outlined' ? 'card' : 'control'), style]} />;
+    buttonColor={buttonColor ?? (interactive ? primary ? glossyPrimary : mode === 'outlined' ? colors.surface : undefined : undefined)}
+    style={[raised && { borderRadius: 24 }, interactive && raised && surfaceDepth(dark, primary ? 'primary' : 'control'), style]} />;
 }
 
 export const TextInput = Object.assign(
@@ -21,7 +22,7 @@ export const TextInput = Object.assign(
     return <PaperTextInput {...props} mode={mode} disabled={disabled} editable={editable}
       autoCorrect={props.autoCorrect ?? naturalText}
       spellCheck={props.spellCheck ?? (props.autoCorrect !== false && naturalText)}
-      outlineStyle={[recessed && surfaceDepth(dark, 'field'), outlineStyle]} style={style} />;
+      outlineStyle={[mode === 'outlined' && { borderRadius: 14 }, recessed && surfaceDepth(dark, 'field'), outlineStyle]} style={style} />;
   },
   { Icon: PaperTextInput.Icon, Affix: PaperTextInput.Affix },
 );

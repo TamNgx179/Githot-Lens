@@ -85,7 +85,7 @@ export function TimezoneSetting() {
       </Pressable>
       {selection !== 'system' && <View style={styles.manualBody}>
       <Pressable accessibilityRole="button" accessibilityLabel={t('Select time zone', 'Chọn múi giờ')} accessibilityState={{ expanded: dropdownOpen, disabled: busy }} disabled={busy} onPress={() => setDropdownOpen(value => !value)}
-        style={[styles.option, { borderColor: theme.colors.outlineVariant }]}>
+        style={[styles.option, surfaceDepth(theme.dark, dropdownOpen ? 'field' : 'control'), { borderColor: theme.colors.outlineVariant, backgroundColor: theme.colors.surfaceVariant }]}>
         <View style={styles.grow}><Text variant="titleSmall">{timezoneLabel(selection, language)}</Text><Text variant="bodySmall" style={{ color: secondary }}>{selection}</Text></View>
         <AppIcon name={dropdownOpen ? 'chevron-up' : 'chevron-down'} size={20} color={theme.colors.primary} />
       </Pressable>

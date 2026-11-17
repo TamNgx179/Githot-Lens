@@ -82,10 +82,10 @@ function BottomTabs({ state, navigation }: BottomTabBarProps) {
               style={({ pressed }) => ({ flexBasis: twoRows ? '50%' : 0, flexGrow: 1, minHeight: 52, minWidth: 48,
                 alignItems: 'center', justifyContent: 'center', gap: 2, paddingVertical: 4,
                 opacity: pressed ? 0.65 : 1 })}>
-              <View style={{ width: 44, height: 26, alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ width: 44, height: 28, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon source={icons[name]} size={21} color={color} />
               </View>
-              <Text variant="labelSmall" style={{ alignSelf: 'stretch', color, textAlign: 'center', paddingHorizontal: 3 }}>{label}</Text>
+              <Text variant="labelSmall" style={{ alignSelf: 'stretch', color, fontWeight: selected ? '700' : '500', textAlign: 'center', paddingHorizontal: 3 }}>{label}</Text>
             </Pressable>
           );
         })}
