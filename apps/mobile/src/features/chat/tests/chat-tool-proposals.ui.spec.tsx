@@ -22,6 +22,7 @@ function service(): ChatService {
 
 async function open(onReview?: (proposal: ChatToolProposal) => Promise<void>) {
   await render(<PaperProvider settings={{ icon: () => null }}><ChatScreen service={service()} onReviewToolProposal={onReview} /></PaperProvider>);
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Plan' })).toBeTruthy());
   await fireEvent.press(screen.getByRole('button', { name: 'Plan' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Review calendar draft' })).toBeTruthy());

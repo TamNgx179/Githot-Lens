@@ -1,5 +1,6 @@
 import Download from 'lucide-react-native/icons/download';
 import ArrowLeft from 'lucide-react-native/icons/arrow-left';
+import ArrowUp from 'lucide-react-native/icons/arrow-up';
 import Bell from 'lucide-react-native/icons/bell';
 import CalendarDays from 'lucide-react-native/icons/calendar-days';
 import Camera from 'lucide-react-native/icons/camera';
@@ -27,6 +28,8 @@ import LockKeyhole from 'lucide-react-native/icons/lock-keyhole';
 import LogOut from 'lucide-react-native/icons/log-out';
 import Mail from 'lucide-react-native/icons/mail';
 import MapPin from 'lucide-react-native/icons/map-pin';
+import Pin from 'lucide-react-native/icons/pin';
+import PinOff from 'lucide-react-native/icons/pin-off';
 import Menu from 'lucide-react-native/icons/menu';
 import MessageCircle from 'lucide-react-native/icons/message-circle';
 import Moon from 'lucide-react-native/icons/moon';
@@ -43,11 +46,11 @@ import UserRound from 'lucide-react-native/icons/user-round';
 import X from 'lucide-react-native/icons/x';
 // Paper and custom controls share one explicitly imported icon set.
 const icons = {
-  'download-outline': Download, 'arrow-left': ArrowLeft, 'chevron-left': ChevronLeft,
+  'download-outline': Download, 'arrow-left': ArrowLeft, 'arrow-up': ArrowUp, 'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight, 'chevron-up': ChevronUp, 'chevron-down': ChevronDown,
   'chat-outline': MessageCircle, 'file-document-outline': FileText,
   'file-upload-outline': FileUp, 'clipboard-text-outline': ClipboardPaste,
-  history: Archive, 'folder-outline': Folder, 'dots-vertical': EllipsisVertical,
+  history: Archive, 'folder-outline': Folder, 'dots-vertical': EllipsisVertical, pin: Pin, 'pin-off': PinOff,
   'alert-circle-outline': CircleAlert, 'clock-outline': Clock, 'calendar-plus': CalendarPlus,
   'calendar-outline': CalendarDays, 'file-restore-outline': Archive,
   'calendar-month-outline': CalendarDays, 'account-outline': UserRound,

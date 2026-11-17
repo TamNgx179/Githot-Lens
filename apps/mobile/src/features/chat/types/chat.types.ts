@@ -50,6 +50,8 @@ export interface Conversation {
   id: string;
   ownerId: string;
   title: string;
+  pinned?: boolean;
+  project?: string;
   revision: number;
   createdAt: number;
   updatedAt: number;
@@ -63,6 +65,8 @@ export interface ConversationSummary {
   id: string;
   ownerId: string;
   title: string;
+  pinned?: boolean;
+  project?: string;
   revision: number;
   createdAt: number;
   updatedAt: number;
@@ -71,6 +75,8 @@ export interface ConversationSummary {
 }
 
 export interface ChatStore {
+  listProjects?(ownerId: string): Promise<string[]>;
+  createProject?(ownerId: string, name: string): Promise<void>;
   list(ownerId: string): Promise<ConversationSummary[]>;
   get(ownerId: string, id: string): Promise<Conversation | null>;
   insert(conversation: Conversation): Promise<void>;

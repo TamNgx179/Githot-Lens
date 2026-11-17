@@ -22,6 +22,7 @@ export function ChatDocumentsScreen({ documents, ragTools, importTools, onSelect
   const { t } = usePreferences();
   const theme = useTheme();
   const [tab, setTab] = useState<'chat' | 'documents'>('documents');
+  const [fileRequest, setFileRequest] = useState(0);
   const [selection, setSelection] = useState<(ReadyDocumentSelection & { chat: ChatScreenProps['service']; documents: DocumentService }) | null>(null);
   const [source, setSource] = useState<{ documentId: string; version: number; page: number; documents: DocumentService } | null>(null);
   const [error, setError] = useState('');
@@ -41,11 +42,15 @@ export function ChatDocumentsScreen({ documents, ragTools, importTools, onSelect
     {!!error && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error, paddingHorizontal: 16 }}>{error}</Text>}
     {/* Keep both local composers mounted when moving between a question and its sources. */}
     <View accessibilityElementsHidden={tab !== 'documents'} importantForAccessibility={tab === 'documents' ? 'auto' : 'no-hide-descendants'} style={{ flex: 1, display: tab === 'documents' ? 'flex' : 'none' }}>
-      <DocumentsScreen service={documents} importTools={importTools} ragTools={ragTools} openPage={source?.documents === documents ? source : null} onSelectedContent={onSelectedContent}
+      <DocumentsScreen service={documents} importTools={importTools} chatFileRequest={fileRequest ? String(fileRequest) : undefined}
+        ragTools={ragTools} openPage={source?.documents === documents ? source : null} onSelectedContent={onSelectedContent}
         onAskDocument={(next) => { setSelection({ ...next, chat: chat.service, documents }); setError(''); setTab('chat'); }} />
     </View>
     <View accessibilityElementsHidden={tab !== 'chat'} importantForAccessibility={tab === 'chat' ? 'auto' : 'no-hide-descendants'} style={{ flex: 1, display: tab === 'chat' ? 'flex' : 'none' }}>
-      <ChatScreen {...chat} ragSelection={ragSelection} onClearRagSelection={() => setSelection(null)}
+      <ChatScreen {...chat} ragSelection={ragSelection} onClearRagSelection={() => setSelection(null)} onChooseAttachment={source => {
+        if (source === 'device') setFileRequest(current => current + 1);
+        setTab('documents');
+      }}
         canAskDocument={(ref) => ragTools.service.canAsk(ref.documentId, ref.version)}
         onOpenCitation={(ref, citation) => {
           const version = generation.current;

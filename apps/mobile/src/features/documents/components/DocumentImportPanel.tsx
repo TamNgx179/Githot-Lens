@@ -26,6 +26,7 @@ export interface DocumentImportPanelProps {
   /** Changes with the owning DocumentService/session, invalidating picker callbacks. */
   scope: object;
   onSettled(): void;
+  onImported?(documentId: string): void;
   /** Saved, non-running document selected from local history after recovery/restart. */
   resumeDocument?: { documentId: string; version: number; name: string; pagesDone: number; pageCount: number } | null;
   saveText?(file: ImportFile, text: string): Promise<void>;
@@ -33,7 +34,7 @@ export interface DocumentImportPanelProps {
 }
 
 /** Foreground local extraction. Resumption is explicit and keeps original file/checkpoint IDs. */
-export function DocumentImportPanel({ tools, scope, onSettled, resumeDocument, pickerRef, saveText }: DocumentImportPanelProps) {
+export function DocumentImportPanel({ tools, scope, onSettled, onImported, resumeDocument, pickerRef, saveText }: DocumentImportPanelProps) {
   const { t } = usePreferences();
   const theme = useTheme();
   const [items, setItems] = useState<ImportItem[]>([]);
@@ -134,6 +135,7 @@ export function DocumentImportPanel({ tools, scope, onSettled, resumeDocument, p
           release(files.current);
           files.current = completed[0]?.status === 'ready' ? [] : [{ ...file, kind: file.kind }];
           if (!files.current.length) release([file]);
+          if (completed[0]?.status === 'ready' && completed[0].documentId) onImported?.(completed[0].documentId);
         } else {
           if (!tools.readText || !saveText) throw new DocumentError('UNSUPPORTED_TYPE');
           const content = await tools.readText(file);

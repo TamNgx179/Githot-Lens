@@ -37,6 +37,7 @@ export class LocalFeatureRuntime {
           PRAGMA user_version=1; COMMIT;`); }
           catch (error) { await db.execAsync('ROLLBACK;').catch(() => undefined); await db.closeAsync?.(); throw error; }
         }
+        await db.execAsync('CREATE TABLE IF NOT EXISTS lens_chat_projects (owner_id TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (owner_id, name));');
         const pending = await db.getAllAsync<{ owner_id: string }>('SELECT owner_id FROM lens_local_cleanup');
         for (const item of pending) await this.clean(db, item.owner_id);
         return db;
@@ -97,6 +98,7 @@ export class LocalFeatureRuntime {
   }
   private async clean(db: LocalDatabase, ownerId: string): Promise<void> {
     await db.runAsync('DELETE FROM thanh_conversations WHERE owner_id=?', ownerId);
+    await db.runAsync('DELETE FROM lens_chat_projects WHERE owner_id=?', ownerId);
     await db.runAsync('DELETE FROM thanh_documents WHERE owner_id=?', ownerId);
     await db.runAsync('DELETE FROM lens_cloud_refs WHERE owner_id=?', ownerId);
     await db.runAsync('DELETE FROM lens_local_cleanup WHERE owner_id=?', ownerId);

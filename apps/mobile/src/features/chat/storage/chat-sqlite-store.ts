@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS thanh_conversations (
 );
 CREATE INDEX IF NOT EXISTS thanh_conversations_recent
   ON thanh_conversations(owner_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS lens_chat_projects (
+  owner_id TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (owner_id, name)
+);
 `;
 
 type Row = { payload: string; revision: number };
@@ -26,9 +29,18 @@ const MAX_PAYLOAD_CHARS = 2_000_000;
 export class ChatSqliteStore implements ChatStore {
   constructor(private readonly db: FeatureSqliteConnection) {}
 
+  async listProjects(ownerId: string): Promise<string[]> {
+    const rows = await this.db.getAllAsync<{ name: string }>('SELECT name FROM lens_chat_projects WHERE owner_id=? ORDER BY name', ownerId);
+    return rows.map(row => row.name);
+  }
+
+  async createProject(ownerId: string, name: string): Promise<void> {
+    await this.db.runAsync('INSERT OR IGNORE INTO lens_chat_projects(owner_id, name) VALUES (?,?)', ownerId, name);
+  }
+
   async list(ownerId: string): Promise<ConversationSummary[]> {
-    const rows = await this.db.getAllAsync<ConversationSummary>(
-      'SELECT conversation_id AS id, owner_id AS ownerId, title, revision, created_at AS createdAt, updated_at AS updatedAt, turn_count AS turnCount, latest_status AS latestStatus FROM thanh_conversations WHERE owner_id=? ORDER BY updated_at DESC, conversation_id LIMIT ?',
+    const rows = await this.db.getAllAsync<Omit<ConversationSummary, 'pinned' | 'project'> & { pinned: number | null; project: string | null }>(
+      "SELECT conversation_id AS id, owner_id AS ownerId, title, revision, created_at AS createdAt, updated_at AS updatedAt, turn_count AS turnCount, latest_status AS latestStatus, json_extract(payload,'$.pinned') AS pinned, json_extract(payload,'$.project') AS project FROM thanh_conversations WHERE owner_id=? ORDER BY updated_at DESC, conversation_id LIMIT ?",
       ownerId, MAX_CONVERSATIONS + 1,
     );
     if (rows.length > MAX_CONVERSATIONS) throw new ChatError('LOCAL_HISTORY_LIMIT');
@@ -40,7 +52,7 @@ export class ChatSqliteStore implements ChatStore {
         throw new ChatError('CORRUPT_HISTORY');
       }
     }
-    return rows;
+    return rows.map(({ pinned, project, ...summary }) => ({ ...summary, pinned: pinned === 1, project: project ?? undefined }));
   }
 
   async get(ownerId: string, id: string): Promise<Conversation | null> {
@@ -83,6 +95,7 @@ export class ChatSqliteStore implements ChatStore {
 
   async deleteAll(ownerId: string): Promise<void> {
     await this.db.runAsync('DELETE FROM thanh_conversations WHERE owner_id=?', ownerId);
+    await this.db.runAsync('DELETE FROM lens_chat_projects WHERE owner_id=?', ownerId);
   }
 
   private encode(conversation: Conversation): string {
@@ -105,6 +118,8 @@ export class ChatSqliteStore implements ChatStore {
   private validate(conversation: Conversation, ownerId: string): void {
     if (!conversation || !ownerId || conversation.ownerId !== ownerId || typeof conversation.id !== 'string' || !conversation.id ||
       typeof conversation.title !== 'string' || conversation.title.length > 80 ||
+      (conversation.pinned !== undefined && typeof conversation.pinned !== 'boolean') ||
+      (conversation.project !== undefined && (typeof conversation.project !== 'string' || !conversation.project.trim() || conversation.project.length > 60)) ||
       !Number.isSafeInteger(conversation.revision) || conversation.revision < 1 ||
       !Number.isFinite(conversation.createdAt) || !Number.isFinite(conversation.updatedAt) ||
       !Array.isArray(conversation.turns) || conversation.turns.length > CHAT_LIMITS.turnsPerConversation) throw new ChatError('INVALID_HISTORY');

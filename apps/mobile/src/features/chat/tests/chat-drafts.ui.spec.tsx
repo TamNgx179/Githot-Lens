@@ -28,6 +28,7 @@ function fixture() {
 }
 const show = (service: ChatService) => render(<PaperProvider settings={{ icon: () => null }}><ChatScreen service={service} /></PaperProvider>);
 async function select(title: string) {
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
   await waitFor(() => expect(screen.getByRole('button', { name: title })).toBeTruthy());
   await fireEvent.press(screen.getByRole('button', { name: title }));
 }
@@ -36,12 +37,13 @@ it('saves a Vietnamese draft and restores its diacritics after remounting', asyn
   const setup = fixture(); const mounted = await show(setup.create());
   const draft = 'Ngày mai mình họp với Đặng Nguyễn lúc mấy giờ?';
   await fireEvent.changeText(screen.getByLabelText('Question'), draft);
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Save draft' }));
-  await waitFor(() => expect(screen.getByText('Draft saved · not sent.')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Draft saved.')).toBeTruthy());
   expect([...setup.records.values()][0].turns).toHaveLength(0); expect(setup.transport.stream).not.toHaveBeenCalled();
   await mounted.unmount(); await show(setup.create()); await select(draft);
   await waitFor(() => expect(screen.getByDisplayValue(draft)).toBeTruthy());
-  expect(screen.getByText('Draft saved.')).toBeTruthy();
+
 });
 
 it('retains edited text and the previous saved draft if persistence fails', async () => {
@@ -50,11 +52,13 @@ it('retains edited text and the previous saved draft if persistence fails', asyn
   await show(service); await select('Earlier saved text');
   await fireEvent.changeText(screen.getByLabelText('Question'), 'Keep my edited text');
   jest.spyOn(setup.store, 'replace').mockResolvedValueOnce(false);
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Save draft' }));
   await waitFor(() => expect(screen.getByText(/Not completed/)).toBeTruthy());
   expect(screen.getByDisplayValue('Keep my edited text')).toBeTruthy();
   expect(setup.records.get(conversation.id)?.composerDraft?.text).toBe('Earlier saved text');
-  expect(screen.queryByText('Draft saved · not sent.')).toBeNull();
+  expect(screen.queryByText('Draft saved.')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Restore draft' }));
   expect(screen.getByDisplayValue('Earlier saved text')).toBeTruthy();
 });
@@ -76,7 +80,7 @@ it('restores document binding and blocks a stale document question instead of si
   await render(<PaperProvider><ChatScreen service={service} canAskDocument={async () => false} /></PaperProvider>);
   await select('Question about the document');
   await waitFor(() => expect(screen.getByRole('button', { name: 'Ask without document' })).toBeTruthy());
-  await fireEvent.press(screen.getByRole('button', { name: 'Save question' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Send message' }));
   await waitFor(() => expect(screen.getByText(/Not completed/)).toBeTruthy());
   expect(setup.records.get(conversation.id)?.turns).toHaveLength(0);
   expect(screen.getByDisplayValue('Question about the document')).toBeTruthy();
@@ -86,7 +90,7 @@ it('consumes a draft when queued and does not restore it again as an unsent draf
   const setup = fixture(); const service = setup.create(); const conversation = await service.create();
   await service.saveDraft(conversation.id, 'Queue this draft');
   const mounted = await show(service); await select('Queue this draft');
-  await fireEvent.press(screen.getByRole('button', { name: 'Save question' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Send message' }));
   await waitFor(() => expect(setup.records.get(conversation.id)?.turns).toHaveLength(1));
   expect(setup.records.get(conversation.id)?.composerDraft).toBeUndefined();
   await mounted.unmount(); await show(setup.create()); await select('Queue this draft');

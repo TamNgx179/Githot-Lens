@@ -75,14 +75,15 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
     const next = { ...value, resolve }; pending.current = next; setDemo(false); setDisclosure(next);
   }), [features]);
   const unavailable = useCallback(() => feedback.show(t('Online feature is not configured or eligible. Local work is still available.', 'Tính năng online chưa được cấu hình hoặc chưa đủ điều kiện. Bạn vẫn dùng được local.'), 'info'), [feedback, t]);
-  const requestConsent = useCallback(async (conversationId: string, turn: ChatTurn): Promise<ChatConsent | null> => {
+  const requestConsent = useCallback(async (conversationId: string, turn: ChatTurn, options?: { directTextSend: true }): Promise<ChatConsent | null> => {
     try {
       const online = integration?.online;
       if (!features || !online) { unavailable(); return null; }
       const cap = await online.capabilities();
       if (!features.isCurrent() || !cap.chat || !cap.provider || cap.provider.blocked || turn.rag && (!cap.ragAnswer || !await online.rag.canAsk(turn.rag.documentId, turn.rag.version))) { unavailable(); return null; }
-      const accepted = await ask({ title: t('Review sending to AI', 'Xem lại trước khi gửi AI'),
-        text: `${cap.provider.id} · ${cap.provider.model}\n${t('Prompt and this conversation’s previous turns will be sent. No calendar event is created automatically.', 'Câu hỏi và các lượt trước trong cuộc trò chuyện này sẽ được gửi. Không tự tạo sự kiện lịch.')}\n${turn.rag ? `${turn.rag.documentId} · v${turn.rag.version}\n` : ''}${turn.prompt}`,
+      const direct = options?.directTextSend && cap.privateChat && !turn.rag;
+      const accepted = direct ? AppState.currentState === 'active' : await ask({ title: t('Review sending to AI', 'Xem lại trước khi gửi AI'),
+        text: `${cap.provider.id} / ${cap.provider.model}\n${t('Prompt and this conversation’s previous turns will be sent. No calendar event is created automatically.', 'Câu hỏi và các lượt trước trong cuộc trò chuyện này sẽ được gửi. Không tự tạo sự kiện lịch.')}\n${turn.rag ? `${turn.rag.documentId} (v${turn.rag.version})\n` : ''}${turn.prompt}`,
         demoRequired: !cap.privateChat || !!turn.rag });
       if (!accepted || !features.isCurrent()) return null;
       return { id: randomUUID(), ownerId: features.ownerId, conversationId, requestId: turn.requestId, prompt: turn.prompt,

@@ -89,6 +89,7 @@ describe('chat renders a steered answer safely', () => {
     await render(<PaperProvider settings={{ icon: () => null }}>
       <ChatScreen service={service()} onOpenCitation={onOpenCitation} onReviewToolProposal={onReview} />
     </PaperProvider>);
+    await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Invoice' })).toBeTruthy());
     await fireEvent.press(screen.getByRole('button', { name: 'Invoice' }));
     await waitFor(() => expect(screen.getByText(/<script>alert\(1\)<\/script>/)).toBeTruthy());

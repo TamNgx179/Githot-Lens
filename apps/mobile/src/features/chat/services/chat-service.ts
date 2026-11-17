@@ -113,7 +113,7 @@ export class ChatService {
   }
 
   /** `rag` binds the question to one local document version; it is fixed for the life of the turn. */
-  async queue(conversationId: string, prompt: string, rag?: ChatRagSelection, expectedRevision?: number): Promise<ChatTurn> {
+  async queue(conversationId: string, prompt: string, rag?: ChatRagSelection, expectedRevision?: number, displayPrompt = prompt): Promise<ChatTurn> {
     rag = rag ? { ...rag } : undefined;
     validatePrompt(prompt);
     validateRagSelection(rag);
@@ -128,7 +128,7 @@ export class ChatService {
     };
     if (!turn.id || !turn.requestId) throw new ChatError('INVALID_REQUEST_ID');
     await this.commit(conversation, {
-      turns: [...conversation.turns, turn], title: conversation.title || prompt.trim().slice(0, 80), composerDraft: undefined,
+      turns: [...conversation.turns, turn], title: conversation.title || displayPrompt.trim().slice(0, 80), composerDraft: undefined,
     });
     return cloneConversation({ ...conversation, turns: [turn] }).turns[0];
   }
@@ -267,6 +267,38 @@ export class ChatService {
 
   get busy(): boolean {
     return this.active !== null;
+  }
+
+  async listProjects(): Promise<string[]> {
+    this.check();
+    const projects = await this.options.store.listProjects?.(this.options.session.ownerId) ?? [];
+    this.check();
+    return projects;
+  }
+
+  async createProject(value: string): Promise<void> {
+    this.check();
+    const name = value.trim();
+    if (!name || name.length > 60) throw new ChatError('INVALID_HISTORY_PROJECT');
+    if (!this.options.store.createProject) throw new ChatError('HISTORY_SAVE_FAILED');
+    await this.options.store.createProject(this.options.session.ownerId, name);
+    this.check();
+    this.emit();
+  }
+
+  async organize(id: string, change: { title: string } | { pinned: boolean } | { project: string | null }): Promise<void> {
+    const conversation = await this.read(id);
+    if ('title' in change) {
+      const title = change.title.trim();
+      if (!title || title.length > 80) throw new ChatError('INVALID_HISTORY_TITLE');
+      await this.commit(conversation, { title });
+    } else if ('project' in change) {
+      const project = change.project?.trim();
+      if (change.project !== null && (!project || project.length > 60)) throw new ChatError('INVALID_HISTORY_PROJECT');
+      await this.commit(conversation, { project });
+    } else {
+      await this.commit(conversation, { pinned: change.pinned });
+    }
   }
 
   async delete(id: string): Promise<void> {

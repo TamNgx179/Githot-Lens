@@ -23,6 +23,7 @@ export interface DocumentsScreenProps {
   onCreateFromDocument?: (content: SelectedContent) => void;
   onSelectedContent?: (content: SelectedContent) => void;
   importTools?: DocumentImportTools;
+  chatFileRequest?: string;
   ragTools?: DocumentRagTools;
   onAskDocument?: (selection: ReadyDocumentSelection) => void;
   openPage?: { documentId: string; version: number; page: number } | null;
@@ -38,13 +39,14 @@ export interface DocumentsScreenProps {
 }
 
 /** Text import works through the local service; native picker/OCR is a separate integration. */
-export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocument, importTools, ragTools, onAskDocument, openPage, readDeviceStatus, cloudTools, cloudOverview, inlineLibrary = false, isFocused, uploadingCalendarDocumentId }: DocumentsScreenProps) {
+export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocument, importTools, chatFileRequest, ragTools, onAskDocument, openPage, readDeviceStatus, cloudTools, cloudOverview, inlineLibrary = false, isFocused, uploadingCalendarDocumentId }: DocumentsScreenProps) {
   const { t } = usePreferences();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [screen, setScreen] = useState<'library' | 'reader'>('library');
   const [pasteOpen, setPasteOpen] = useState(false);
   const [fileAccess, setFileAccess] = useState<'choose' | 'resume' | null>(null);
+  const consumedChatFileRequest = useRef<string | undefined>(undefined);
   const picker = useRef<{ open(): void; resume(): void }>(null);
   const [expandedFile, setExpandedFile] = useState<string | null>(null);
   const [showAllDocuments, setShowAllDocuments] = useState(false);
@@ -113,6 +115,11 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
     });
     return () => { generation.current += 1; alive.current = false; loadRevision.current += 1; };
   }, [service]);
+  useEffect(() => {
+    if (!importTools || !chatFileRequest || consumedChatFileRequest.current === chatFileRequest) return;
+    consumedChatFileRequest.current = chatFileRequest;
+    setFileAccess('choose');
+  }, [chatFileRequest, importTools]);
 
   useEffect(() => {
     if (!openPage) return;

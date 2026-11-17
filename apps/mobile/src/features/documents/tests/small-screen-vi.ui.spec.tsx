@@ -68,7 +68,7 @@ it('shows the Vietnamese chat composer on a narrow, large-font screen', async ()
   } as unknown as ChatService;
   await render(wrap(<ChatScreen service={service} />));
   await waitFor(() => expect(service.list).toHaveBeenCalled());
-  expect(screen.getByPlaceholderText('Nhập câu hỏi')).toBeTruthy();
+  expect(screen.getByPlaceholderText('Nhắn cho Lens')).toBeTruthy();
   expect(screen.queryByText('Question')).toBeNull();
 });
 
