@@ -206,8 +206,9 @@ describe('Phát week 4: admin RBAC/flags/audit, AI reports and job-ready push (r
     it('provider failure marks the push failed but leaves the job succeeded (BR-20); opted-out users get nothing', async () => {
       process.env.FCM_ENABLED = 'true'; delivery.sendJobReady.mockRejectedValue(Object.assign(new Error('fcm down'), { code: 'messaging/internal-error' }));
       const user = await subscriber(), jobId = await completion(user.user.id);
-      expect(await dispatcher().drain()).toMatchObject({ failed: 1 });
-      expect(await pushState(jobId)).toMatchObject({ state: 'failed' });
+      // Week 5: a transient failure is scheduled for a bounded retry (see phat-week5.spec.ts); the job is untouched either way.
+      expect(await dispatcher().drain()).toMatchObject({ retry: 1, failed: 0 });
+      expect(await pushState(jobId)).toMatchObject({ state: 'retry', attempts: 1 });
       expect((await db.collection('document_jobs').findOne({ _id: jobId } as never))?.state).toBe('succeeded');
       const optedOut = await account(), quiet = await completion(optedOut.user.id);
       delivery.sendJobReady.mockReset();

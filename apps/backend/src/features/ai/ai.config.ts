@@ -19,8 +19,11 @@ export interface AiConfig {
   gemini: { apiKey: string; model: string; embeddingModel: string; baseUrl: string };
   codex: { authFile: string; model: string; baseUrl: string; tokenUrl: string; clientId: string; reasoningEffort?: CodexReasoningEffort };
   groq: { apiKey: string; model: string; baseUrl: string; maxInputChars: number };
-  /** Opt-in backup (BR-44): only `groq`, only with per-request consent; null = never switch. */
-  fallbackProvider: 'groq' | null;
+  /**
+   * Opt-in backup (BR-44), only with per-request consent; null = never switch. `groq` backs up
+   * gemini/codex; `gemini` backs up codex (same key as the embedding model, chat model GEMINI_MODEL).
+   */
+  fallbackProvider: 'groq' | 'gemini' | null;
 }
 
 export const DEFAULT_TIMEOUTS: AiTimeouts = { firstEventMs: 30_000, totalMs: 90_000, idleMs: 20_000 };
@@ -66,13 +69,14 @@ export function readAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfig {
   };
   const fallback = (env.AI_FALLBACK_PROVIDER || '').trim();
   if (fallback) {
-    if (fallback !== 'groq') throw new Error('AI_FALLBACK_PROVIDER chỉ nhận groq (hoặc để trống để tắt).');
-    if (provider === 'groq' || provider === 'fake') throw new Error('AI_FALLBACK_PROVIDER=groq chỉ dùng khi provider chính là gemini/codex.');
-    config.fallbackProvider = 'groq';
+    if (fallback !== 'groq' && fallback !== 'gemini') throw new Error('AI_FALLBACK_PROVIDER chỉ nhận groq hoặc gemini (hoặc để trống để tắt).');
+    if (fallback === 'groq' && (provider === 'groq' || provider === 'fake')) throw new Error('AI_FALLBACK_PROVIDER=groq chỉ dùng khi provider chính là gemini/codex.');
+    if (fallback === 'gemini' && provider !== 'codex') throw new Error('AI_FALLBACK_PROVIDER=gemini chỉ dùng khi provider chính là codex.');
+    config.fallbackProvider = fallback;
   }
   if (env.NODE_ENV === 'production' && !config.redisUrl) throw new Error('Production cần REDIS_URL cho AI budget dùng chung.');
-  if (provider === 'gemini' && (!config.gemini.apiKey || !config.gemini.model)) {
-    throw new Error('AI_PROVIDER=gemini cần GEMINI_API_KEY và GEMINI_MODEL.');
+  if ((provider === 'gemini' || config.fallbackProvider === 'gemini') && (!config.gemini.apiKey || !config.gemini.model)) {
+    throw new Error('Gemini cần GEMINI_API_KEY và GEMINI_MODEL.');
   }
   if ((provider === 'groq' || config.fallbackProvider === 'groq') && (!config.groq.apiKey || !config.groq.model)) {
     throw new Error('Groq cần GROQ_API_KEY và GROQ_MODEL.');

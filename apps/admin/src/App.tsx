@@ -43,7 +43,7 @@ export function App() {
     </header>
     {me.mfa !== 'enabled' && <p className="banner">MFA cho quản trị chưa được triển khai (AC-12 chưa đạt). Chỉ dùng tài khoản riêng, mật khẩu mạnh; mọi thay đổi đều được ghi audit.</p>}
     <main>
-      {view === 'status' && <StatusView client={client} />}
+      {view === 'status' && <StatusView client={client} canWrite={me.canWrite} />}
       {view === 'flags' && <FlagsView client={client} canWrite={me.canWrite} />}
       {view === 'reports' && <ReportsView client={client} canWrite={me.canWrite} />}
       {view === 'audit' && <AuditView client={client} />}

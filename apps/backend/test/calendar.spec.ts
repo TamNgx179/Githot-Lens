@@ -967,16 +967,20 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     handler = async path => path.includes('/events?') ? { items: [{ ...event('external-change'), summary: 'Externally updated' }], nextSyncToken: 'new-external-cursor' } : {};
     await webhook.receive(headers); await worker!.tick();
     const jobs = await service.jobs.find({ userId: a.user.id, kind: { $in: ['sync', 'view'] } });
-    expect(jobs.map(job => job.kind).sort()).toEqual(['sync', 'view']);
-    // Two kinds share a connection lease. Advance only the synthetic contention
+    // The webhook's view job is dispatched to the live consumer at once. When it finishes before
+    // this tick's reconcile, reconcile sees no active view and adds one more read-only view, so
+    // the order of the two decides between 2 and 3 jobs. Assert both kinds, at most one extra view.
+    expect([...new Set(jobs.map(job => job.kind))].sort()).toEqual(['sync', 'view']);
+    expect(jobs.filter(job => job.kind === 'view').length).toBeLessThanOrEqual(2);
+    // Two kinds share a connection lease. Advance only the synthetic contention/cooldown
     // delay, leaving provider retry/backoff tests independent and unchanged.
     const deadline = Date.now() + 10000;
     while (Date.now() < deadline) {
-      if (await service.jobs.countDocuments({ _id: { $in: jobs.map(job => job._id) }, state: 'done' }) === 2) break;
-      await service.jobs.updateMany({ _id: { $in: jobs.map(job => job._id) }, state: 'waiting' }, { $set: { dueAt: new Date() } });
+      if (await service.jobs.countDocuments({ _id: { $in: jobs.map(job => job._id) }, state: 'done' }) === jobs.length) break;
+      await service.jobs.updateMany({ _id: { $in: jobs.map(job => job._id) }, state: { $in: ['pending', 'waiting'] } }, { $set: { dueAt: new Date() } });
       await worker!.tick(); await new Promise(resolve => setTimeout(resolve, 30));
     }
-    expect(await service.jobs.countDocuments({ _id: { $in: jobs.map(job => job._id) }, state: 'done' })).toBe(2);
+    expect(await service.jobs.countDocuments({ _id: { $in: jobs.map(job => job._id) }, state: 'done' })).toBe(jobs.length);
     const agenda = (await request(app.getHttpServer()).get('/v1/calendar/events').auth(a.accessToken, { type: 'bearer' }).expect(200)).body;
     expect(agenda.items).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Externally updated' })]));
     expect(agenda.lastSyncedAt).toBeTruthy(); expect(calls.some(call => call.method !== 'GET')).toBe(false);

@@ -76,12 +76,14 @@ export class SessionService {
   }
   async logout(token: string, client: ClientKind) {
     const id = this.parse(token), value = tokenHash(token);
-    await this.sessions.updateOne({ _id: id, client, $or: [{ refreshHash: value }, { usedHashes: value }] }, { $set: { revokedAt: new Date() } });
+    const revoked = await this.sessions.updateOne({ _id: id, client, $or: [{ refreshHash: value }, { usedHashes: value }] }, { $set: { revokedAt: new Date() } });
+    // Signed out: this session's device must stop receiving pushes now, not only when the next send notices.
+    if (revoked.matchedCount) await this.users.updateOne({ 'pushDevices.sessionId': id }, { $pull: { pushDevices: { sessionId: id } } }).catch(() => undefined);
     return { ok: true };
   }
   async logoutAll(principal: Principal) {
     await this.connection.transaction(async transaction => {
-      await this.users.updateOne({ _id: principal.userId }, { $inc: { authVersion: 1 } }, { session: transaction });
+      await this.users.updateOne({ _id: principal.userId }, { $inc: { authVersion: 1 }, $set: { pushDevices: [] } }, { session: transaction });
       await this.sessions.updateMany({ userId: principal.userId }, { $set: { revokedAt: new Date() } }, { session: transaction });
     });
     return { ok: true };

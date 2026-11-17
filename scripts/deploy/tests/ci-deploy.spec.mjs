@@ -68,13 +68,14 @@ test('repo accepts valid archives with trailing padding without a SIGPIPE failur
   } finally { s.cleanup(); }
 });
 
-test('rejects anything outside the four narrow verbs', () => {
+test('rejects anything outside the narrow verbs', () => {
   const s = sandbox();
   try {
     const rejected = [
       '', 'bash', 'sh -c id', `repo ${SHA} extra`, 'repo ../../etc', 'repo main',
       `deploy ghcr.io/someone-else/githot-lens-backend:${SHA}`, 'deploy ghcr.io/tamngx179/githot-lens-backend:latest',
       `deploy ${IMAGE};id`, 'login bad;actor', 'login $(id)',
+      'rollback latest', `rollback ghcr.io/someone-else/githot-lens-backend:${SHA}`, `rollback ${IMAGE};id`, 'rollback --to x', 'releases extra',
     ];
     for (const command of rejected) assert.notEqual(s.run(command).status, 0, command);
     assert.equal(s.calls(), '', 'no docker/node call for rejected commands');
@@ -90,5 +91,20 @@ test('login reads the token from stdin only; logout never fails the pipeline', (
     assert.match(s.calls(), /docker login ghcr\.io -u github-actions\[bot\] --password-stdin/);
     assert.doesNotMatch(s.calls(), /synthetic-token/);
     assert.equal(s.run('logout').status, 0);
+  } finally { s.cleanup(); }
+});
+
+test('rollback and releases only pass a validated image of this repository to the deploy script', () => {
+  const s = sandbox();
+  try {
+    assert.equal(s.run('rollback').status, 65, 'needs a code tree');
+    assert.equal(s.run(`repo ${SHA}`, archive()).status, 0);
+    assert.equal(s.run('rollback').status, 0);
+    assert.equal(s.run(`rollback ${IMAGE}`).status, 0);
+    assert.equal(s.run('releases').status, 0);
+    const calls = s.calls().split('\n').filter((l) => l.startsWith('node '));
+    assert.match(calls[0], /^node scripts\/deploy\/deploy\.mjs --rollback --env .*\/secrets\/backend\.docker\.env --compose-env .*\/secrets\/compose\.env$/);
+    assert.ok(calls[1].includes(`--rollback --to ${IMAGE} --env `));
+    assert.match(calls[2], /^node scripts\/deploy\/deploy\.mjs --releases --compose-env .*\/secrets\/compose\.env$/);
   } finally { s.cleanup(); }
 });

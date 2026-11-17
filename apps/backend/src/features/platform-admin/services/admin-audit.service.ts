@@ -9,7 +9,7 @@ export interface AdminAuditEntry {
   at: Date;
   actorId: string;
   /** role.update rows come from scripts/admin/grant-role.mjs (server-side operator tool). */
-  action: 'flag.update' | 'report.triage' | 'role.update';
+  action: 'flag.update' | 'report.triage' | 'role.update' | 'ai.resume';
   target: string;
   before: Record<string, string | number | boolean | null>;
   after: Record<string, string | number | boolean | null>;
