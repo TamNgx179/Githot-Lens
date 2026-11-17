@@ -1,3 +1,4 @@
+import { CalendarExportButton } from '../components/CalendarExportButton';
 import { glossyPrimary, surfaceDepth } from '../../../shared/components/surface-depth';
 import { ScreenHeader } from '../../../shared/components/ScreenHeader';
 import { useEffect, useRef, useState } from 'react';
@@ -26,7 +27,7 @@ import { useCalendar } from '../hooks/useCalendar';
 import { useDeviceCalendar } from '../hooks/useDeviceCalendar';
 import { useCalendarSource } from '../hooks/useCalendarSource';
 import type { DeviceCalendar } from '../services/device-calendar';
-import { dateKey, navigateWeek, parseDate, validateDraft, weekColumns, weekDates, type CalendarDraft, type DraftErrors } from '../model/calendar-model';
+import { calendarRange, dateKey, navigateWeek, parseDate, validateDraft, weekColumns, weekDates, type CalendarDraft, type DraftErrors } from '../model/calendar-model';
 import type { CalendarDelete, CalendarItem } from '../services/calendar-api';
 import { parseCalendarDraftRequest, type CalendarEditorRequest } from '../contracts';
 import { appTimezone, wallInstant, zonedParts } from '../../../shared/preferences/timezone';
@@ -421,13 +422,24 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 12, paddingBottom: 16, gap: 10, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
       {awaitingSource ? <View style={{ minHeight: 48, justifyContent: 'center' }}>
         {loadingCalendar && <ActivityIndicator size={20} accessibilityLabel={t('Loading calendar', 'Đang tải lịch')} />}
-      </View> : linked ? <Pressable accessibilityRole="button" accessibilityLabel={sourceLabel} accessibilityHint={t('Manage or change this calendar', 'Quản lý hoặc thay đổi lịch này')}
-        onPress={() => setPane('manage')} style={({ pressed }) => ({ width: '100%', minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, gap: 8, flexDirection: 'row', alignItems: 'center', borderRadius: 14,
+      </View> : linked ? <View style={{ flexDirection: 'row', gap: 8, alignItems: 'stretch' }}><Pressable accessibilityRole="button" accessibilityLabel={sourceLabel} accessibilityHint={t('Manage or change this calendar', 'Quản lý hoặc thay đổi lịch này')}
+        onPress={() => setPane('manage')} style={({ pressed }) => ({ flex: 1, minWidth: 0, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, gap: 8, flexDirection: 'row', alignItems: 'center', borderRadius: 14,
           borderWidth: 1, borderColor: theme.colors.outline, backgroundColor: theme.colors.surface, opacity: pressed ? .7 : 1 })}>
         {source === 'google' ? <GoogleCalendarIcon size={20} /> : <AppIcon name="calendar-month-outline" color={primary} size={20} />}
-        <Text style={{ flex: 1, flexShrink: 1, color: primary, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>{sourceLabel}</Text>
+        <Text numberOfLines={1} style={{ flex: 1, flexShrink: 1, color: primary, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>{sourceLabel}</Text>
         <AppIcon name="chevron-down" color={primary} size={18} />
-      </Pressable> : <Button mode="contained" style={{ width: '100%' }} contentStyle={{ minHeight: 48 }} onPress={() => setPane('add')}>{t('Add', 'Thêm')}</Button>}
+      </Pressable>
+      {source === 'google' && calendar.status?.calendarId && <CalendarExportButton key={calendar.status.generation} generation={calendar.status.generation} />}
+      {source === 'device' && <CalendarExportButton
+        key={JSON.stringify([device.ownerKey, calendarRange(selected), appTimezone(), bindings.map(item => item.identity)])}
+        generation={0}
+        deviceSnapshot={device.updatedAt && !device.error ? {
+          ...calendarRange(selected), generation: 0, calendarName: sourceLabel, partial: true,
+          truncated: Boolean(device.readErrors?.length), items: device.events.map(event => ({
+            ...event, timezone: appTimezone(), calendarName: event.deviceCalendar?.name,
+          })),
+        } : null} />}
+      </View> : <Button mode="contained" style={{ width: '100%' }} contentStyle={{ minHeight: 48 }} onPress={() => setPane('add')}>{t('Add', 'Thêm')}</Button>}
       {sourceError && <Text style={{ color: theme.colors.error }}>{t('Could not save calendar choice. Try again.', 'Chưa lưu được lựa chọn lịch. Vui lòng thử lại.')}</Text>}
       {activeError && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{message(activeError)}</Text>}
       {source === 'device' && device.createBatch && !batchComplete(device.createBatch) && <Button mode="outlined" disabled={batchWriting} onPress={() => setPane('batch')}>{t('Review unfinished creation', 'Xem lượt tạo chưa hoàn tất')}</Button>}
@@ -460,8 +472,8 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
           </Pressable></View>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', flex: dateOnOwnRow ? 1 : undefined }}>
           <Pressable accessibilityRole="button" accessibilityLabel={t('Today', 'Hôm nay')} onPress={() => setSelected(today)}
-            style={({ pressed }) => ({ minHeight: 48, minWidth: 68, paddingHorizontal: 6, justifyContent: 'center', alignItems: 'center', opacity: pressed ? .7 : 1 })}>
-            <Text style={{ fontSize: 13, fontWeight: '600', color: primary }}>{t('Today', 'Hôm nay')}</Text>
+            style={({ pressed }) => ({ minHeight: 48, flexShrink: 0, minWidth: 68, paddingHorizontal: 6, justifyContent: 'center', alignItems: 'center', opacity: pressed ? .7 : 1 })}>
+            <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: '600', color: primary }}>{t('Today', 'Hôm nay')}</Text>
           </Pressable>
           {iconButton('chevron-left', t('Previous week', 'Tuần trước'), () => setSelected(navigateWeek(selected, -1)))}
           {iconButton('chevron-right', t('Next week', 'Tuần sau'), () => setSelected(navigateWeek(selected, 1)))}

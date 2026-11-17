@@ -1,3 +1,4 @@
+import Download from 'lucide-react-native/icons/download';
 import ArrowLeft from 'lucide-react-native/icons/arrow-left';
 import Bell from 'lucide-react-native/icons/bell';
 import CalendarDays from 'lucide-react-native/icons/calendar-days';
@@ -42,7 +43,7 @@ import UserRound from 'lucide-react-native/icons/user-round';
 import X from 'lucide-react-native/icons/x';
 // Paper and custom controls share one explicitly imported icon set.
 const icons = {
-  'arrow-left': ArrowLeft, 'chevron-left': ChevronLeft,
+  'download-outline': Download, 'arrow-left': ArrowLeft, 'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight, 'chevron-up': ChevronUp, 'chevron-down': ChevronDown,
   'chat-outline': MessageCircle, 'file-document-outline': FileText,
   'file-upload-outline': FileUp, 'clipboard-text-outline': ClipboardPaste,

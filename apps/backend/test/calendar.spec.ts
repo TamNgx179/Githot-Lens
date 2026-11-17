@@ -753,6 +753,23 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     expect((await service.jobs.findById(job._id).select('+payload'))?.payload).toBeUndefined();
     expect((await service.current(a.user.id)).generation).toBe(current.generation);
   });
+  it('exports only current owner cache, including during quota pause, and refuses after disconnect', async () => {
+    const a = await account(); await connect(a); const c = await service.current(a.user.id);
+    await service.connections.updateOne({ userId: a.user.id }, { $set: {
+      status: 'quota_paused', viewRevision: 'csv-view',
+      viewWindow: { startDate: '2026-10-01', endDate: '2026-11-30', timezone: 'UTC' },
+    } });
+    const cache = { userId: a.user.id, generation: c.generation, calendarId: c.calendarId,
+      kind: 'view', snapshot: 'csv-view', expiresAt: new Date(Date.now() + 60_000) };
+    await service.cache.create({ ...cache, eventId: 'own', data: { ...event('own'), summary: 'Own event' } });
+    await service.cache.create({ ...cache, userId: 'other-owner', eventId: 'foreign', data: event('foreign') });
+    await service.cache.create({ ...cache, eventId: 'expired', data: event('expired'), expiresAt: new Date(0) });
+    expect(await service.exportCached(a.user.id)).toMatchObject({
+      partial: true, truncated: false, startDate: '2026-10-01', endDate: '2026-11-30', items: [{ title: 'Own event' }],
+    });
+    await service.disconnect(a.user.id);
+    await expect(service.exportCached(a.user.id)).rejects.toMatchObject({ response: { code: 'CALENDAR_EXPORT_UNAVAILABLE' } });
+  });
   it('does not expose expired cache while Mongo TTL cleanup is delayed', async () => {
     const a = await account(); await connect(a); const c = await service.current(a.user.id);
     await service.connections.updateOne({ userId: a.user.id }, { $set: { viewRevision: 'expired-view' } });

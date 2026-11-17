@@ -274,6 +274,33 @@ export class CalendarService implements OnModuleInit {
     if (committed) await this.dispatch.enqueue(id, committed.runCount, committed.dueAt);
     return this.operation(userId, dto.clientRequestId);
   }
+  async exportCached(userId: string) {
+    const eligible = { userId, status: { $in: ['connected', 'quota_paused'] } };
+    const connection = await this.connections.findOne(eligible).lean();
+    if (!connection?.calendarId || !connection.viewRevision || !connection.viewWindow) {
+      throw new ConflictException({ code: 'CALENDAR_EXPORT_UNAVAILABLE' });
+    }
+    const { calendarId, generation, viewRevision, viewWindow } = connection;
+    const snapshot = { userId, calendarId, generation, kind: 'view', snapshot: viewRevision };
+    const now = new Date();
+    const records = await this.cache.find({ ...snapshot, expiresAt: { $gt: now } })
+      .sort({ eventId: 1 }).limit(5001).lean();
+    const stillCurrent = await this.connections.exists({ ...eligible, calendarId, generation, viewRevision });
+    if (!stillCurrent) throw new ConflictException({ code: 'CALENDAR_CONNECTION_CHANGED' });
+    const timezone = viewTimezone(viewWindow.timezone ?? connection.timezone ?? 'UTC');
+    const items = records.slice(0, 5000).flatMap(record => {
+      if (record.expiresAt <= new Date()) return [];
+      const event = toCalendarView(record.data, timezone);
+      return event ? [{
+        title: event.title, date: event.date, start: event.start, endDate: event.endDate, end: event.end,
+        allDay: event.allDay, timezone, startInstant: event.startInstant, endInstant: event.endInstant,
+        location: event.location, note: event.note,
+      }] : [];
+    });
+    return { generation, calendarName: connection.calendarName || 'Google Calendar',
+      startDate: viewWindow.startDate, endDate: viewWindow.endDate, partial: true, items,
+      truncated: records.length > 5000 };
+  }
   async events(userId: string, timezone?: string) {
     if (timezone !== undefined) viewTimezone(timezone);
     const c = await this.connections.findOneAndUpdate({ userId }, { $set: { lastSeenAt: new Date() } }, { returnDocument: 'after' }).lean();

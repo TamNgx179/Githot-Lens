@@ -1092,3 +1092,12 @@ it('shows the saved Google reminder in the edit form and lets the user turn it o
   await fireEvent.press(screen.getByRole('button', { name: 'Confirm changes' }));
   expect(mockGoogle.submit).toHaveBeenCalledWith(expect.objectContaining({ eventId: 'with-reminder', reminderMinutes: null }));
 });
+
+it.each(['google', 'device'])('offers export beside the active %s source and keeps Today on one line', async source => {
+  mockInitialSource = source;
+  if (source === 'device') mockDevice.binding = accountOne;
+  await show();
+  const label = source === 'device' ? 'Export device calendar' : 'Export Google Calendar';
+  expect(screen.getByRole('button', { name: label })).toBeTruthy();
+  expect(screen.getByText('Today')).toHaveProp('numberOfLines', 1);
+});
