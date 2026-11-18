@@ -259,6 +259,14 @@ class LensDocumentsModule : Module() {
     } catch (error: IOException) {
       target.delete()
       throw LensDocumentsException(if (dir.usableSpace < DISK_RESERVE_BYTES) "DISK_FULL" else "SOURCE_UNREADABLE")
+    } catch (error: OutOfMemoryError) {
+      target.delete()
+      throw LensDocumentsException("OUT_OF_MEMORY")
+    } catch (error: Throwable) {
+      // Some OEM PdfRenderer builds throw IllegalStateException/RuntimeException on malformed
+      // files; the copy is not in `tasks` yet, so nothing else would ever delete it.
+      target.delete()
+      throw LensDocumentsException("SOURCE_UNREADABLE")
     }
   }
 
@@ -321,14 +329,18 @@ class LensDocumentsModule : Module() {
     } catch (error: OutOfMemoryError) {
       throw LensDocumentsException("OUT_OF_MEMORY")
     }
+    val width = bitmap.width
+    val height = bitmap.height
     try {
       checkCancelled(taskId)
-      val text = recognize(bitmap)
-      checkCancelled(taskId)
-      return mapOf("page" to page, "text" to text, "method" to "ocr", "width" to bitmap.width, "height" to bitmap.height)
-    } finally {
+    } catch (error: Throwable) {
       bitmap.recycle()
+      throw error
     }
+    // recognize() owns the bitmap from here and recycles it only once ML Kit is done with it.
+    val text = recognize(bitmap)
+    checkCancelled(taskId)
+    return mapOf("page" to page, "text" to text, "method" to "ocr", "width" to width, "height" to height)
   }
 
   @android.annotation.TargetApi(35)
@@ -401,19 +413,39 @@ class LensDocumentsModule : Module() {
     0f
   }
 
+  /**
+   * Runs OCR and recycles [bitmap]. After a timeout or interrupt the ML Kit task may still be
+   * reading the bitmap on its own executor, so recycling and closing wait for it to finish.
+   */
   private fun recognize(bitmap: Bitmap): String {
     val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    val task = try {
+      recognizer.process(InputImage.fromBitmap(bitmap, 0))
+    } catch (error: Throwable) {
+      recognizer.close()
+      bitmap.recycle()
+      throw LensDocumentsException("OCR_FAILED")
+    }
+    var inFlight = false
     try {
-      return Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)), OCR_TIMEOUT_SECONDS, TimeUnit.SECONDS).text
+      return Tasks.await(task, OCR_TIMEOUT_SECONDS, TimeUnit.SECONDS).text
     } catch (error: TimeoutException) {
+      inFlight = true
       throw LensDocumentsException("OCR_TIMEOUT")
     } catch (error: ExecutionException) {
       throw LensDocumentsException("OCR_FAILED")
     } catch (error: InterruptedException) {
+      inFlight = true
       Thread.currentThread().interrupt()
       throw LensDocumentsException("CANCELLED")
     } finally {
-      recognizer.close()
+      if (inFlight) {
+        // Fires immediately if the task completed in the meantime.
+        task.addOnCompleteListener { recognizer.close(); bitmap.recycle() }
+      } else {
+        recognizer.close()
+        bitmap.recycle()
+      }
     }
   }
 

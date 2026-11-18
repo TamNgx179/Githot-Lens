@@ -69,8 +69,13 @@ export class ChatQueueRunner {
         this.report(results, { ...base, outcome: 'approval_expired' });
         continue;
       }
+      // An eligibility check that cannot complete (captive network, capabilities outage) means
+      // "not ready yet", not a failed send; reporting it would repeat on every pass.
+      let eligible = true;
+      try { eligible = !this.options.canSend || await this.options.canSend(turn); }
+      catch { break; }
+      if (!eligible) continue;
       try {
-        if (this.options.canSend && !await this.options.canSend(turn)) continue;
         if (!this.ready()) break;
         // Approval may be withdrawn while eligibility/network checks are in flight.
         const latest = (await this.options.service.read(summary.id)).turns.find(candidate => candidate.id === turn!.id);

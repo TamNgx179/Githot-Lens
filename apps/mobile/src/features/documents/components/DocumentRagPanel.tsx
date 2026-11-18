@@ -44,6 +44,8 @@ export function DocumentRagPanel({ documents, tools, documentId, version, name, 
   const lifecycle = useRef(0);
   const revision = useRef(0);
   const lock = useRef(false);
+  // True while the visible error came from load(); a later successful load clears only that one.
+  const loadError = useRef(false);
   const pageKey = [...pages].sort((a, b) => a - b).join(',');
 
   const load = async () => {
@@ -52,10 +54,13 @@ export function DocumentRagPanel({ documents, tools, documentId, version, name, 
     try {
       const next = await tools.service.state(documentId);
       const eligible = await tools.service.canAsk(documentId, version, pages);
-      if (lifecycle.current === generation && revision.current === read) { setState(next); setReady(eligible); }
+      if (lifecycle.current === generation && revision.current === read) {
+        setState(next); setReady(eligible);
+        if (loadError.current) { loadError.current = false; setError(''); }
+      }
     } catch {
       if (lifecycle.current === generation && revision.current === read) {
-        setReady(false); setError(t('Could not check the index.', 'Không kiểm tra được chỉ mục.'));
+        setReady(false); loadError.current = true; setError(t('Could not check the index.', 'Không kiểm tra được chỉ mục.'));
       }
     }
   };
@@ -75,7 +80,7 @@ export function DocumentRagPanel({ documents, tools, documentId, version, name, 
     if (lock.current) return;
     const generation = lifecycle.current;
     const isCurrent = () => lifecycle.current === generation;
-    lock.current = true; setBusy(true); setError('');
+    lock.current = true; setBusy(true); loadError.current = false; setError('');
     try { await operation(isCurrent); }
     catch {
       if (isCurrent()) { setReady(false); setError(t('Failed. Check version, connection and consent.', 'Lỗi. Kiểm tra phiên bản, mạng và quyền gửi.')); }

@@ -171,8 +171,9 @@ export class ChatService {
       }, controller.signal);
       for await (const event of abortableStream(iterator, controller.signal)) {
         this.check(controller.signal);
-        // Revocation/expiration is rechecked while receiving, not only before send.
-        validateConsent(consent, this.options.session, conversationId, turn.requestId, turn.prompt, this.options.now(), rag);
+        // Expiry gates starting the send only; an accepted stream may outlive the approval window
+        // (totalMs > consent lifetime). Scope (owner/turn/prompt/RAG) is still rechecked per event.
+        validateConsent(consent, this.options.session, conversationId, turn.requestId, turn.prompt, Number.NEGATIVE_INFINITY, rag);
         if (completed) throw new ChatError('INVALID_STREAM');
         if (!event || typeof event !== 'object') throw new ChatError('INVALID_STREAM');
         if (event.type === 'accepted') {
@@ -204,6 +205,8 @@ export class ChatService {
           completed = true;
           clearTimeout(firstTimer);
           clearTimeout(idleTimer);
+          // A finished answer must not become TOTAL_TIMEOUT while the transport unwinds.
+          clearTimeout(totalTimer);
           // Defence in depth: keep only citations that belong to this turn's retrieved sources (BR-26).
           const allowed = new Set((sources ?? []).map((source) => source.chunkId));
           citations = validSourceRefs(event.citations ?? []).filter((citation) => allowed.has(citation.chunkId));
