@@ -33,6 +33,10 @@ export function chatErrorLabel(code: string | undefined, t: Translate): string |
       return t('The connection dropped before the answer finished. Any part already received is kept; send again if needed.', 'Kết nối bị ngắt trước khi trả lời xong. Phần đã nhận (nếu có) được giữ lại, gửi lại nếu cần.');
     case 'REQUEST_IN_PROGRESS': case 'REQUEST_REPLAYED': case 'RETRY_LIMIT': case 'REQUEST_CONFLICT':
       return t('This question was already sent. Ask it again as a new message if you need another answer.', 'Câu hỏi này đã được gửi. Nếu cần câu trả lời khác, hãy gửi thành tin nhắn mới.');
+    case 'FORBIDDEN':
+      return t('This account is not allowed to use AI chat.', 'Tài khoản này chưa được phép dùng chat AI.');
+    case 'CHAT_REJECTED':
+      return t('The server rejected this request. Edit the question, then send again.', 'Máy chủ từ chối yêu cầu này. Hãy sửa câu hỏi rồi gửi lại.');
     case 'INVALID_STREAM': case 'INVALID_OUTPUT':
       return t('The answer could not be read. Send again.', 'Không đọc được câu trả lời. Hãy gửi lại.');
     default:

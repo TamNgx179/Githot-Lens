@@ -99,7 +99,11 @@ export class DocumentService {
     const pages = document.pages.map((page, offset) => offset === index ? { ...page, text: normalized, method: 'edited' as const } : page);
     validatePages(pages);
     const drafts = options?.consumeEditorDraft ? (document.editorDrafts ?? []).filter((draft) => draft.page !== number) : document.editorDrafts ?? [];
-    return this.replace(document, { pages, version: version + 1, savedPageSelection: undefined, editorDrafts: drafts.length ? drafts : undefined });
+    return this.replace(document, {
+      pages, version: version + 1, savedPageSelection: undefined, editorDrafts: drafts.length ? drafts : undefined,
+      // An edit changes the text budget, so a document blocked by the total limit may resume again.
+      ...(document.errorCode === 'TEXT_LIMIT_EXCEEDED' ? { errorCode: undefined } : {}),
+    });
   }
 
   private async replace(document: LocalDocument, changes: Partial<LocalDocument>): Promise<LocalDocument> {

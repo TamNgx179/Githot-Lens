@@ -60,6 +60,8 @@ export class RagIndexService {
   private readonly listeners = new Set<() => void>();
   private epoch = 0;
   private readonly removals = new Map<string, Promise<CleanupResult>>();
+  /** Documents whose chunks may exist on the server (a submit was attempted); survives re-index state overwrites. */
+  private readonly remote = new Set<string>();
 
   constructor(private readonly options: RagIndexServiceOptions) {}
 
@@ -107,6 +109,7 @@ export class RagIndexService {
       });
       this.ensureCurrent(controller.signal, consent);
       this.set({ documentId, version, pages: [...consent.pages], phase: 'indexing', chunkCount: batch.chunks.length });
+      this.remote.add(documentId);
       const result = await this.options.client.submit(batch, controller.signal);
       this.ensureCurrent(controller.signal, consent);
       await this.ensureLatestVersion(documentId, version);
@@ -169,13 +172,19 @@ export class RagIndexService {
     this.active.delete(documentId);
     const saved = this.states.get(documentId);
     this.states.delete(documentId);
+    // A re-index overwrites a ready/stale state with `preparing`, so the phase alone cannot tell
+    // whether an older index still exists remotely.
+    const mayExist = this.remote.delete(documentId) || (!!saved && saved.phase !== 'not_indexed' && saved.phase !== 'preparing');
     this.emit();
-    if (!saved || saved.phase === 'not_indexed' || saved.phase === 'preparing') return 'nothing_to_remove';
+    if (!mayExist) return 'nothing_to_remove';
     try {
       await this.options.client.remove({ documentId }, new AbortController().signal);
       return 'removed';
     } catch {
-      if (this.options.session.isCurrent() && this.epoch === epoch && !this.states.has(documentId)) this.set({ ...saved, phase: 'cleanup_pending', errorCode: 'REMOTE_DELETE_PENDING' });
+      if (this.options.session.isCurrent() && this.epoch === epoch) {
+        this.remote.add(documentId);
+        if (saved && !this.states.has(documentId)) this.set({ ...saved, phase: 'cleanup_pending', errorCode: 'REMOTE_DELETE_PENDING' });
+      }
       return 'cleanup_pending';
     }
   }
@@ -186,6 +195,7 @@ export class RagIndexService {
     for (const controller of this.active.values()) controller.abort();
     this.active.clear();
     this.states.clear();
+    this.remote.clear();
     this.emit();
   }
 

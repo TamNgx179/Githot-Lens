@@ -79,8 +79,14 @@ export class ChatAdmission {
 
   /** Account deletion/logout-all: forget windows and replay records of one owner. */
   forget(ownerId: string): void {
-    this.owners.delete(ownerId);
-    for (const [key, record] of this.requests) if (record.ownerId === ownerId) this.requests.delete(key);
+    const window = this.owners.get(ownerId);
+    // An in-flight stream keeps its concurrency slot until it releases; only history is dropped,
+    // otherwise a new admit would run beside it with a fresh active=0 window.
+    if (window?.active) window.admissions = [];
+    else this.owners.delete(ownerId);
+    for (const [key, record] of this.requests) {
+      if (record.ownerId === ownerId && record.state !== 'active') this.requests.delete(key);
+    }
   }
 
   private prune(now: number): void {
