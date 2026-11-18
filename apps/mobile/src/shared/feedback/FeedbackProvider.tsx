@@ -1,12 +1,16 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type PropsWithChildren } from 'react';
 import { Pressable, View, useWindowDimensions } from 'react-native';
-import { Text, useTheme } from 'react-native-paper';
+import { Icon, Text, useTheme } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppIcon } from '../components/AppIcon';
 import { usePreferences } from '../preferences/PreferencesProvider';
 import { FeedbackStore } from './feedback-store';
 
 const Context = createContext<FeedbackStore | null>(null);
+/** Reuse app feedback, while supporting independently mounted feature screens. */
+export function FeedbackBoundary({ children }: PropsWithChildren) {
+  const existing = useContext(Context);
+  return existing ? <>{children}</> : <FeedbackProvider>{children}</FeedbackProvider>;
+}
 export function FeedbackProvider({ children }: PropsWithChildren) {
   const [store] = useState(() => new FeedbackStore());
   useEffect(() => () => store.dispose(), [store]);
@@ -31,7 +35,7 @@ export function FeedbackNotice() {
       style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', gap: 6, paddingHorizontal: 10, paddingVertical: 6, minHeight: 32,
         borderRadius: 12, backgroundColor: error ? theme.colors.errorContainer : theme.colors.primaryContainer,
         borderWidth: 1, borderColor: error ? theme.colors.error : theme.colors.outlineVariant, elevation: 2 }}>
-      <AppIcon name={error ? 'close' : notice.kind === 'success' ? 'check' : 'information-outline'} size={16} color={foreground} />
+      <Icon source={error ? 'close' : notice.kind === 'success' ? 'check' : 'information-outline'} size={16} color={foreground} />
       <Text accessible={false} style={{ flexShrink: 1, fontSize: 12, lineHeight: 18, color: foreground }}>{notice.message}</Text>
     </Pressable>
   </View>;

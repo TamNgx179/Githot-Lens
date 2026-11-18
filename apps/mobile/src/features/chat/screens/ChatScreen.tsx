@@ -1,4 +1,5 @@
 import { ScreenHeader } from '../../../shared/components/ScreenHeader';
+import { ClayEmptyState } from '../../../shared/components/ClayEmptyState';
 import { surfaceDepth } from '../../../shared/components/surface-depth';
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -329,13 +330,14 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
         <Text accessibilityRole="header" variant="headlineSmall" style={{ textAlign: 'center' }}>{t('How can I help?', 'Bạn muốn mình giúp gì?')}</Text>
       </View>}
       {selected?.turns.map((turn) => <View key={turn.id} style={{ gap: 10 }}>
-        <View style={{ backgroundColor: theme.colors.primaryContainer, alignSelf: 'flex-end', maxWidth: '95%', borderRadius: 16, padding: 12, gap: 4 }}>
+        <View style={{ ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.primaryContainer,
+          alignSelf: 'flex-end', maxWidth: '95%', borderRadius: 22, borderBottomRightRadius: 7, padding: 14, gap: 4 }}>
           <Text selectable style={{ color: theme.colors.onPrimaryContainer }}>{displayPrompt(turn.prompt).text}</Text>
         </View>
         {turn.rag && <Text variant="labelMedium">{t(`Document version ${turn.rag.version}`, `Tài liệu bản ${turn.rag.version}`)}</Text>}
         {!!turn.answer && <>
-          <View style={{ alignSelf: 'flex-start', maxWidth: '95%', borderRadius: 16, borderBottomLeftRadius: 6,
-            backgroundColor: theme.colors.surfaceVariant, padding: 12 }}>
+          <View style={{ ...surfaceDepth(theme.dark, 'card'), alignSelf: 'flex-start', maxWidth: '95%', borderRadius: 22, borderBottomLeftRadius: 7,
+            backgroundColor: theme.colors.surface, padding: 16 }}>
           {/* Plain Text deliberately does not execute HTML/Markdown or load remote images. */}
           <Text selectable>
             {segmentAnswer(turn.answer, turn.citations, (page) => t(`p. ${page}`, `tr. ${page}`)).map((segment, index) => segment.kind === 'text'
@@ -479,7 +481,8 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
       <Button icon="folder-outline" style={{ alignSelf: 'flex-start' }} contentStyle={{ minHeight: 48 }}
         onPress={() => { setError(''); setProjectName(''); }}>{t('New project', 'Tạo dự án')}</Button>
       {!!error && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{error}</Text>}
-      {conversations.length === 0 && <Text>{t('No chats yet.', 'Chưa có cuộc trò chuyện.')}</Text>}
+      {conversations.length === 0 && <ClayEmptyState compact kind="assistant" title={t('No chats yet.', 'Chưa có cuộc trò chuyện.')}
+        description={t('Start a new chat above.', 'Bắt đầu bằng cuộc trò chuyện mới ở trên.')} />}
       {historySections.map((section, index) => (section.items.length > 0 || index > 0 && index <= projects.length) && <View key={index} style={{ gap: 2 }}>
         <Text variant="labelMedium" style={{ color: theme.colors.onSurfaceVariant, paddingHorizontal: 6, paddingVertical: 6 }}>{section.title}</Text>
         {section.items.map(conversation => {

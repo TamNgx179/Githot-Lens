@@ -113,7 +113,14 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
     await request(app.getHttpServer()).post('/v1/document-jobs').send(body).expect(401);
     const created = (await request(app.getHttpServer()).post('/v1/document-jobs').auth(a.accessToken, { type: 'bearer' }).send(body).expect(201)).body;
     for (const suffix of ['', '/result']) await request(app.getHttpServer()).get(`/v1/document-jobs/${created.jobId}${suffix}`).auth(b.accessToken, { type: 'bearer' }).expect(404);
+    for (const suffix of ['submit', 'cancel']) {
+      await request(app.getHttpServer()).post(`/v1/document-jobs/${created.jobId}/${suffix}`).auth(b.accessToken, { type: 'bearer' }).expect(404);
+      await request(app.getHttpServer()).post(`/v1/document-jobs/${created.jobId}/${suffix}`).expect(401);
+    }
+    await request(app.getHttpServer()).put(`/v1/document-jobs/${created.jobId}/input`).query({ fileId: body.files[0].fileId })
+      .auth(b.accessToken, { type: 'bearer' }).set('Content-Type', 'application/octet-stream').send(Buffer.from('synthetic public text')).expect(404);
     await request(app.getHttpServer()).delete(`/v1/document-jobs/${created.jobId}`).auth(b.accessToken, { type: 'bearer' }).expect(404);
+    expect((await jobs.status(a.user.id, created.jobId)).state).toBe('uploading');
     await request(app.getHttpServer()).post(`/v1/document-jobs/${created.jobId}/submit`).auth(a.accessToken, { type: 'bearer' }).expect(409);
     expect(handlerCalls).toBe(0);
   });

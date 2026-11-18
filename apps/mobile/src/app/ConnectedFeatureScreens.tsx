@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Text } from 'react-native-paper';
 import { Button } from '../shared/components/DepthControls';
+import { ClayEmptyState } from '../shared/components/ClayEmptyState';
+import { ListLoading } from '../shared/components/ListLoading';
 import { KeyboardSafeDialog } from '../shared/components/KeyboardSafeDialog';
 import { DocumentImportPanel } from '../features/documents/components/DocumentImportPanel';
 import type { LocalDocument } from '../features/documents/types/document.types';
@@ -89,9 +91,13 @@ export function ConnectedChatScreen() {
       <Button onPress={closeLibrary}>{t('Close', 'Đóng')}</Button>
     }>
       <Text accessibilityRole="header" variant="titleLarge">{t('Lens documents', 'Tài liệu trong Lens')}</Text>
-      {library.loading ? <Text accessibilityLiveRegion="polite">{t('Loading documents…', 'Đang tải tài liệu…')}</Text>
+      {library.loading ? <ListLoading label={t('Loading documents…', 'Đang tải tài liệu…')} />
         : library.error ? <Button onPress={() => void openLibrary()}>{t('Retry loading documents', 'Thử tải lại tài liệu')}</Button>
-        : !library.items.length ? <Text>{t('No ready documents.', 'Chưa có tài liệu sẵn sàng.')}</Text>
+        : !library.items.length ? <ClayEmptyState compact kind="documents" title={t('No ready documents.', 'Chưa có tài liệu sẵn sàng.')}
+          description={t('Add a file to ask Lens about its contents.', 'Thêm tệp để hỏi Lens về nội dung tài liệu.')}>
+          {importTools && <Button mode="contained" icon="file-upload-outline" onPress={() => { closeLibrary(); picker.current?.open(); }}>
+            {t('Choose file from device', 'Chọn tệp từ thiết bị')}</Button>}
+        </ClayEmptyState>
         : library.items.map(doc => <Button key={doc.id} icon="file-document-outline" mode="outlined" contentStyle={{ minHeight: 48 }}
           onPress={() => attach(doc)}>{doc.name}</Button>)}
     </KeyboardSafeDialog>}

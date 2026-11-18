@@ -1,16 +1,9 @@
-import { Image, View } from 'react-native';
-import { Text, useTheme } from 'react-native-paper';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
+import { ClayEmptyState } from '../../../shared/components/ClayEmptyState';
 
-const folder = require('../../../../assets/documents/clay-folder.png');
 
 export function DocumentsEmpty() {
   const { t } = usePreferences();
-  const { colors } = useTheme();
-  return <View style={{ alignItems: 'center', gap: 8, paddingVertical: 16 }}>
-    <Image source={folder} accessible={false} resizeMode="contain" style={{ width: 104, height: 96 }} />
-    <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant, textAlign: 'center' }}>
-      {t('No files yet.', 'Chưa có tệp nào.')}
-    </Text>
-  </View>;
+  return <ClayEmptyState kind="documents" framed title={t('No files yet.', 'Chưa có tệp nào.')}
+    description={t('Choose a file or paste text to use in Chat and Calendar.', 'Chọn tệp hoặc dán nội dung để dùng trong Chat và Lịch.')} />;
 }

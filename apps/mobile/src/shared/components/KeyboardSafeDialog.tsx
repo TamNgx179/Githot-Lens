@@ -20,10 +20,13 @@ export function KeyboardSafeDialog({ visible, busy, onClose, children, actions, 
         style={{ flex: 1, justifyContent: bottom ? 'flex-end' : 'center', alignItems: 'center', paddingTop: insets.top + 12,
           paddingBottom: bottom ? 0 : insets.bottom + 12, paddingLeft: bottom ? insets.left : 0, paddingRight: bottom ? insets.right : 0 }}>
         <View accessibilityViewIsModal style={{ width: bottom ? '100%' : '94%', maxWidth: bottom ? 560 : 460,
-          maxHeight: '100%', flexShrink: 1, ...surfaceDepth(theme.dark, 'dialog'), borderTopLeftRadius: 32, borderTopRightRadius: 32,
-          borderBottomLeftRadius: bottom ? 0 : 32, borderBottomRightRadius: bottom ? 0 : 32,
-          paddingBottom: bottom ? insets.bottom : 0, backgroundColor: theme.colors.surface }}>
-          <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ padding: layout.gutter, gap: 16 }}>
+          maxHeight: '100%', flexShrink: 1, ...surfaceDepth(theme.dark, 'dialog'), borderTopLeftRadius: 26, borderTopRightRadius: 26,
+          borderBottomLeftRadius: bottom ? 0 : 26, borderBottomRightRadius: bottom ? 0 : 26,
+          paddingBottom: bottom ? insets.bottom : 0, backgroundColor: theme.colors.surface,
+          borderWidth: 1, borderColor: theme.colors.outlineVariant }}>
+          {bottom && <View accessible={false} style={{ alignSelf: 'center', marginTop: 12, width: 36,
+            height: 4, borderRadius: 2, backgroundColor: theme.colors.outlineVariant }} />}
+          <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ padding: layout.gutter, gap: 12 }}>
             {children}
           </ScrollView>
           {actions && <View style={{ padding: 12, gap: 8, flexDirection: actionsLayout === 'row' ? 'row' : layout.compact ? 'column' : 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>{actions}</View>}

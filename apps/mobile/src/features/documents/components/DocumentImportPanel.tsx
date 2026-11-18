@@ -214,15 +214,20 @@ export function DocumentImportPanel({ tools, scope, onSettled, onImported, resum
         <Button onPress={closeSelection}>{t('Cancel', 'Hủy')}</Button>
         <Button mode="contained" disabled={!selection} onPress={processSelection}>{t('Confirm and process', 'Xác nhận xử lý')}</Button>
       </>}>
-      <Text accessibilityRole="header" variant="titleLarge">{t('Selected file', 'Tệp đã chọn')}</Text>
+      <Text accessibilityRole="header" variant="titleLarge">{showProgress ? t('Processing file', 'Đang xử lý tệp') : t('Selected file', 'Tệp đã chọn')}</Text>
       {showProgress ? <>
-        <View style={{ alignItems: 'center' }}>
-          <DocumentProcessingIndicator compact label={t('Processing file', 'Đang xử lý tệp')} />
+        <View style={{ ...surfaceDepth(theme.dark, 'field'), borderRadius: 24, padding: 16, gap: 16, backgroundColor: theme.colors.surface }}>
+          <View style={{ alignItems: 'center' }}>
+            <DocumentProcessingIndicator label={t('Processing file', 'Đang xử lý tệp')} />
+          </View>
+          <Text variant="titleSmall">{selection?.name ?? items[0]?.name}</Text>
+          <ProgressBar indeterminate={!progressItems.some(item => item.pageCount)} progress={progress}
+            style={{ height: 8, borderRadius: 4 }}
+            accessibilityRole="progressbar" accessibilityLabel={t('File processing progress', 'Tiến độ xử lý tệp')}
+            accessibilityValue={progressItems.some(item => item.pageCount) ? { min: 0, max: 100, now: Math.floor(progress * 100) } : undefined} />
+          {!!progressItems[0]?.pageCount && <Text variant="bodySmall" accessibilityLiveRegion="polite" style={{ color: theme.colors.onSurfaceVariant }}>
+            {t(`Pages processed: ${progressItems[0].pagesDone}/${progressItems[0].pageCount}`, `Trang đã xử lý: ${progressItems[0].pagesDone}/${progressItems[0].pageCount}`)}</Text>}
         </View>
-        <ProgressBar indeterminate={!progressItems.some(item => item.pageCount)} progress={progress}
-          accessibilityRole="progressbar" accessibilityLabel={t('File processing progress', 'Tiến độ xử lý tệp')}
-          accessibilityValue={progressItems.some(item => item.pageCount) ? { min: 0, max: 100, now: Math.floor(progress * 100) } : undefined} />
-        <Text>{selection?.name ?? items[0]?.name}</Text>
       </> : <>
         {!!error && <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>{error}</Text>}
         {selection && <View style={{ ...surfaceDepth(theme.dark, 'card'), paddingLeft: 12, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>

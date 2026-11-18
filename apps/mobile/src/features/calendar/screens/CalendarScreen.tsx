@@ -1,4 +1,6 @@
+import { ClayEmptyState } from '../../../shared/components/ClayEmptyState';
 import { CalendarExportButton } from '../components/CalendarExportButton';
+import { ClayIllustration } from '../../../shared/components/ClayIllustration';
 import { glossyPrimary, surfaceDepth } from '../../../shared/components/surface-depth';
 import { ScreenHeader } from '../../../shared/components/ScreenHeader';
 import { useEffect, useRef, useState } from 'react';
@@ -468,7 +470,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
           ['failed', 'paused'].includes(calendar.operation.state) ? message(calendar.operation.error || 'CALENDAR_UNAVAILABLE') : t('Checking your confirmed change…', 'Đang kiểm tra thay đổi đã xác nhận…')}</Text>
         {calendar.operation.state !== 'done' && <Button compact onPress={() => void calendar.retryOperation()}>{t('Check status', 'Kiểm tra trạng thái')}</Button>}
       </View>}
-      <View style={{ ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.surface, borderRadius: 18, paddingVertical: 8, gap: 4 }}>
+      <View style={{ ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.surface, borderRadius: 26, paddingVertical: 10, gap: 6 }}>
         <View style={{ marginHorizontal: 8, flexDirection: 'row', alignItems: 'center' }}>
           <Pressable accessibilityRole="button" accessibilityLabel={t('Jump to date', 'Chọn ngày để xem lịch')} accessibilityHint={t('Open month and year picker', 'Mở lịch để chọn ngày, tháng và năm')}
             onPress={() => setPane('jump')} style={({ pressed }) => ({ flexShrink: 1, minWidth: 0, minHeight: 48, justifyContent: 'center', opacity: pressed ? .75 : 1 })}>
@@ -522,8 +524,8 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
         {event.recurringEventId && <Text style={{ color: muted, fontSize: 12 }}>{t('Repeating event', 'Sự kiện lặp lại')}</Text>}
       </Pressable>)}
       {loadingCalendar && <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', color: muted, paddingVertical: 12 }}>{t('Loading calendar…', 'Đang tải lịch…')}</Text>}
-      {!awaitingSource && !loadingCalendar && !agenda.length && <View style={{ paddingVertical: 8, gap: 8, alignItems: 'center' }}>
-        <AppIcon name="calendar-month-outline" size={24} color={primary} />
+      {!awaitingSource && !loadingCalendar && !agenda.length && <View style={{ paddingVertical: 16, gap: 8, alignItems: 'center' }}>
+        <ClayIllustration kind="calendar" size={96} />
         <Text style={{ textAlign: 'center', color: muted }}>{connected ? t('No events loaded', 'Chưa có công việc trong ngày này') : t('Choose a calendar to get started', 'Chọn lịch để bắt đầu')}</Text>
       </View>}
       {connected && source === 'device' && !bindings.some(item => item.writable) && <Text style={{ color: muted, textAlign: 'center', fontSize: 12 }}>{t('Read-only calendar', 'Lịch chỉ xem')}</Text>}
@@ -600,12 +602,14 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
         </View>
         {device.busy && <ActivityIndicator />}
         {device.error && <Text style={{ color: theme.colors.error }}>{message(device.error)}</Text>}
-        {!device.busy && !device.options.length && <Text>{t('No available calendars. Add a calendar in your device calendar app, or allow Calendar access and try again.', 'Chưa có lịch khả dụng. Thêm lịch trong ứng dụng lịch của máy hoặc cấp quyền Lịch rồi thử lại.')}</Text>}
-        <DeviceCalendarSelection initialViewMode={device.viewMode || 'all'} options={device.options} selected={bindings} destination={device.binding?.id || null} busy={device.busy || confirming} onSave={async (items, destinationId, mode) => {
+        {!device.busy && !device.options.length && <ClayEmptyState compact kind="calendar"
+          title={t('No calendars available', 'Chưa có lịch khả dụng')}
+          description={t('Add a calendar in your device Calendar app, then return to Lens.', 'Thêm lịch trong ứng dụng lịch của máy, rồi quay lại Lens.')} />}
+        {(device.options.length > 0 || device.busy) && <DeviceCalendarSelection initialViewMode={device.viewMode || 'all'} options={device.options} selected={bindings} destination={device.binding?.id || null} busy={device.busy || confirming} onSave={async (items, destinationId, mode) => {
           setConfirming(true);
           try { const saved = mode === 'all' ? await device.saveSelection(items, destinationId, 'all') : await device.saveSelection(items, destinationId); if (saved && await setSource('device')) { close(); feedback.show(t('Calendar selected.', 'Đã chọn lịch.')); } }
           finally { setConfirming(false); }
-        }} />
+        }} />}
       </>}
       {pane === 'switch' && selection && <>
         <Text variant="titleLarge" style={{ fontWeight: '700' }}>{t('Use this calendar?', 'Dùng lịch này?')}</Text>

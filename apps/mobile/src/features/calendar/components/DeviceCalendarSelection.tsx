@@ -1,3 +1,4 @@
+import { ClayEmptyState } from '../../../shared/components/ClayEmptyState';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Checkbox, Text, useTheme } from 'react-native-paper';
@@ -58,7 +59,7 @@ export function DeviceCalendarSelection({ options, selected, destination, busy, 
         </Pressable>;
       })}
     </View>; })}
-    {!options.length && !busy && <Text>{t('No calendars available', 'Chưa có lịch khả dụng')}</Text>}
+    {!options.length && !busy && <ClayEmptyState compact kind="calendar" title={t('No calendars available', 'Chưa có lịch khả dụng')} />}
     </ScrollView></View>}
     {!busy && checked.some(item => !options.some(option => sameCalendar(option, item))) && <Text style={{ color: theme.colors.error }}>{t('A selected calendar is unavailable. Remove it or reopen this list before saving.', 'Một lịch đã chọn không còn khả dụng. Bỏ lịch đó hoặc mở lại danh sách trước khi lưu.')}</Text>}
     {!busy && checked.filter(item => !options.some(option => sameCalendar(option, item))).map(item => <Button key={item.id} onPress={() => toggle(item)}>{t('Remove unavailable calendar:', 'Bỏ lịch không còn khả dụng:')} {calendarLabel(item)}</Button>)}

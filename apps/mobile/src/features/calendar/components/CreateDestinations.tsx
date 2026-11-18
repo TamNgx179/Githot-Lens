@@ -1,3 +1,4 @@
+import { ClayEmptyState } from '../../../shared/components/ClayEmptyState';
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Checkbox, RadioButton, Text, useTheme } from 'react-native-paper';
@@ -44,7 +45,7 @@ export function CreateDestinations({ options, selected, disabled, onChange }: {
           </View>}
         </View>;
       })}
-      {!options.length && <Text>{t('No connected calendars', 'Chưa có lịch liên kết')}</Text>}
+      {!options.length && <ClayEmptyState compact kind="calendar" title={t('No connected calendars', 'Chưa có lịch liên kết')} />}
     </ScrollView>}
     {count !== chosen.length && <Text style={{ fontSize: 12, color: theme.colors.error }}>{t('Choose one calendar for every checked account.', 'Chọn một lịch cho mỗi tài khoản đã tick.')}</Text>}
     {!disabled && unavailable && <View><Text style={{ color: theme.colors.error }}>{t('A selected calendar is no longer available for writing.', 'Một lịch đã chọn không còn khả dụng để ghi.')}</Text><Button onPress={() => onChange(Object.fromEntries(Object.entries(selected).filter(available)))}>{t('Remove unavailable selections', 'Bỏ chọn lịch không còn khả dụng')}</Button></View>}

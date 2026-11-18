@@ -16,7 +16,10 @@ jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
 jest.mock('expo-file-system/legacy', () => ({ deleteAsync: jest.fn(async () => {}) }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'synthetic-id' }));
 jest.mock('../../shared/preferences/PreferencesProvider', () => ({ usePreferences: () => ({ t: (en: string) => en }) }));
-jest.mock('../../shared/feedback/FeedbackProvider', () => ({ useFeedback: () => ({ show: mockNotice }) }));
+jest.mock('../../shared/feedback/FeedbackProvider', () => ({
+  ...jest.requireActual('../../shared/feedback/FeedbackProvider'),
+  useFeedback: () => ({ show: mockNotice }),
+}));
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 const mockNavigate = jest.fn(), mockNotice = jest.fn();
 let mockContext: any;
@@ -73,6 +76,22 @@ it('opens device and library entry points from the composer and recognises the c
     expect.objectContaining({ prompt: expect.stringContaining('Team sync Friday') })));
   expect(screen.getByText('Team sync Friday')).toBeTruthy();
   expect((await chat.service.list())[0]?.title).toBe('Team sync Friday');
+});
+it('opens the device picker from an empty Lens library without losing the question or changing tabs', async () => {
+  const pickFiles = jest.fn(async () => []);
+  mockContext.integration = { native: { importTools: { pickFiles,
+    createController: () => ({ importAll: jest.fn(), resume: jest.fn(), cancel: jest.fn() }) } }, online: null };
+  await show(<IntegratedChatScreen />);
+  await fireEvent.changeText(screen.getByLabelText('Question'), 'Keep my question');
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat tools' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose a Lens document' }));
+  expect(await screen.findByText('No ready documents.')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose file from device' }));
+  await waitFor(() => expect(pickFiles).toHaveBeenCalledWith(true));
+  expect(screen.queryByText('No ready documents.')).toBeNull();
+  expect(screen.getByLabelText('Question')).toHaveDisplayValue('Keep my question');
+  expect(mockNavigate).not.toHaveBeenCalled();
+  expect(mockContext.requestConsent).not.toHaveBeenCalled();
 });
 it('opens the device file prompt on the first Documents mount without picking until confirmed', async () => {
   const pickFiles = jest.fn(async () => []);

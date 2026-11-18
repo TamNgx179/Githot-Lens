@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, View, ScrollView, Pressable } from 'react-native';
-import { Badge, IconButton, Text, useTheme } from 'react-native-paper';
+import { AppState, View, ScrollView, Pressable, RefreshControl } from 'react-native';
+import { Badge, Icon, IconButton, Text, useTheme } from 'react-native-paper';
 import { createHttpClient } from '../../shared/api/http-client';
 import { useAuth } from '../auth/context/AuthProvider';
 import { usePreferences } from '../../shared/preferences/PreferencesProvider';
 import { Button } from '../../shared/components/DepthControls';
+import { ClayIllustration } from '../../shared/components/ClayIllustration';
+import { ListLoading } from '../../shared/components/ListLoading';
+import { surfaceDepth } from '../../shared/components/surface-depth';
 
 type Item = { id: string; jobId: string; createdAt: string; read: boolean };
 type Page = { items: Item[]; unread: number; next: string | null };
@@ -15,7 +18,7 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
   const { user, manager } = useAuth();
   const identity = user ? user.id + ":" + manager.sessionEpoch : null;
   const { t } = usePreferences();
-  const { colors } = useTheme();
+  const { colors, dark } = useTheme();
   const owner = useRef(identity);
   owner.current = identity;
   const [page, setPage] = useState<(Page & { owner: string }) | null>(null);
@@ -26,7 +29,8 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
   const current = page?.owner === identity ? page : null;
 
   const load = useCallback(async (before?: string) => {
-    if (!identity || !call || owner.current !== identity) return;
+    if (!identity || owner.current !== identity || pending.current === identity) return;
+    if (!call) { setFailed(true); return; }
     const request = ++sequence.current;
     setFailed(false);
     setBusy(true);
@@ -43,12 +47,13 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
   }, [identity, manager]);
 
   useEffect(() => {
+    owner.current = identity;
     setPage(null);
     setBusy(false);
     setFailed(false);
     void load();
     const sub = AppState.addEventListener('change', state => { if (state === 'active') void load(); });
-    return () => { sub.remove(); sequence.current++; };
+    return () => { sub.remove(); sequence.current++; owner.current = null; };
   }, [load]);
 
   const mark = async (path: string, item?: Item) => {
@@ -65,12 +70,14 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
       setPage(previous => previous?.owner === identity ? { ...previous, unread: result.unread,
         items: previous.items.map(row => row.id === item?.id ? { ...row, read: true } : row) } : previous);
       if (item) { openJob(item.jobId); }
-      else await load();
     } catch {
       if (owner.current === identity) setFailed(true);
     } finally {
       if (pending.current === identity) pending.current = null;
-      if (owner.current === identity) setBusy(false);
+      if (owner.current === identity) {
+        setBusy(false);
+        if (!item) void load();
+      }
     }
   };
 
@@ -82,21 +89,48 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
     {count > 0 && <Badge accessible={false} pointerEvents="none" style={{ position: 'absolute', top: 1, right: 1 }}>{count > 99 ? '99+' : count}</Badge>}
   </View>;
   const screen = <ScrollView style={{ flex: 1, backgroundColor: colors.background }}
-    contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 8, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
-    {failed && <View><Text accessibilityLiveRegion="polite">{t('Could not update notifications.', 'Chưa cập nhật được thông báo.')}</Text>
-      <Button onPress={() => void load()}>{t('Try again', 'Thử lại')}</Button></View>}
-    {!current?.items.length && !failed && <Text accessibilityLiveRegion="polite">{busy
-      ? t('Loading notifications…', 'Đang tải thông báo…') : t('No notifications yet.', 'Chưa có thông báo.')}</Text>}
+    refreshControl={<RefreshControl refreshing={busy && !!current} onRefresh={() => void load()}
+      tintColor={colors.primary} colors={[colors.primary]} />}
+    contentContainerStyle={{ flexGrow: 1, padding: 20, paddingBottom: 32, gap: 14, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
+    {failed && <View style={{ ...surfaceDepth(dark, 'card'), backgroundColor: colors.surface, borderRadius: 24, padding: 20, gap: 8 }}>
+      {!current?.items.length && <View style={{ alignItems: 'center', paddingVertical: 8 }}>
+        <ClayIllustration kind="notifications" size={96} />
+      </View>}
+      <Text accessibilityRole="alert">{t('Could not update notifications.', 'Chưa cập nhật được thông báo.')}</Text>
+      <Button icon="refresh" mode="outlined" disabled={busy} onPress={() => void load()}>{t('Try again', 'Thử lại')}</Button></View>}
+    {!current?.items.length && !failed && (busy
+      ? <ListLoading label={t('Loading notifications…', 'Đang tải thông báo…')} />
+      : <View style={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 16, paddingVertical: 32 }}>
+        <ClayIllustration kind="notifications" size={160} />
+        <Text variant="titleLarge" accessibilityLiveRegion="polite" style={{ textAlign: 'center' }}>{t('No notifications yet.', 'Chưa có thông báo.')}</Text>
+        <Text variant="bodyMedium" style={{ textAlign: 'center', color: colors.onSurfaceVariant, maxWidth: 280 }}>
+          {t('Your document results will appear here.', 'Kết quả xử lý tài liệu sẽ hiện ở đây.')}</Text>
+      </View>)}
+    {!!current?.items.length && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 4 }}>
+      <ClayIllustration kind="notifications" size={72} />
+      <Text variant="titleMedium" accessibilityLiveRegion="polite" style={{ flex: 1, color: colors.onSurfaceVariant }}>
+        {count ? t(`${count} unread`, `${count} thông báo chưa đọc`) : t('You’re all caught up', 'Bạn đã đọc hết thông báo')}</Text>
+    </View>}
       {current?.items.map(item => <Pressable key={item.id} accessibilityRole="button" disabled={busy}
+        accessibilityState={{ disabled: busy }}
         accessibilityLabel={item.read ? t('Document result ready, read', 'Kết quả tài liệu đã sẵn sàng, đã đọc')
           : t('Document result ready, unread', 'Kết quả tài liệu đã sẵn sàng, chưa đọc')}
         onPress={() => void mark(`notifications/inbox/${encodeURIComponent(item.id)}/read`, item)}
-        style={{ minHeight: 56, padding: 12, marginBottom: 4, borderRadius: 12,
-          backgroundColor: item.read ? colors.surface : colors.secondaryContainer }}>
-        <Text style={{ fontWeight: item.read ? '400' : '700' }}>{t('Document result ready', 'Kết quả tài liệu đã sẵn sàng')}</Text>
-        <Text variant="bodySmall">{new Date(item.createdAt).toLocaleString()}</Text>
+        style={({ pressed }) => ({ ...surfaceDepth(dark, pressed ? 'field' : 'card'),
+          minHeight: 88, padding: 16, borderRadius: 24, flexDirection: 'row', alignItems: 'center', gap: 12,
+          opacity: pressed ? .85 : 1, backgroundColor: colors.surface })}>
+        <View style={{ ...surfaceDepth(dark, 'control'), width: 44, height: 44, borderRadius: 16,
+          backgroundColor: item.read ? colors.surfaceVariant : colors.primaryContainer, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon source="file-document-outline" size={23} color={item.read ? colors.onSurfaceVariant : colors.primary} />
+        </View>
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text variant="titleSmall" style={{ fontWeight: item.read ? '400' : '700' }}>{t('Document result ready', 'Kết quả tài liệu đã sẵn sàng')}</Text>
+          <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>{new Date(item.createdAt).toLocaleString(t('en-US', 'vi-VN'), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</Text>
+        </View>
+        {!item.read && <View accessible={false} style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary }} />}
+        <Icon source="chevron-right" size={18} color={colors.onSurfaceVariant} />
       </Pressable>)}
-      {current?.next && <Button disabled={busy} onPress={() => void load(current.next!)}>{t('Load more', 'Xem thêm')}</Button>}
+      {current?.next && <Button mode="outlined" disabled={busy} onPress={() => void load(current.next!)}>{t('Load more', 'Xem thêm')}</Button>}
   </ScrollView>;
   return { bell, screen, refresh: load, markPush: (jobId: string) => mark(`notifications/inbox/jobs/${encodeURIComponent(jobId)}/read`) };
 }
