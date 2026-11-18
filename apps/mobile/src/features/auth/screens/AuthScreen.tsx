@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Linkin
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { translateAuth } from '../../../shared/preferences/auth-copy';
 import { Checkbox, useTheme } from 'react-native-paper';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { accountActions, authApi, authManager } from '../../../app/auth-runtime';
 import { AccountCleanupError } from '../../profile/services/delete-account';
 import { StaleSessionError } from '../services/session-manager';
@@ -20,6 +20,7 @@ import { GoogleButton } from '../components/GoogleButton';
 import type { UserProfile } from '../types/auth.types';
 import { glossyPrimary, surfaceDepth } from '../../../shared/components/surface-depth';
 import { useResponsiveLayout } from '../../../shared/layout/useResponsiveLayout';
+import { focusedFieldOffset } from '../../../shared/layout/focused-field';
 type Mode = 'login' | 'register' | 'forgot' | 'verify' | 'reset' | 'account' | 'change' | 'delete';
 function Text(props: ComponentProps<typeof NativeText>) {
   const { language } = usePreferences();
@@ -87,6 +88,7 @@ function SessionScreen() {
 }
 function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { profile: UserProfile | null; sessionStatus: string; actionUrl?: string | null; onActionHandled?: () => void }) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const feedback = useFeedback(), { t } = usePreferences();
   const layout = useResponsiveLayout();
   const [keyboardOpen, setKeyboardOpen] = useState(Keyboard.isVisible());
@@ -97,7 +99,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
   }, []);
   const scroll = useRef<ScrollView>(null), formTop = useRef(0);
   const viewportHeight = useRef(0), fieldFrames = useRef<Partial<Record<AuthField, { y: number; height: number }>>>({});
-  const primaryBottom = useRef(0);
+  const scrollOffset = useRef(0);
   const revealTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const focusedField = useRef<{ y: number; height: number } | null>(null);
   const revealField = (frame = focusedField.current) => {
@@ -105,11 +107,11 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
     clearTimeout(revealTimer.current);
     // Wait for Android's native focus/IME resize scroll before applying the field position.
     if (keyboardOpen && frame) revealTimer.current = setTimeout(() => {
-      const frames = Object.values(fieldFrames.current);
-      const first = Math.min(...frames.map(value => value.y)), last = Math.max(primaryBottom.current, ...frames.map(value => value.y + value.height));
-      // Include the submit button when the field group fits; otherwise prioritize the active field.
-      const target = frames.length && last - first + 16 <= viewportHeight.current ? formTop.current + first - 8 : formTop.current + frame.y - 8;
-      scroll.current?.scrollTo({ y: Math.max(0, target), animated: false });
+      const target = focusedFieldOffset(scrollOffset.current, viewportHeight.current, formTop.current + frame.y, frame.height);
+      if (Math.abs(target - scrollOffset.current) > 1) {
+        scrollOffset.current = target;
+        scroll.current?.scrollTo({ y: target, animated: false });
+      }
     }, 180);
   };
   useEffect(() => {
@@ -125,7 +127,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
   const lock = useRef(false), mounted = useRef(true), identity = useRef(profile?.id);
   identity.current = profile?.id;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const changeMode = (next: Mode) => { setMode(next); setPassword(''); setConfirm(''); setCurrent(''); setReauthToken(''); setError(''); setFieldErrors({}); setNotice(''); focusedField.current = null; fieldFrames.current = {}; primaryBottom.current = 0; clearTimeout(revealTimer.current); scroll.current?.scrollTo({ y: 0, animated: false }); if (next !== 'reset' && next !== 'verify') setLinkToken(''); };
+  const changeMode = (next: Mode) => { setMode(next); setPassword(''); setConfirm(''); setCurrent(''); setReauthToken(''); setError(''); setFieldErrors({}); setNotice(''); focusedField.current = null; fieldFrames.current = {}; clearTimeout(revealTimer.current); scroll.current?.scrollTo({ y: 0, animated: false }); if (next !== 'reset' && next !== 'verify') setLinkToken(''); };
   const run = async (action: () => Promise<void>) => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError('');
@@ -220,7 +222,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
           else submit();
         }}/>;
   const authActions = <>
-        <View onLayout={event => { primaryBottom.current = event.nativeEvent.layout.y + event.nativeEvent.layout.height; revealField(); }}>{primaryAction}</View>
+        <View>{primaryAction}</View>
         {!keyboardOpen && ['login', 'register'].includes(mode) && <>
           <View style={[styles.separator, layout.compact && { marginTop: 8, marginBottom: 0 }]}><Text style={styles.hint}>Or continue with</Text></View>
           <GoogleButton disabled={locked} onPress={google}/>
@@ -231,8 +233,9 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
           </View>
         </>}
   </>;
-  return <SafeAreaView style={[styles.safe, theme.dark && { backgroundColor: theme.colors.background }]}><KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <ScrollView ref={scroll} onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; revealField(); }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator>
+  return <SafeAreaView style={[styles.safe, theme.dark && { backgroundColor: theme.colors.background }]}><KeyboardAvoidingView style={styles.page} behavior="padding" keyboardVerticalOffset={Platform.OS === 'android' ? insets.top : 0}>
+    <ScrollView ref={scroll} onScroll={event => { scrollOffset.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={32}
+      onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; revealField(); }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator>
     {layout.heroHeight > 0 && <View style={[styles.hero, { height: layout.heroHeight }]}>
       <View style={styles.brandRow}>
         <Image

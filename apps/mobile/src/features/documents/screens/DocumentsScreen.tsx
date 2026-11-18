@@ -354,6 +354,24 @@ function DocumentsContent({ service, onSelectedContent, onCreateFromDocument, im
         {(!inlineLibrary || documentTask === 'calendar') && cloudTools && chosenPages.length > 0 && <CloudSubmitPanel documents={service} tools={cloudTools} documentId={selected.id} version={selected.version}
           pages={chosenPages} disabled={busy || !!edit || selected.status === 'processing'} />}
         </KeyboardSafeDialog>;
+  const applyEditButton = edit && selected && <Button mode="contained" style={inlineLibrary ? { marginLeft: 'auto' } : undefined} contentStyle={{ minHeight: 48 }} disabled={busy || inlineLibrary && !changedPage || editInvalid || editConflict || selected.status === 'processing'} onPress={() => void run(async (isCurrent) => {
+              const updated = await service.editPage(edit.id, edit.version, edit.page, edit.text, { expectedRevision: edit.revision, consumeEditorDraft: true });
+              // The page is saved at this point; index cleanup failing must not look like a failed
+              // edit or leave the editor on the old version (which would show a false conflict).
+              if (isCurrent()) {
+                editBuffer.current.delete(edit.page);
+                setEditing(inlineLibrary && selected.pages.length > 1
+                  ? { ...edit, version: updated.version, revision: updated.revision } : null);
+                setNotice(t('Edit applied.', 'Đã áp dụng chỉnh sửa.'));
+              }
+              if (ragTools) {
+                let cleanup: string;
+                try { cleanup = await ragTools.service.forget(edit.id); } catch { cleanup = 'cleanup_pending'; }
+                if (cleanup === 'cleanup_pending' && isCurrent()) {
+                  setNotice(t('Edit applied. The old document index is not cleaned up yet; prepare the document again before asking.', 'Đã áp dụng chỉnh sửa. Chỉ mục cũ chưa dọn xong; hãy chuẩn bị lại tài liệu trước khi hỏi.'));
+                }
+              }
+            })}>{t('Apply edit', 'Áp dụng')}</Button>;
   const reader = screen === 'reader' && selected && !deletion && <View style={{ gap: 14 }}>
         <KeyboardSafeDialog visible={showOptions} busy={busy} placement="bottom"
           onClose={() => { setShowOptions(false); setDeletion(null); }}
@@ -445,24 +463,7 @@ function DocumentsContent({ service, onSelectedContent, onCreateFromDocument, im
             {!inlineLibrary && savedEdit && (!editSaved || editConflict) && <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => setEditing({ service, id: selected.id, page: page.page, version: savedEdit.baseVersion, revision: selected.revision, text: savedEdit.text })}>
               {t('Restore draft', 'Khôi phục nháp')}
             </Button>}
-            <Button mode="contained" style={inlineLibrary ? { marginLeft: 'auto' } : undefined} contentStyle={{ minHeight: 48 }} disabled={busy || inlineLibrary && !changedPage || editInvalid || editConflict || selected.status === 'processing'} onPress={() => void run(async (isCurrent) => {
-              const updated = await service.editPage(edit.id, edit.version, edit.page, edit.text, { expectedRevision: edit.revision, consumeEditorDraft: true });
-              // The page is saved at this point; index cleanup failing must not look like a failed
-              // edit or leave the editor on the old version (which would show a false conflict).
-              if (isCurrent()) {
-                editBuffer.current.delete(edit.page);
-                setEditing(inlineLibrary && selected.pages.length > 1
-                  ? { ...edit, version: updated.version, revision: updated.revision } : null);
-                setNotice(t('Edit applied.', 'Đã áp dụng chỉnh sửa.'));
-              }
-              if (ragTools) {
-                let cleanup: string;
-                try { cleanup = await ragTools.service.forget(edit.id); } catch { cleanup = 'cleanup_pending'; }
-                if (cleanup === 'cleanup_pending' && isCurrent()) {
-                  setNotice(t('Edit applied. The old document index is not cleaned up yet; prepare the document again before asking.', 'Đã áp dụng chỉnh sửa. Chỉ mục cũ chưa dọn xong; hãy chuẩn bị lại tài liệu trước khi hỏi.'));
-                }
-              }
-            })}>{t('Apply edit', 'Áp dụng')}</Button>
+            {!inlineLibrary && applyEditButton}
             {!inlineLibrary && <IconButton icon="close" accessibilityLabel={t('Close', 'Đóng')} style={{ margin: 0, width: 48, height: 48 }} disabled={busy} onPress={() => setEditing(null)} />}
             </View>
           </> : null}
@@ -475,7 +476,7 @@ function DocumentsContent({ service, onSelectedContent, onCreateFromDocument, im
 
 
       </View>;
-  const readerButtons = screen === 'reader' && selected && !edit && <>
+  const readerButtons = screen === 'reader' && selected && (edit ? inlineLibrary ? applyEditButton : null : <>
         {page && <Button compact mode="outlined" icon="pencil-outline" style={inlineLibrary ? { maxWidth: '100%' } : undefined} contentStyle={{ minHeight: 48 }}
           disabled={busy || selected.status === 'processing'}
           onPress={() => {
@@ -501,7 +502,7 @@ function DocumentsContent({ service, onSelectedContent, onCreateFromDocument, im
             setShowOptions(true);
             setDeletion(null);
           }} />}
-  </>;
+  </>);
   const readerActions = inlineLibrary ? readerButtons : readerButtons && <View style={{
     backgroundColor: theme.colors.surface, borderTopWidth: 1, borderColor: theme.colors.outlineVariant,
   }}>

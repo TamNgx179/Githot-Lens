@@ -1,6 +1,6 @@
 import { surfaceDepth } from './surface-depth';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from 'react-native-paper';
 
@@ -16,7 +16,8 @@ export function KeyboardSafeDialog({ visible, busy, onClose, children, actions, 
   if (inline && !visible) return null;
   const content = <View style={{ flex: 1, ...inline && { position: 'absolute', inset: 0, zIndex: 10 }, backgroundColor: 'rgba(0,0,0,0.45)' }}>
       <Pressable accessible={false} disabled={busy} onPress={onClose} style={{ position: 'absolute', inset: 0 }} />
-      <KeyboardAvoidingView pointerEvents="box-none" behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      {/* Only pad actual overlap. Height mode feeds its own resized frame back into the IME calculation. */}
+      <KeyboardAvoidingView pointerEvents="box-none" behavior="padding"
         style={{ flex: 1, justifyContent: bottom ? 'flex-end' : 'center', alignItems: 'center', paddingTop: insets.top + 12,
           paddingBottom: bottom ? 0 : insets.bottom + 12, paddingLeft: bottom ? insets.left : 0, paddingRight: bottom ? insets.right : 0 }}>
         <View accessibilityViewIsModal style={{ width: bottom ? '100%' : '94%', maxWidth: bottom ? 560 : 460,
@@ -26,7 +27,7 @@ export function KeyboardSafeDialog({ visible, busy, onClose, children, actions, 
           borderWidth: 1, borderColor: theme.colors.outlineVariant }}>
           {bottom && <View accessible={false} style={{ alignSelf: 'center', marginTop: 12, width: 36,
             height: 4, borderRadius: 2, backgroundColor: theme.colors.outlineVariant }} />}
-          <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ padding: layout.gutter, gap: 12 }}>
+          <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none" contentContainerStyle={{ padding: layout.gutter, gap: 12 }}>
             {children}
           </ScrollView>
           {actions && <View style={{ padding: 12, gap: 8, flexDirection: actionsLayout === 'row' ? 'row' : layout.compact ? 'column' : 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>{actions}</View>}

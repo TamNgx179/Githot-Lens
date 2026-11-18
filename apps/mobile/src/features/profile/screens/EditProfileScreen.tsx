@@ -24,6 +24,8 @@ const empty: ProfileDraft = { displayName: '', phone: '', address: '', avatar: '
 export function EditProfileScreen({ navigation }: NativeStackScreenProps<MainStackParams, 'EditProfile'>) {
   const { manager } = useAuth(), { t } = usePreferences(), theme = useTheme(), insets = useSafeAreaInsets();
   const layout = useResponsiveLayout();
+  const container = useRef<View>(null);
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
   const feedback = useFeedback();
   const { profile, setProfile, loading, error, load } = useProfile();
   const [draft, setDraft] = useState(empty), [original, setOriginal] = useState(empty), [initialized, setInitialized] = useState(false);
@@ -70,7 +72,10 @@ export function EditProfileScreen({ navigation }: NativeStackScreenProps<MainSta
     }
   };
   const card = { ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.surface, borderRadius: 20, padding: layout.compact ? 12 : 16, gap: layout.settingsGap };
-  return <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  return <View ref={container} style={{ flex: 1 }} onLayout={() => container.current?.measureInWindow((_x, y) => {
+    setKeyboardOffset(previous => Math.abs(previous - y) > 1 ? y : previous);
+  })}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.colors.background }} behavior="padding" keyboardVerticalOffset={keyboardOffset}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingHorizontal: layout.gutter, paddingBottom: Math.max(insets.bottom, 16) + 24 }]}>
       {loading && !initialized && <ActivityIndicator accessibilityLabel={t('Loading profile', 'Đang tải hồ sơ')} />}
       {error && <View style={card}><Text>{t('Could not load your profile. Check your connection.', 'Không tải được hồ sơ. Kiểm tra kết nối.')}</Text><Button disabled={loading} onPress={() => void load()}>{t('Try again', 'Thử lại')}</Button></View>}
@@ -100,7 +105,7 @@ export function EditProfileScreen({ navigation }: NativeStackScreenProps<MainSta
         </Button>
       </>}
     </ScrollView>
-  </KeyboardAvoidingView>;
+  </KeyboardAvoidingView></View>;
 }
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 12, width: '100%', maxWidth: 600, alignSelf: 'center' },

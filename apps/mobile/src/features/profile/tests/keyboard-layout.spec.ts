@@ -23,17 +23,15 @@ describe('keyboard/responsive source invariants (not native layout proof)', () =
     expect(auth).toContain('accessibilityHint={error');
     expect(auth).toContain("{...fieldProps('confirm')}");
   });
-  it('scrolls Auth fields and submit together, hiding secondary actions while typing', () => {
+  it('keeps Auth submit inside the scroll area and hides secondary actions while typing', () => {
     const auth = readFileSync(resolve(__dirname, '../../auth/screens/AuthScreen.tsx'), 'utf8');
     expect(auth).toContain('keyboardDidShow');
     expect(auth).toContain('keyboardDidHide');
     expect(auth).toContain("!keyboardOpen && ['login', 'register'].includes(mode)");
     expect(auth.indexOf('{authActions}')).toBeLessThan(auth.indexOf('</ScrollView>'));
     expect(auth.slice(auth.indexOf('</ScrollView>'))).not.toContain('{primaryAction}');
-    expect(auth).toContain('Math.max(primaryBottom.current');
     expect(auth).toContain('keyboardDismissMode="none"');
     expect(auth).toContain('onFocused={revealField}');
-    expect(auth).toContain('formTop.current + frame.y - 8');
   });
   it('auth scrolls the prominent banner and form instead of shrinking all controls', () => {
     const auth = readFileSync(resolve(__dirname, '../../auth/screens/AuthScreen.tsx'), 'utf8');
