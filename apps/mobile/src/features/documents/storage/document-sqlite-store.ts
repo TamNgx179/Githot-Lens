@@ -36,7 +36,13 @@ export class DocumentSqliteStore implements DocumentStore {
       ownerId, MAX_DOCUMENTS + 1,
     );
     if (rows.length > MAX_DOCUMENTS) throw new DocumentError('LOCAL_DOCUMENT_LIMIT');
-    return rows.map((row) => this.decode(row, ownerId));
+    // One unreadable row must not hide the whole library or block cold-start recovery;
+    // get() stays strict and reports CORRUPT_DOCUMENT for that ID.
+    const documents: LocalDocument[] = [];
+    for (const row of rows) {
+      try { documents.push(this.decode(row, ownerId)); } catch { /* skipped */ }
+    }
+    return documents;
   }
 
   async get(ownerId: string, id: string): Promise<LocalDocument | null> {

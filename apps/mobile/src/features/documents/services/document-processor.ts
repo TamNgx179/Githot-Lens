@@ -60,6 +60,9 @@ export class DocumentProcessor {
         if (saved.sourceChecksum !== metadata.checksum || saved.pageCount !== metadata.pageCount || saved.kind !== metadata.kind) {
           throw new DocumentError('SOURCE_CHANGED');
         }
+        // The next page already pushed the saved text past the total limit; re-rendering and
+        // re-OCRing it would fail at the same check on every resume. An edit clears this code.
+        if (saved.errorCode === 'TEXT_LIMIT_EXCEEDED') throw new DocumentError('TEXT_LIMIT_EXCEEDED');
         document = cloneDocument(saved);
         this.policy.requireRecovery();
       } else {
