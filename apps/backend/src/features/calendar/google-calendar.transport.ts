@@ -22,6 +22,21 @@ export async function readGoogleJson(response: Response, write = false): Promise
 @Injectable()
 export class GoogleCalendarTransport {
   constructor(private readonly config: CalendarConfig, private readonly quota: CalendarQuota) {}
+  /** Google revocation affects the application grant across clients/scopes. Account deletion only. */
+  async revoke(token: string) {
+    if (!token) throw new CalendarFailure('PROVIDER_INVALID');
+    let response: Response;
+    try {
+      response = await fetch('https://oauth2.googleapis.com/revoke', { method: 'POST', signal: AbortSignal.timeout(15000),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token }) });
+    } catch { throw new CalendarFailure('PROVIDER_TEMPORARY'); }
+    const body: any = await readGoogleJson(response);
+    // invalid_token cannot prove that every grant/client was revoked; keep an honest attention outcome.
+    if (response.status !== 200) {
+      if (response.status === 400 && body.error === 'invalid_token') throw new CalendarFailure('PROVIDER_REVOKE_UNCONFIRMED');
+      throw classifyGoogle(response.status, typeof body.error === 'string' ? body.error : '', response.headers.get('Retry-After'));
+    }
+  }
   async token(userId: string, fields: Record<string, string>) {
     this.config.require(); await this.quota.reserve(userId);
     let response: Response;

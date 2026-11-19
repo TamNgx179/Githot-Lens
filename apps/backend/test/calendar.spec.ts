@@ -74,7 +74,8 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     afterChannelRead = undefined;
     Object.assign(config, { webhookUrl: '', enabled: true, projectPerMinute: 10000, connectionPerMinute: 1000 });
     await worker?.stop(); worker = undefined;
-    await Promise.all([service.jobs.deleteMany({}), service.connections.deleteMany({}), service.cache.deleteMany({}), service.attempts.deleteMany({}), webhook.channels.deleteMany({})]);
+    await Promise.all([service.jobs.deleteMany({}), service.connections.deleteMany({}), service.cache.deleteMany({}), service.attempts.deleteMany({}), webhook.channels.deleteMany({}),
+      service.db.collection('account_cleanup').deleteMany({}), service.db.collection('account_cleanup_payloads').deleteMany({}), service.db.collection('calendar_grant_cleanup').deleteMany({})]);
     await (await quota.connect()).flushdb(); // Only the named disposable Redis container/database above.
     await authRuntime.authRateLimitStore.resetAll(); failure = undefined; handler = undefined; calls.length = 0; provider.clear();
   });
@@ -638,7 +639,10 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     expect((await quota.availability('rolling')).blocked).toBe(true);
     expect(await redis.zcard('lens-calendar:rolling:user:rolling')).toBe(3);
     const first = (await redis.zrange('lens-calendar:rolling:user:rolling', 0, 0))[0];
-    await redis.zadd('lens-calendar:rolling:user:rolling', Date.now() - 60001, first); await redis.zadd('lens-calendar:rolling:project', Date.now() - 60001, first);
+    // Admission uses Redis TIME; the Windows host and Docker clock need not be identical.
+    const [seconds, micros] = await redis.time();
+    const expiredAt = Number(seconds) * 1000 + Math.floor(Number(micros) / 1000) - 60001;
+    await redis.zadd('lens-calendar:rolling:user:rolling', expiredAt, first); await redis.zadd('lens-calendar:rolling:project', expiredAt, first);
     expect((await quota.availability('rolling')).blocked).toBe(false);
     await quota.reserve('rolling'); expect(await redis.zcard('lens-calendar:rolling:user:rolling')).toBe(3);
   });

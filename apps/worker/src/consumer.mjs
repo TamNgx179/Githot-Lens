@@ -14,6 +14,7 @@ import { createRagIndexHandler } from '../../backend/dist/src/features/rag/rag-i
 import { sweepRagIndexes } from '../../backend/dist/src/features/rag/rag-retriever.js';
 import { createCalendarDocumentHandler } from '../../backend/dist/src/features/document-jobs/calendar-document.handler.js';
 import { JobReadyPushDispatcher } from '../../backend/dist/src/features/notifications/job-ready-push.dispatcher.js';
+import { AccountCleanupService } from '../../backend/dist/src/features/account-cleanup/account-cleanup.service.js';
 
 async function startConsumer() {
 const app = await NestFactory.createApplicationContext(AppModule, { logger: ['warn'] });
@@ -27,7 +28,7 @@ if (process.env.LENS_DOCUMENT_CALENDAR_ENABLED === 'true') {
   const ai = app.get(AiGateway);
   if (ai.providerInfo && !ai.providerInfo.blocked) registry.register(createCalendarDocumentHandler(ai), ['calendar-draft']);
 }
-const worker = new CalendarWorkerRuntime(app.get(CalendarService), app.get(CalendarQuota), app.get(CalendarWebhook), app.get(CloudJobsService));
+const worker = new CalendarWorkerRuntime(app.get(CalendarService), app.get(CalendarQuota), app.get(CalendarWebhook), app.get(CloudJobsService), app.get(AccountCleanupService));
 let stopping = false, ready = false;
 // Job-ready push (Phát): drains the completion outbox only while this process holds the worker singleton.
 const push = app.get(JobReadyPushDispatcher);
