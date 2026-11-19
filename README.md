@@ -105,6 +105,24 @@ Lệnh build/cài app và mở Metro; lần đầu cần tải dependencies. Nh�
 
 Muốn xem điện thoại ngay trong IDE: mở `apps/mobile/android` bằng Android Studio, bật **Settings → Tools → Emulator → Launch in the Running Devices tool window**, rồi mở máy ảo tại Device Manager.
 
+### Firebase / thông báo đẩy (FCM)
+
+Thông báo "kết quả sẵn sàng" dùng Firebase project **`githot-lens`** (cùng Google Cloud project với đăng nhập Google), app Android `com.githotlens.app`. Thiếu bước này app vẫn chạy, chỉ không nhận push.
+
+1. Nhờ người quản lý Firebase thêm email của bạn vào project `githot-lens` (**Users and permissions**, role Viewer là đủ).
+2. Firebase Console → ⚙️ **Project settings** → **General** → app Android `com.githotlens.app` → tải `google-services.json`. Lưu **ngoài repo**, vd `D:\secrets\githot-lens\google-services.json`.
+3. Trong `apps/mobile/.env`: `GOOGLE_SERVICES_FILE=<đường dẫn tuyệt đối tới file đó>`.
+4. Sinh lại phần native rồi build như bình thường:
+   ```sh
+   cd apps/mobile
+   npx expo prebuild --platform android
+   npm run android
+   ```
+   Không dùng `--clean`: nó tạo lại `android/app/debug.keystore`, đổi SHA-1 nên đăng nhập Google hỏng và không cài đè được app cũ. Phải đặt `GOOGLE_SERVICES_FILE` **mỗi lần prebuild**; thiếu thì APK ra không có Firebase.
+5. Kiểm: `android/app/google-services.json` tồn tại và `android/app/build.gradle` có `com.google.gms.google-services`.
+
+Không commit `google-services.json`. **Không bao giờ** tải, gửi hay commit key service account (file JSON có `"type": "service_account"`): key gửi FCM chỉ nằm trên server, xem `deploy/README.md` mục FCM. APK release cần upload keystore riêng (`LENS_UPLOAD_*`, `apps/mobile/plugins/release-signing.gradle`), do người phụ trách phát hành giữ.
+
 ### Google Calendar khi phát triển local
 
 Bật Calendar API trong cùng Google Cloud project. OAuth consent dùng External/Testing và thêm test users. Data Access thêm `calendar.calendarlist.readonly` và `calendar.events.owned`. Android client phải đúng package/SHA-1. Web client cho server auth code thuộc cùng project. Không cần API key hoặc public callback cho cấp quyền native. Client secret không đặt trong mobile/Git/chat.

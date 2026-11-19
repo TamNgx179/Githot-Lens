@@ -13,4 +13,8 @@ apps/mobile/modules/*/android/.gradle/
 coverage/
 **/google-services.json
 **/*firebase-adminsdk*.json
+# Key service account tải từ Google Cloud có dạng <project-id>-<key-id>.json (vd githot-lens-033f3e0b716c.json).
+/githot-lens-*.json
+**/service-account*.json
+**/sa.json
 deploy/.releases.json
