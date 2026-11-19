@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adminUiIssues, backendEnvIssues, codexFileIssues, composeEnvIssues, composeIssues, parseEnv, publicUrlIssues } from '../preflight.mjs';
+import { adminUiIssues, backendEnvIssues, codexFileIssues, composeEnvIssues, composeIssues, firebaseFileIssues, parseEnv, publicUrlIssues } from '../preflight.mjs';
 
 const prodCompose = () => ({
   networks: { private: { internal: true }, outbound: {}, edge: {} },
@@ -85,6 +85,25 @@ test('worker must share the backend Codex auth mount read-write', () => {
   assert.match(composeIssues(config).join(), /worker thiếu mount Codex/);
   config.services.worker.volumes = [{ ...mount, read_only: true }];
   assert.match(composeIssues(config).join(), /worker phải mount Codex read-write/);
+  config.services.worker.volumes = [mount];
+  assert.deepEqual(composeIssues(config), []);
+});
+
+test('FCM: credentials path is the read-only Firebase mount, shared by worker, file on host is 600', () => {
+  assert.deepEqual(backendEnvIssues({ ...goodEnv, FCM_ENABLED: 'true', GOOGLE_APPLICATION_CREDENTIALS: '/run/secrets/firebase/sa.json' }), []);
+  for (const value of [undefined, 'relative.json', '/srv/secrets/sa.json', '/run/secrets/firebase/../codex/auth.json']) {
+    assert.match(backendEnvIssues({ ...goodEnv, FCM_ENABLED: 'true', GOOGLE_APPLICATION_CREDENTIALS: value }).join(), /GOOGLE_APPLICATION_CREDENTIALS=\/run\/secrets\/firebase/);
+  }
+  assert.deepEqual(firebaseFileIssues('/run/secrets/firebase/sa.json', '/h/fb', { exists: () => true, mode: () => 0o600 }), []);
+  assert.match(firebaseFileIssues('/run/secrets/firebase/sa.json', '/h/fb', { exists: () => false, mode: () => 0 }).join(), /Chưa có/);
+  assert.match(firebaseFileIssues('/run/secrets/firebase/sa.json', '/h/fb', { exists: () => true, mode: () => 0o644 }).join(), /chmod 600/);
+  const mount = { type: 'bind', source: '/h/fb', target: '/run/secrets/firebase', read_only: true };
+  const config = prodCompose();
+  config.services.backend.volumes = [mount];
+  config.services.worker = { environment: { LENS_PREFLIGHT_MARKER: '1' }, networks: { private: null, outbound: null } };
+  assert.match(composeIssues(config).join(), /worker thiếu mount Firebase/);
+  config.services.worker.volumes = [{ ...mount, read_only: false }];
+  assert.match(composeIssues(config).join(), /worker phải mount Firebase read-only/);
   config.services.worker.volumes = [mount];
   assert.deepEqual(composeIssues(config), []);
 });
