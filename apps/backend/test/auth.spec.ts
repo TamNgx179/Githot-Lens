@@ -54,6 +54,24 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
   afterAll(async () => { if (app) await app.close(); if (mongo) await mongo.stop(); });
   beforeEach(async () => { await runtime.authRateLimitStore.resetAll(); google.verifyIdentity.mockReset(); google.exchangeCode.mockReset(); });
 
+  it('public account links expose only explicitly configured HTTPS resources', async () => {
+    const config = app.get(Configuration);
+    Object.assign(config, { publicPrivacyUrl: '', publicDeletionUrl: '' });
+    const call = () => request(app.getHttpServer()).get('/v1/auth/account-links');
+    const empty = await call().expect(200);
+    expect(empty.body).toEqual({ privacyUrl: null, deletionUrl: null });
+    expect(empty.headers['cache-control']).toBe('no-store');
+    try {
+      Object.assign(config, { publicPrivacyUrl: 'https://lens.example/privacy', publicDeletionUrl: 'https://lens.example/delete' });
+      expect((await call().expect(200)).body).toEqual({ privacyUrl: 'https://lens.example/privacy', deletionUrl: 'https://lens.example/delete' });
+      config.validate();
+      for (const value of ['http://lens.example', 'https://name:secret@lens.example', 'https://lens.example/?token=x', 'https://lens.example/#x']) {
+        Object.assign(config, { publicPrivacyUrl: value });
+        expect(() => config.validate()).toThrow();
+      }
+    } finally { Object.assign(config, { publicPrivacyUrl: '', publicDeletionUrl: '' }); }
+  });
+
   async function browserStart(purpose = 'login', token?: string) {
     // Legacy browser compatibility tests remain separate from the mobile native flow.
     const verifier = randomBytes(32).toString('base64url');

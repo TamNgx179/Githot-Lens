@@ -66,7 +66,7 @@ it('reports confirmed deletion and incomplete local cleanup instead of a failed 
 it('server failure preserves signed-in confirmation and has no success notice or cleanup',async()=>{
  mockApi.deleteAccount.mockRejectedValueOnce(new Error('synthetic network'));await render(show(<ProfileHarness/>));
  await fireEvent.press(screen.getByRole('button',{name:'Delete account'}));
- await screen.findAllByText(/Unable to connect/);expect(screen.queryByText('Signed out view')).toBeNull();
+ await screen.findAllByText(/Could not delete your Lens account/);expect(screen.queryByText('Signed out view')).toBeNull();
  expect(screen.queryByRole('button',{name:'Account deleted.'})).toBeNull();expect(cleanupOwner).not.toHaveBeenCalled();
 });
 it('password account confirms deletion without rendering or sending a password',async()=>{
@@ -86,4 +86,13 @@ it('backup Auth deletion uses the same root action and root feedback after profi
  await act(async()=>{buttons?.find(button=>button.style==='destructive')?.onPress?.();});
  await screen.findByRole('button',{name:'Account deleted.'});
  expect(cleanupOwner).toHaveBeenCalledWith('owner');expect(mockApi.deleteAccount).toHaveBeenCalledTimes(1);
+});
+
+it('Vietnamese failed deletion never asks a password account to enter a removed password field',async()=>{
+ mockVi=true;mockApi.deleteAccount.mockRejectedValueOnce(new Error('synthetic offline'));
+ await render(show(<ProfileHarness hasPassword/>));
+ await fireEvent.press(screen.getByRole('button',{name:'Xóa tài khoản'}));
+ await screen.findAllByText('Chưa xóa được tài khoản Lens. Kiểm tra kết nối hoặc đăng nhập lại Lens rồi thử lại.');
+ expect(screen.queryByText(/Kiểm tra mật khẩu/)).toBeNull();expect(screen.queryByLabelText('Mật khẩu hiện tại')).toBeNull();
+ expect(cleanupOwner).not.toHaveBeenCalled();
 });

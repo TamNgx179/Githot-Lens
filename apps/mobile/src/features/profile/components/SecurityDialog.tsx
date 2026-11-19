@@ -54,9 +54,10 @@ export function SecurityDialog({ action, hasPassword, onClose }: {
         if (error.canReport()) feedback.show(t('Account deletion confirmed. Local cleanup is incomplete. Reopen the app; do not delete again.', 'Máy chủ đã xác nhận xóa tài khoản. Chưa dọn xong dữ liệu hoặc phiên trên máy. Hãy mở lại app, không cần xóa lại.'), 'info');
       } else if (confirmed) feedback.show(t('Saved on the server. Could not clear the local session. Restart the app.', 'Máy chủ đã xác nhận. Chưa dọn được phiên trên máy, hãy mở lại ứng dụng.'), 'info');
       else {
-        const failure = t(authMessage(error), hasPassword
-          ? 'Không hoàn tất được. Kiểm tra mật khẩu và kết nối rồi thử lại.'
-          : 'Chưa xóa được tài khoản Lens. Kiểm tra kết nối hoặc đăng nhập lại Lens rồi thử lại.');
+        const failure = action === 'delete'
+          ? t('Could not delete your Lens account. Check your connection or sign in again, then retry.',
+            'Chưa xóa được tài khoản Lens. Kiểm tra kết nối hoặc đăng nhập lại Lens rồi thử lại.')
+          : t(authMessage(error), 'Không hoàn tất được. Kiểm tra mật khẩu và kết nối rồi thử lại.');
         if (active.current) { setMessage(failure); feedback.show(failure, 'error'); }
       }
     } finally { lock.current = false; if (active.current) setBusy(false); }
