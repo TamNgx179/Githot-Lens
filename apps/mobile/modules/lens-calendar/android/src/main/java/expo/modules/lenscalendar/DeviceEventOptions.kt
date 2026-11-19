@@ -16,7 +16,7 @@ import org.json.JSONObject
 
 /** Account-owned native events. Never impersonates a sync adapter or writes raw colors. */
 class DeviceEventOptions(private val context: Context) {
-  companion object { private val mutationLock = Any() }
+  companion object { private val mutationLock = CalendarOwnerState.lock }
   private val resolver get() = context.contentResolver
   private val fields = arrayOf("_id", "calendar_id", "title", "dtstart", "dtend", "duration", "eventLocation", "description", "allDay", "rrule", "rdate", "exdate", "exrule", "original_id", "originalInstanceTime", "originalAllDay", "eventTimezone", "eventColor_index", "eventColor", "hasAlarm", "deleted", "eventStatus")
   private fun hash(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -216,6 +216,7 @@ class DeviceEventOptions(private val context: Context) {
     val id = input["calendarId"] as? String ?: ""; val identity = input["deviceIdentity"] as? String ?: ""
     source(id, identity, true)
     val owner = input["owner"] as? String ?: ""; val request = input["clientRequestId"] as? String ?: ""
+    CalendarOwnerState.requireActive(context, owner)
     require(owner.isNotBlank() && owner.length <= 128 && Regex("[a-fA-F0-9-]{36}").matches(request) && input["confirmed"] == true && input["eventId"] == null) { "DEVICE_CALENDAR_CONFIRMATION_REQUIRED" }
     val value = context.getSharedPreferences("lens-calendar-journal", Context.MODE_PRIVATE).getString(hash("$owner:$request"), null)
     if (value == null) mapOf("state" to "unknown") else {
@@ -227,6 +228,7 @@ class DeviceEventOptions(private val context: Context) {
   private fun mutateLocked(input: Map<String, Any?>, deleting: Boolean, dryRun: Boolean = false): Map<String, Any> {
     val id = input["calendarId"] as? String ?: ""; val identity = input["deviceIdentity"] as? String ?: ""; val selected = source(id, identity, true)
     val owner = input["owner"] as? String ?: ""; val request = input["clientRequestId"] as? String ?: ""
+    CalendarOwnerState.requireActive(context, owner)
     require(owner.isNotBlank() && owner.length <= 128 && Regex("[a-fA-F0-9-]{36}").matches(request) && input["confirmed"] == true) { "DEVICE_CALENDAR_CONFIRMATION_REQUIRED" }
     val event = input["eventId"] as? String; val expected = input["etag"] as? String
     require((event == null) == (expected == null) && (!deleting || event != null)) { "DEVICE_CALENDAR_INVALID" }
@@ -290,7 +292,7 @@ class DeviceEventOptions(private val context: Context) {
     prefs.all.forEach { (k, v) -> if (runCatching { JSONObject(v as String).getLong("at") < cutoff }.getOrDefault(true)) cleanup.remove(k) }
     check(cleanup.commit() && prefs.all.size < 128) { "DEVICE_CALENDAR_JOURNAL_FULL" }
     source(id, identity, true)
-    val record = JSONObject().put("hash", digest).put("at", System.currentTimeMillis())
+    val record = JSONObject().put("hash", digest).put("ownerHash", CalendarOwnerState.ownerHash(owner)).put("at", System.currentTimeMillis())
     check(prefs.edit().putString(key, record.toString()).commit()) { "DEVICE_CALENDAR_STORAGE_FAILED" }
     val saved = if (existing == null && deleting) event!! else if (existing == null) resolver.insert(CalendarContract.Events.CONTENT_URI, values)?.lastPathSegment ?: error("DEVICE_CALENDAR_UNKNOWN_RESULT") else {
       val (where, args) = condition(existing)

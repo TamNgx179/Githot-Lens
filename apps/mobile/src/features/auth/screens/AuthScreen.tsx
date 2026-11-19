@@ -167,7 +167,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
   }, [actionUrl]);
   const submit = () => {
     const issues = mode === 'verify' && linkToken ? {} : validateAuthFields(mode, email, password, confirm);
-    if ((mode === 'change' || mode === 'delete') && (!current || hasPassword !== true)) issues.current = 'Enter your current password.';
+    if (mode === 'change' && (!current || hasPassword !== true)) issues.current = 'Enter your current password.';
     setFieldErrors(issues); setError('');
     if (Object.keys(issues).length) return;
     void run(async () => {
@@ -186,7 +186,9 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
       if (mode === 'delete') {
         if (!accountActions) throw new Error('API_NOT_CONFIGURED');
         await accountActions.deleteAccount({ hasPassword: hasPassword === true, currentPassword: current },
-          () => feedback.show(t('Account deleted.', 'Đã xóa tài khoản.')));
+          cleanup => feedback.show(cleanup?.state === 'pending'
+            ? t('Account deleted. Related data cleanup is pending.', 'Đã xóa tài khoản. Đang dọn dữ liệu liên quan.')
+            : t('Account deleted.', 'Đã xóa tài khoản.')));
       }
       if (mode === 'change') {
         const proof = { currentPassword: current };
@@ -259,7 +261,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
       {['login', 'register', 'reset', 'change'].includes(mode) && <Field key={`${mode}-password`} {...fieldProps('password')} onFocused={revealField} label={['reset', 'change'].includes(mode) ? 'New password' : 'Password'} placeholder={mode === 'login' ? 'Enter your password' : 'At least 8 characters'} password value={password} disabled={locked}/>}
       {['register', 'reset', 'change'].includes(mode) && <Field key={`${mode}-confirm`} {...fieldProps('confirm')} onFocused={revealField} label="Confirm password" placeholder="Re-enter your password" password value={confirm} disabled={locked}/>}
       {['change', 'delete'].includes(mode) && <>
-        {hasPassword !== false && <Field key={`${mode}-current`} {...fieldProps('current')} onFocused={revealField} label="Current password" placeholder="Enter your current password" password value={current} disabled={locked}/>}
+        {mode === 'change' && hasPassword !== false && <Field key={`${mode}-current`} {...fieldProps('current')} onFocused={revealField} label="Current password" placeholder="Enter your current password" password value={current} disabled={locked}/>}
         {mode === 'delete' && <Text style={styles.hint}>This deletes your Lens account, not your Google account or system calendar events.</Text>}
       </>}
       {error !== '' && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={[styles.error, { color: theme.colors.error }]}>{error}</Text>}

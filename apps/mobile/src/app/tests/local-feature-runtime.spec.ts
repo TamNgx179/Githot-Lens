@@ -8,7 +8,7 @@ import type { ChatTransport } from '../../features/chat/types/chat.types';
 
 const tokens = (owner = 'owner-a'): AuthTokens => ({ accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh', expiresIn: 300,
   user: { id: owner, email: `${owner}@example.invalid`, emailVerified: true, roles: ['user'] } });
-function setup(path = ':memory:') {
+function setup(path = ':memory:', cleanupExternal?: (ownerId: string) => Promise<void>) {
   const sqlite = new DatabaseSync(path);
   const db: LocalDatabase = {
     async execAsync(sql) { sqlite.exec(sql); },
@@ -22,7 +22,7 @@ function setup(path = ':memory:') {
   });
   let number = 0;
   const open = jest.fn(async () => db);
-  const runtime = new LocalFeatureRuntime(open, () => `synthetic-${++number}`);
+  const runtime = new LocalFeatureRuntime(open, () => `synthetic-${++number}`, cleanupExternal);
   const transport: ChatTransport = { async *stream() { yield { type: 'complete' }; } };
   return { db, sqlite, manager, runtime, transport, open, setOwner: (value: string) => { owner = value; }, close() { runtime.stop(); sqlite.close(); } };
 }
@@ -133,4 +133,29 @@ it('retains owner-scoped cloud references across remounts and erases only the ac
     expect(b.isCurrent()).toBe(true); expect(await b.documents.list()).toHaveLength(1);
     expect(s.sqlite.prepare('SELECT count(*) n FROM lens_cloud_refs').get()?.n).toBe(0);
   } finally { s.close(); }
+});
+
+it('retries external erasure on startup without blocking a different owner after an external failure', async () => {
+  let unavailable = true;
+  const external = jest.fn(async () => { if (unavailable) throw new Error('calendar metadata busy'); });
+  const s = setup(':memory:', external);
+  let restored: LocalFeatureRuntime | undefined;
+  try {
+    await s.manager.login({ email: 'x', password: 'x' });
+    const a = await s.runtime.get(s.manager, s.transport); await a.documents.importText('Private A', 'A');
+    await s.manager.logout();
+    await expect(s.runtime.deleteOwner(a.ownerId)).rejects.toThrow('calendar metadata busy');
+    expect(s.sqlite.prepare('SELECT owner_id FROM lens_local_cleanup').all()).toEqual([{ owner_id: 'owner-a' }]);
+    expect(s.sqlite.prepare('SELECT * FROM thanh_documents').all()).toEqual([]);
+    s.setOwner('owner-b'); await s.manager.login({ email: 'x', password: 'x' });
+    restored = new LocalFeatureRuntime(async () => s.db, () => 'restored', external);
+    const b = await restored.get(s.manager, s.transport); await b.documents.importText('Private B', 'B');
+    await s.manager.logout(); s.setOwner('owner-a'); await s.manager.login({ email: 'x', password: 'x' });
+    await expect(restored.get(s.manager, s.transport)).rejects.toThrow('ACCOUNT_LOCAL_CLEANUP_PENDING');
+    restored.stop(); unavailable = false;
+    restored = new LocalFeatureRuntime(async () => s.db, () => 'retry', external);
+    await restored.get(s.manager, s.transport);
+    expect(s.sqlite.prepare('SELECT * FROM lens_local_cleanup').all()).toEqual([]);
+    expect(s.sqlite.prepare('SELECT owner_id FROM thanh_documents').all()).toEqual([{ owner_id: 'owner-b' }]);
+  } finally { restored?.stop(); s.close(); }
 });

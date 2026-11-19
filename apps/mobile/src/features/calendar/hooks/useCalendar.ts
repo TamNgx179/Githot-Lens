@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import * as SecureStore from 'expo-secure-store';
+import { calendarOwnerStorage } from '../services/calendar-owner-storage';
 import { useAuth } from '../../auth/context/AuthProvider';
 import { calendarApi as api } from '../services/calendar-runtime';
 import { authorizeCalendar, type CalendarItem, type CalendarMutation, type CalendarOperation, type CalendarOption, type CalendarStatus } from '../services/calendar-api';
@@ -13,6 +13,7 @@ import { appTimezone, zonedParts } from '../../../shared/preferences/timezone';
 
 export function useCalendar(selected: string, enabled = true) {
   const { manager, user } = useAuth(), focused = useIsFocused();
+  const SecureStore = calendarOwnerStorage(user?.id || 'none');
   const { effectiveTimezone } = usePreferences();
   const [status, setStatus] = useState<CalendarStatus | null>(null), [events, setEvents] = useState<CalendarItem[]>([]);
   const [options, setOptions] = useState<CalendarOption[]>([]), [page, setPage] = useState<string | null>(null);

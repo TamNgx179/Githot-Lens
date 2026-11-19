@@ -71,11 +71,13 @@ class DeviceCalendars(private val context: Context) {
     } ?: throw IllegalStateException("DEVICE_CALENDAR_UNAVAILABLE")
     return mapOf("items" to items, "calendar" to selected)
   }
-  @Synchronized fun delete(input: Map<String, Any?>): Map<String, Any> {
+  fun delete(input: Map<String, Any?>): Map<String, Any> = synchronized(CalendarOwnerState.lock) { deleteLocked(input) }
+  private fun deleteLocked(input: Map<String, Any?>): Map<String, Any> {
     requireWrite()
     val id = input["calendarId"] as? String ?: ""; val selected = calendar(id, true)
     check(input["deviceIdentity"] == selected["identity"]) { "DEVICE_CALENDAR_SOURCE_CHANGED" }
     val owner = input["owner"] as? String ?: ""; val request = input["clientRequestId"] as? String ?: ""
+    CalendarOwnerState.requireActive(context, owner)
     require(owner.isNotBlank() && owner.length <= 128 && Regex("[a-fA-F0-9-]{36}").matches(request) && input["confirmed"] == true) { "DEVICE_CALENDAR_CONFIRMATION_REQUIRED" }
     val eventId = input["eventId"] as? String ?: ""; val expected = input["etag"] as? String ?: ""
     require(Regex("[0-9]{1,18}").matches(eventId) && expected.length == 64) { "DEVICE_CALENDAR_INVALID" }
@@ -99,7 +101,7 @@ class DeviceCalendars(private val context: Context) {
     val cleanup = prefs.edit(); val cutoff = System.currentTimeMillis() - 7 * 86400000L
     prefs.all.forEach { (k, v) -> if (runCatching { JSONObject(v as String).getLong("at") < cutoff }.getOrDefault(true)) cleanup.remove(k) }
     check(cleanup.commit() && prefs.all.size < 128) { "DEVICE_CALENDAR_JOURNAL_FULL" }
-    val record = JSONObject().put("hash", digest).put("at", System.currentTimeMillis())
+    val record = JSONObject().put("hash", digest).put("ownerHash", CalendarOwnerState.ownerHash(owner)).put("at", System.currentTimeMillis())
     check(prefs.edit().putString(key, record.toString()).commit()) { "DEVICE_CALENDAR_STORAGE_FAILED" }
     if (present) {
       // Calendar Provider accepts conditional mutation only on the collection URI.
@@ -110,11 +112,13 @@ class DeviceCalendars(private val context: Context) {
     check(prefs.edit().putString(key, record.toString()).commit()) { "DEVICE_CALENDAR_UNKNOWN_RESULT" }
     return mapOf("state" to "done", "id" to eventId)
   }
-  @Synchronized fun write(input: Map<String, Any?>): Map<String, Any> {
+  fun write(input: Map<String, Any?>): Map<String, Any> = synchronized(CalendarOwnerState.lock) { writeLocked(input) }
+  private fun writeLocked(input: Map<String, Any?>): Map<String, Any> {
     requireWrite()
     val id = input["calendarId"] as? String ?: ""; val selected = calendar(id, true)
     check(input["deviceIdentity"] == selected["identity"]) { "DEVICE_CALENDAR_SOURCE_CHANGED" }
     val owner = input["owner"] as? String ?: ""; val request = input["clientRequestId"] as? String ?: ""
+    CalendarOwnerState.requireActive(context, owner)
     require(owner.isNotBlank() && owner.length <= 128 && Regex("[a-fA-F0-9-]{36}").matches(request) && input["confirmed"] == true) { "DEVICE_CALENDAR_CONFIRMATION_REQUIRED" }
     val title = (input["title"] as? String ?: "").trim(); require(title.isNotEmpty() && title.length <= 120) { "DEVICE_CALENDAR_INVALID" }
     val zone = input["timezone"] as? String ?: error("DEVICE_CALENDAR_TIMEZONE_INVALID")
@@ -147,7 +151,7 @@ class DeviceCalendars(private val context: Context) {
     val cleanup = prefs.edit(); val cutoff = System.currentTimeMillis() - 7 * 86400000L
     prefs.all.forEach { (k, v) -> if (runCatching { JSONObject(v as String).getLong("at") < cutoff }.getOrDefault(true)) cleanup.remove(k) }
     cleanup.commit(); check(prefs.all.size < 128) { "DEVICE_CALENDAR_JOURNAL_FULL" }
-    val record = JSONObject().put("hash", digest).put("at", System.currentTimeMillis())
+    val record = JSONObject().put("hash", digest).put("ownerHash", CalendarOwnerState.ownerHash(owner)).put("at", System.currentTimeMillis())
     check(prefs.edit().putString(key, record.toString()).commit()) { "DEVICE_CALENDAR_STORAGE_FAILED" }
     val values = ContentValues().apply { put("title", title); put("dtstart", begin); put("dtend", finish); put("eventTimezone", zone); if (eventId == null) put("calendar_id", id.toLong()) }
     val saved = if (eventId == null) resolver.insert(uri, values)?.lastPathSegment ?: throw IllegalStateException("DEVICE_CALENDAR_UNKNOWN_RESULT") else {

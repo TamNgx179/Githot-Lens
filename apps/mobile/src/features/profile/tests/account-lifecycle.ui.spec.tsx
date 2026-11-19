@@ -41,6 +41,14 @@ it('keeps destructive confirmation and Cancel without sending a request',async()
  expect(mockApi.deleteAccount).not.toHaveBeenCalled();await fireEvent.press(screen.getByRole('button',{name:'Cancel'}));
  expect(close).toHaveBeenCalledTimes(1);expect(mockApi.deleteAccount).not.toHaveBeenCalled();
 });
+it.each([false,true])('distinguishes pending server cleanup after account removal in Vietnamese=%s',async vietnamese=>{
+ mockVi=vietnamese;mockApi.deleteAccount.mockResolvedValueOnce({ok:true,cleanup:{id:'a'.repeat(64),state:'pending'}});
+ await render(show(<ProfileHarness/>));
+ await fireEvent.press(screen.getByRole('button',{name:vietnamese?'Xóa tài khoản':'Delete account'}));
+ await screen.findByText('Signed out view');
+ expect(screen.getByRole('button',{name:vietnamese?'Đã xóa tài khoản. Đang dọn dữ liệu liên quan.':'Account deleted. Related data cleanup is pending.'})).toBeTruthy();
+ expect(mockApi.deleteAccount).toHaveBeenCalledTimes(1);expect(cleanupOwner).toHaveBeenCalledWith('owner');
+});
 it.each([false,true])('announces success outside unmounted Profile dialog in Vietnamese=%s',async vietnamese=>{
  mockVi=vietnamese;await render(show(<ProfileHarness/>));
  await fireEvent.press(screen.getByRole('button',{name:vietnamese?'Xóa tài khoản':'Delete account'}));
@@ -61,19 +69,17 @@ it('server failure preserves signed-in confirmation and has no success notice or
  await screen.findAllByText(/Unable to connect/);expect(screen.queryByText('Signed out view')).toBeNull();
  expect(screen.queryByRole('button',{name:'Account deleted.'})).toBeNull();expect(cleanupOwner).not.toHaveBeenCalled();
 });
-it('password account requires current password before sending the existing proof',async()=>{
+it('password account confirms deletion without rendering or sending a password',async()=>{
  await render(show(<ProfileHarness hasPassword/>));await fireEvent.press(screen.getByRole('button',{name:'Delete account'}));
- await screen.findByText('Enter your current password.');expect(mockApi.deleteAccount).not.toHaveBeenCalled();
- await fireEvent.changeText(screen.getByLabelText('Current password'),'synthetic-proof');
- await fireEvent.press(screen.getByRole('button',{name:'Delete account'}));await screen.findByText('Signed out view');
- expect(mockApi.deleteAccount).toHaveBeenCalledWith({currentPassword:'synthetic-proof'},'synthetic');
+ await screen.findByText('Signed out view');
+ expect(screen.queryByLabelText('Current password')).toBeNull();
+ expect(mockApi.deleteAccount).toHaveBeenCalledWith({},'synthetic');
 });
 it('backup Auth deletion uses the same root action and root feedback after profile disappears',async()=>{
  const confirmation=jest.spyOn(Alert,'alert');
  await render(show(<AuthScreen/>));await screen.findByRole('button',{name:'Delete account'});
  await fireEvent.press(screen.getByRole('button',{name:'Delete account'}));
- await screen.findByLabelText('Current password');
- await fireEvent.changeText(screen.getByLabelText('Current password'),'synthetic-proof');
+ expect(screen.queryByLabelText('Current password')).toBeNull();
  await fireEvent.press(screen.getByRole('button',{name:'Delete account'}));
  expect(mockApi.deleteAccount).not.toHaveBeenCalled();
  const buttons=confirmation.mock.calls.at(-1)?.[2];

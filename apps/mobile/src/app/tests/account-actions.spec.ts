@@ -36,6 +36,15 @@ function setup() {
     close() { runtime.stop(); sql.close(); fetch.mockRestore(); } };
 }
 const input = { hasPassword: true, currentPassword: 'synthetic-proof' };
+it('carries a pending server receipt through acknowledgement without delaying old-owner local cleanup', async () => {
+  const s=setup();try{
+    const a=await s.login();await a.documents.importText('Private','Tiếng Việt');
+    const receipt={id:'a'.repeat(64),state:'pending'};s.setDeletion(async()=>({ok:true,cleanup:receipt}));
+    await expect(s.actions.deleteAccount(input,s.notice)).resolves.toMatchObject({serverConfirmed:true,serverCleanup:receipt,localDataCleared:true});
+    expect(s.notice).toHaveBeenCalledWith(receipt);expect(s.manager.getSnapshot().user).toBeNull();
+    expect(s.sql.prepare('SELECT * FROM thanh_documents').all()).toEqual([]);
+  }finally{s.close();}
+});
 it('composes real API/session/SQLite, announces once before logout and erases only the confirmed owner', async () => {
   const s = setup(); try {
     const a = await s.login(); const stop = jest.fn(); a.onStop(stop);
@@ -54,7 +63,7 @@ it('composes real API/session/SQLite, announces once before logout and erases on
     expect(s.sql.prepare('SELECT count(*) n FROM lens_cloud_refs').get()?.n).toBe(0);
     expect(s.sql.prepare("SELECT count(*) n FROM thanh_documents WHERE owner_id='owner-b'").get()?.n).toBe(1);
     expect(s.sql.prepare('SELECT value FROM installation_settings').get()?.value).toBe('timezone kept');
-    expect(s.requests.filter(r=>r.method==='DELETE')).toEqual([{ path:'/v1/users/me',method:'DELETE',body:{currentPassword:'synthetic-proof'} }]);
+    expect(s.requests.filter(r=>r.method==='DELETE')).toEqual([{ path:'/v1/users/me',method:'DELETE',body:{} }]);
   } finally { s.close(); }
 });
 it.each(['network', 'rejected', 'malformed'] as const)('preserves session/documents and never retries after %s deletion', async failure => {

@@ -1,21 +1,23 @@
-import * as SecureStore from 'expo-secure-store';
 import { randomUUID } from 'expo-crypto';
 import type { BatchStore, CreateBatch } from '../model/device-create-batch';
 import { canonicalTimezone } from '../../../shared/preferences/timezone';
+import { calendarOwnerStorage, calendarOwnerTransaction } from './calendar-owner-storage';
+import { batchStorageKey, batchRevisions, parseBatchRevision, eraseStoredBatch, type BatchStorage } from './batch-storage-cleanup';
 
-type Storage = Pick<typeof SecureStore, 'getItemAsync' | 'setItemAsync' | 'deleteItemAsync'>;
+type Storage = BatchStorage;
 /** Immutable, small encrypted chunks; publishing one pointer commits a complete snapshot. */
-export function deviceBatchStore(owner: string, storage: Storage = SecureStore, uuid = randomUUID): BatchStore {
-  const key = `lens-create-batch-${Array.from(owner).map(char => char.codePointAt(0)!.toString(16)).join('-')}`;
+export function deviceBatchStore(owner: string, storage?: Storage, uuid = randomUUID): BatchStore {
+  if (!storage) return {
+    save: batch => calendarOwnerTransaction(owner, scoped => deviceBatchStore(owner, scoped, uuid).save(batch)),
+    load: () => deviceBatchStore(owner, calendarOwnerStorage(owner), uuid).load(),
+    clear: () => calendarOwnerTransaction(owner, scoped => deviceBatchStore(owner, scoped, uuid).clear()),
+  };
+  const key = batchStorageKey(owner);
   const pointer = async () => {
-    const raw = await storage.getItemAsync(key);
-    if (!raw) return null;
-    const value = JSON.parse(raw);
-    if (!/^[a-f\d-]{36}$/i.test(value.revision) || !Number.isInteger(value.count) || value.count < 1 || value.count > 2000) throw new Error('DEVICE_CALENDAR_STORAGE_FAILED');
-    return value as { revision: string; count: number };
+    return parseBatchRevision(await storage.getItemAsync(key));
   };
   const cleanup = async (previous: { revision: string; count: number } | null) => {
-    if (previous) for (let i = 0; i < previous.count; i++) await storage.deleteItemAsync(`${key}-${previous.revision}-${i}`).catch(() => {});
+    if (previous) for (let i = 0; i < previous.count; i++) await storage.deleteItemAsync(`${key}-${previous.revision}-${i}`);
   };
   return {
     async save(batch) {
@@ -23,9 +25,16 @@ export function deviceBatchStore(owner: string, storage: Storage = SecureStore, 
       const previous = await pointer(), revision = uuid(), points = Array.from(JSON.stringify(batch)), chunks: string[] = [];
       for (let i = 0; i < points.length; i += 350) chunks.push(points.slice(i, i + 350).join(''));
       if (chunks.length > 2000 || revision === previous?.revision) throw new Error('DEVICE_CALENDAR_STORAGE_FAILED');
+      const revisions = await batchRevisions(key, storage);
+      if (previous && !revisions.some(item => item.revision === previous.revision)) revisions.push(previous);
+      revisions.push({ revision, count: chunks.length });
+      if (revisions.length > 12) throw new Error('DEVICE_CALENDAR_STORAGE_FAILED');
+      // Publish an erasure inventory before any chunk, including a write interrupted before its pointer.
+      await storage.setItemAsync(key + '-revisions', JSON.stringify(revisions));
       for (let i = 0; i < chunks.length; i++) await storage.setItemAsync(`${key}-${revision}-${i}`, chunks[i]);
       await storage.setItemAsync(key, JSON.stringify({ revision, count: chunks.length }));
       await cleanup(previous);
+      await storage.setItemAsync(key + '-revisions', JSON.stringify(revisions.filter(item => item.revision !== previous?.revision)));
     },
     async load() {
       const saved = await pointer(); if (!saved) return null;
@@ -39,6 +48,6 @@ export function deviceBatchStore(owner: string, storage: Storage = SecureStore, 
           !/^[a-f\d-]{36}$/i.test(child.input?.clientRequestId) || !['pending', 'sending', 'done', 'failed', 'unknown'].includes(child.state))) throw new Error('DEVICE_CALENDAR_STORAGE_FAILED');
       return batch;
     },
-    async clear() { const previous = await pointer(); await storage.deleteItemAsync(key); await cleanup(previous); },
+    async clear() { await eraseStoredBatch(owner, storage); },
   };
 }

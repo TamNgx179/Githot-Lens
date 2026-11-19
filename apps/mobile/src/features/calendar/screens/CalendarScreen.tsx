@@ -387,6 +387,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
     } catch { recoverSave('CALENDAR_UNKNOWN_RESULT'); }
   };
   const message = (code: string) => {
+    if (code === 'CALENDAR_CLEANUP_PENDING') return t('Previous Google Calendar access is still being cleaned up. Try connecting again shortly.', 'Đang hoàn tất việc thu hồi quyền Google Calendar cũ. Vui lòng thử kết nối lại sau.');
     if (/DST_GAP|DST_AMBIGUOUS/.test(code)) return t('This local time is missing or repeated by daylight saving. Choose another time.', 'Giờ này không tồn tại hoặc bị lặp do đổi giờ mùa hè. Hãy chọn giờ khác.');
     if (/TIMEZONE/.test(code)) return t('Time zone changed or unavailable. Check Settings and review again.', 'Múi giờ đã đổi hoặc không khả dụng. Kiểm tra phần Cài đặt và xem lại lịch.');
     if (code.includes('DEVICE_CALENDAR')) {

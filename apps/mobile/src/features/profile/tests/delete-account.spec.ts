@@ -27,6 +27,6 @@ it('password account never opens Google; server failure preserves the session', 
   const { api, manager } = setup();
   (api.deleteAccount as jest.Mock).mockRejectedValue(new Error('NETWORK'));
   await expect(deleteOwnAccount(manager, api, true, 'synthetic', undefined, async () => {})).rejects.toThrow('NETWORK');
-  expect(api.deleteAccount).toHaveBeenCalledWith({ currentPassword: 'synthetic' }, 'access');
+  expect(api.deleteAccount).toHaveBeenCalledWith({}, 'access');
   expect(signInWithGoogle).not.toHaveBeenCalled(); expect(manager.logout).not.toHaveBeenCalled();
 });
