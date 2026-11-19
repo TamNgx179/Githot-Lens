@@ -1,12 +1,40 @@
 {
-  "reviewedOn": "2026-10-12",
+  "reviewedOn": "2026-11-19",
   "checks": [
-    { "id": "UI-01-04", "status": "blocked", "evidence": "Chưa có matrix keyboard/font lớn/TalkBack/thiết bị thật cho UI đã sửa; FILE-01/DEVICE-01 chưa attachment limits/lock UI, adaptive device benchmarks AC-24–25." },
-    { "id": "DATA-01", "status": "blocked", "evidence": "Google-only deletion UI đã có proof + tests; chưa nghiệm thu native/provider thật và chưa có web deletion. CAL-02–05/AC-20–21 chưa runtime/provider sync, atomic quota/cooldown/recovery, disconnect, export, retention/cache directive, token/cache/derived/backup cleanup tests." },
-    { "id": "POL-01", "status": "blocked", "evidence": "Chưa policy URL/contact chính thức; chỉ dialog prototype. CAL-01/05/AC-22 chưa đọc chính văn Console Calendar/universal ToS, OAuth verification, public Limited Use, disclosure/consent version, Privacy/Data safety calendar server/background và quota/billing thực." },
-    { "id": "AI-01", "status": "blocked", "evidence": "Chat/report/safety chưa implementation end-to-end; CAL-03/05/AI-02 chưa evidence Gemini Free demo-only/private data block, demo Codex (token/429/so sánh Gemini, không bật trong bản store) AC-27 và Groq consent/capability/quota/retention/partial/safety AC-26." },
-    { "id": "SEC-PERM", "status": "blocked", "evidence": "Chưa scan release artifact/history và kiểm merged manifest/permission thật; CAL-05 thiếu key/access/incident runbook và project/client môi trường production evidence." },
-    { "id": "REL-01", "status": "blocked", "evidence": "Chưa signed release AAB, SDK/16 KB/crash evidence." },
-    { "id": "REL-02", "status": "blocked", "evidence": "Chưa khai báo Play Console/App access/Data safety và evidence release." }
+    {
+      "id": "UI-01-04",
+      "status": "blocked",
+      "evidence": "Part6: TypeScript, 821 service tests, 383 UI tests và QA Android riêng đã đạt; chính sách EN/VI130%, bàn phím, xóa xác nhận/hủy/lỗi mạng, owner cleanup đã kiểm. TalkBack/thiết bị thật, APK chính cuối và matrix toàn nhóm còn pending; xem docs/tam-week6-handoff.md."
+    },
+    {
+      "id": "DATA-01",
+      "status": "blocked",
+      "evidence": "Part5/6 có durable account cleanup, owner fencing và regression Mongo replica-set/Redis (249 tests). Xóa trong app chỉ cần phiên Lens và xác nhận, không email/mật khẩu. Provider Google thật, backup/restore, ngoại lệ legacy và kênh xóa ngoài app vẫn cần nghiệm thu."
+    },
+    {
+      "id": "POL-01",
+      "status": "blocked",
+      "evidence": "Có prototype privacy và cấu hình URL HTTPS công khai với UI lỗi/thiếu cấu hình. Chưa xác nhận URL nhận yêu cầu xóa hoạt động hay nội dung/contact/policy đã duyệt; chưa chốt OAuth/Data safety/retention với chủ phần việc."
+    },
+    {
+      "id": "AI-01",
+      "status": "blocked",
+      "evidence": "Đã có worker calendar-draft/RAG/chat code và hồi quy. Chưa có bằng chứng toàn bộ AI/provider/safety/quota/retention trên cùng revision release để mở gate; không đồng nhất fixture xanh với provider thật."
+    },
+    {
+      "id": "SEC-PERM",
+      "status": "blocked",
+      "evidence": "Chưa scan release artifact/history và kiểm merged manifest/permission thật; CAL-05 thiếu key/access/incident runbook và project/client môi trường production evidence."
+    },
+    {
+      "id": "REL-01",
+      "status": "blocked",
+      "evidence": "Part6 bổ sung config plugin ký release bền qua prebuild, version0.1.1/code2, chặn thiếu signing inputs và khóa debug. Chưa có signed release AAB/chứng thư upload/SDK16KB/crash evidence; APK QA debug không thay bằng chứng release."
+    },
+    {
+      "id": "REL-02",
+      "status": "blocked",
+      "evidence": "Chưa khai báo Play Console/App access/Data safety và evidence release."
+    }
   ]
 }

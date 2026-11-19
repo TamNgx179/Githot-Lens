@@ -1,0 +1,39 @@
+// Inputs belong to the owner-managed build environment or private Gradle user properties.
+// Never put values in app config, product gradle.properties, logs or Git.
+def lensInput = { name -> providers.environmentVariable(name).orElse(providers.gradleProperty(name)).orNull }
+def lensStore = lensInput('LENS_UPLOAD_STORE_FILE')
+def lensStorePassword = lensInput('LENS_UPLOAD_STORE_PASSWORD')
+def lensAlias = lensInput('LENS_UPLOAD_KEY_ALIAS')
+def lensKeyPassword = lensInput('LENS_UPLOAD_KEY_PASSWORD')
+def lensVersionCode = android.defaultConfig.versionCode
+
+android {
+    signingConfigs {
+        lensRelease {
+            if (lensStore) storeFile file(lensStore)
+            if (lensStorePassword) storePassword lensStorePassword
+            if (lensAlias) keyAlias lensAlias
+            if (lensKeyPassword) keyPassword lensKeyPassword
+        }
+    }
+    buildTypes {
+        release {
+            // Always override Expo's debug fallback, even before credentials are provided.
+            signingConfig signingConfigs.lensRelease
+            debuggable false
+        }
+    }
+}
+
+gradle.taskGraph.whenReady { graph ->
+    if (graph.allTasks.any { it.project == project && it.name.toLowerCase(java.util.Locale.ROOT).contains('release') }) {
+        if (!lensStore || !lensStorePassword || !lensAlias || !lensKeyPassword)
+            throw new GradleException('Lens release signing inputs are missing. Configure the four LENS_UPLOAD inputs privately.')
+        if (lensAlias.equalsIgnoreCase('androiddebugkey') || new File(lensStore).name.equalsIgnoreCase('debug.keystore'))
+            throw new GradleException('Lens release cannot use the Android debug key.')
+        if (!file(lensStore).isFile() || !file(lensStore).canRead())
+            throw new GradleException('Lens upload keystore is not accessible.')
+        if (lensVersionCode == null || lensVersionCode < 2)
+            throw new GradleException('Lens release requires the reviewed incremented versionCode.')
+    }
+}
