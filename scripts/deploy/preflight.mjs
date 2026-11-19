@@ -53,6 +53,15 @@ export function composeIssues(config, { edge = 'caddy' } = {}) {
     if (!workerMount || workerMount.source !== codexMount.source) issues.push(`worker thiếu mount Codex ${CODEX_SECRET_TARGET} giống backend (worker gọi AI)`);
     else if (workerMount.read_only) issues.push('worker phải mount Codex read-write như backend (refresh token xoay vòng)');
   }
+  const firebaseMount = firebaseSecretMount(backend);
+  if (firebaseMount && services.worker) {
+    const workerMount = firebaseSecretMount(services.worker);
+    if (!workerMount || workerMount.source !== firebaseMount.source) issues.push(`worker thiếu mount Firebase ${FIREBASE_SECRET_TARGET} giống backend (worker gửi push)`);
+  }
+  for (const name of ['backend', 'worker']) {
+    const mount = firebaseSecretMount(services[name]);
+    if (mount && !mount.read_only) issues.push(`${name} phải mount Firebase read-only`);
+  }
   if (!JSON.stringify(services.redis?.command ?? '').includes('--requirepass')) issues.push('redis cần --requirepass');
   const caddy = services.caddy;
   if (loopback) {
@@ -77,9 +86,14 @@ export function composeIssues(config, { edge = 'caddy' } = {}) {
 }
 
 const CODEX_SECRET_TARGET = '/run/secrets/codex';
+export const FIREBASE_SECRET_TARGET = '/run/secrets/firebase';
 
 function codexSecretMount(service) {
   return (service?.volumes ?? []).find(volume => volume?.target === CODEX_SECRET_TARGET);
+}
+
+function firebaseSecretMount(service) {
+  return (service?.volumes ?? []).find(volume => volume?.target === FIREBASE_SECRET_TARGET);
 }
 
 export function parseEnv(text) {
@@ -136,9 +150,9 @@ export function backendEnvIssues(env, fs, { edge = 'caddy' } = {}) {
     if (!env[name] || !(Number(env[name]) > 0)) issues.push(`${name} cần > 0 ở production (chặn vượt budget)`);
   }
   if (env.FCM_ENABLED === 'true') {
-    const credentials = env.GOOGLE_APPLICATION_CREDENTIALS;
-    if (!credentials || !isAbsolute(credentials)) issues.push('FCM_ENABLED=true cần GOOGLE_APPLICATION_CREDENTIALS tuyệt đối');
-    else if (fs && !fs.exists(credentials)) issues.push('GOOGLE_APPLICATION_CREDENTIALS không tồn tại');
+    // Đường dẫn trong container; file thật trên host kiểm bằng firebaseFileIssues (FIREBASE_CREDENTIALS_DIR).
+    const credentials = env.GOOGLE_APPLICATION_CREDENTIALS ?? '';
+    if (!credentials.startsWith(FIREBASE_SECRET_TARGET + '/') || credentials.includes('..')) issues.push(`FCM_ENABLED=true cần GOOGLE_APPLICATION_CREDENTIALS=${FIREBASE_SECRET_TARGET}/<file>.json`);
   }
   return issues;
 }
@@ -189,6 +203,13 @@ export function codexFileIssues(path, fs) {
   return (fs.mode(path) ?? 0) & 0o077 ? ['auth.json của Codex phải chmod 600'] : [];
 }
 
+/** Host copy of the service account behind GOOGLE_APPLICATION_CREDENTIALS (container path). */
+export function firebaseFileIssues(credentials, hostDir, fs) {
+  const path = resolve(hostDir, credentials.slice(FIREBASE_SECRET_TARGET.length + 1));
+  if (!fs.exists(path)) return ['Chưa có file service account Firebase trong FIREBASE_CREDENTIALS_DIR'];
+  return (fs.mode(path) ?? 0) & 0o077 ? ['Service account Firebase phải chmod 600'] : [];
+}
+
 const realFs = {
   exists: path => { try { statSync(path); return true; } catch { return false; } },
   mode: path => (process.platform === 'win32' ? undefined : statSync(path).mode & 0o777),
@@ -234,6 +255,9 @@ function run(root) {
     if (composeEnvPath) {
       issues.push(...composeEnvIssues(composeEnv, realFs));
       if (env.AI_PROVIDER === 'codex') issues.push(...codexFileIssues(resolve(composeEnv.CODEX_AUTH_DIR || '/opt/githot-lens/secrets/codex', 'auth.json'), realFs));
+      if (env.FCM_ENABLED === 'true' && (env.GOOGLE_APPLICATION_CREDENTIALS ?? '').startsWith(FIREBASE_SECRET_TARGET + '/')) {
+        issues.push(...firebaseFileIssues(env.GOOGLE_APPLICATION_CREDENTIALS, composeEnv.FIREBASE_CREDENTIALS_DIR || '/opt/githot-lens/secrets/firebase', realFs));
+      }
     }
   }
   if (!process.argv.includes('--compose') && !backendEnv) issues.push('Cần --compose hoặc --env <file>');
