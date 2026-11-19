@@ -1,3 +1,4 @@
+import { DocumentsEmpty } from '../components/DocumentsEmpty';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,6 +8,7 @@ import { usePreferences } from '../../../shared/preferences/PreferencesProvider'
 import { ScreenHeader } from '../../../shared/components/ScreenHeader';
 import { KeyboardSafeDialog } from '../../../shared/components/KeyboardSafeDialog';
 import { surfaceDepth } from '../../../shared/components/surface-depth';
+import { FeedbackBoundary, useFeedback } from '../../../shared/feedback/FeedbackProvider';
 import { ListLoading } from '../../../shared/components/ListLoading';
 import { DocumentProcessingIndicator } from '../components/DocumentProcessingIndicator';
 import type { DocumentService } from '../services/document-service';
@@ -22,6 +24,7 @@ export interface DocumentsScreenProps {
   onCreateFromDocument?: (content: SelectedContent) => void;
   onSelectedContent?: (content: SelectedContent) => void;
   importTools?: DocumentImportTools;
+  chatFileRequest?: string;
   ragTools?: DocumentRagTools;
   onAskDocument?: (selection: ReadyDocumentSelection) => void;
   openPage?: { documentId: string; version: number; page: number } | null;
@@ -37,13 +40,19 @@ export interface DocumentsScreenProps {
 }
 
 /** Text import works through the local service; native picker/OCR is a separate integration. */
-export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocument, importTools, ragTools, onAskDocument, openPage, readDeviceStatus, cloudTools, cloudOverview, inlineLibrary = false, isFocused, uploadingCalendarDocumentId }: DocumentsScreenProps) {
+export function DocumentsScreen(props: DocumentsScreenProps) {
+  return <FeedbackBoundary><DocumentsContent {...props} /></FeedbackBoundary>;
+}
+
+function DocumentsContent({ service, onSelectedContent, onCreateFromDocument, importTools, chatFileRequest, ragTools, onAskDocument, openPage, readDeviceStatus, cloudTools, cloudOverview, inlineLibrary = false, isFocused, uploadingCalendarDocumentId }: DocumentsScreenProps) {
   const { t } = usePreferences();
+  const feedback = useFeedback();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [screen, setScreen] = useState<'library' | 'reader'>('library');
   const [pasteOpen, setPasteOpen] = useState(false);
   const [fileAccess, setFileAccess] = useState<'choose' | 'resume' | null>(null);
+  const consumedChatFileRequest = useRef<string | undefined>(undefined);
   const picker = useRef<{ open(): void; resume(): void }>(null);
   const [expandedFile, setExpandedFile] = useState<string | null>(null);
   const [showAllDocuments, setShowAllDocuments] = useState(false);
@@ -70,6 +79,7 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
   const current = useRef(service);
   current.current = service;
   const documents = snapshot?.service === service ? snapshot.documents : [];
+  const deletingDocument = deletion?.service === service ? documents.find(item => item.id === deletion.id) : undefined;
   const selected = selection?.service === service ? documents.find((document) => document.id === selection.id) : undefined;
   const page = selected?.pages.find((candidate) => candidate.page === selection?.page);
   const input = draft.service === service ? draft : { service, name: '', text: '' };
@@ -112,6 +122,11 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
     });
     return () => { generation.current += 1; alive.current = false; loadRevision.current += 1; };
   }, [service]);
+  useEffect(() => {
+    if (!importTools || !chatFileRequest || consumedChatFileRequest.current === chatFileRequest) return;
+    consumedChatFileRequest.current = chatFileRequest;
+    setFileAccess('choose');
+  }, [chatFileRequest, importTools]);
 
   useEffect(() => {
     if (!openPage) return;
@@ -191,6 +206,11 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
     if (!document || busy) return;
     const remove = action === 'delete';
     const use = action === 'use';
+    if (remove) {
+      setError('');
+      setDeletion({ service, id, revision: document.revision });
+      return;
+    }
     setDeletion(remove ? { service, id, revision: document.revision } : null);
     setSelection({ service, id: document.id, page: document.pages[0]?.page ?? 1 });
     setEditing(null);
@@ -209,7 +229,7 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
       {snapshot?.service !== service && !error && <ListLoading label={t('Loading documents', 'Đang tải tài liệu')} />}
       {visible.map(document => {
         const expanded = inlineLibrary && expandedFile === document.id;
-        return <View key={document.id} style={{ ...card, borderRadius: 18, padding: 0, overflow: 'hidden' }}>
+        return <View key={document.id} style={{ ...card, borderRadius: 24, padding: 0, overflow: 'hidden' }}>
         <View pointerEvents="none" importantForAccessibility="no" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 7, zIndex: 1,
           backgroundColor: theme.dark ? '#FFD369' : '#D69A20' }} />
         <Pressable accessibilityRole="button" accessibilityLabel={document.name} accessibilityState={inlineLibrary ? { expanded } : undefined}
@@ -217,7 +237,10 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
         style={({ pressed }) => ({ minHeight: 78, padding: 14, paddingLeft: 20,
           gap: 10, flexDirection: 'row', alignItems: 'center', overflow: 'hidden',
           backgroundColor: pressed ? theme.colors.surfaceVariant : 'transparent' })}>
-        <Icon source="file-document-outline" size={24} color={theme.colors.primary} />
+        <View style={{ ...surfaceDepth(theme.dark, 'control'), width: 44, height: 48, borderRadius: 15,
+          alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.surface }}>
+          <Icon source="file-document-outline" size={24} color={theme.colors.primary} />
+        </View>
         <View style={{ flex: 1, gap: 3 }}>
           <Text variant="titleMedium" numberOfLines={2}>{document.name}</Text>
           <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
@@ -263,7 +286,7 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
             onPress={() => { setDocumentTask(null); setReaderTab('read'); }} />
         </View> : <Text accessibilityRole="header" variant="titleLarge">{t('Choose pages', 'Chọn trang')}</Text>}
         {inlineLibrary && canChoosePages && <Pressable accessibilityRole="button" accessibilityState={{ expanded: showPageChoices }}
-          onPress={() => setShowPageChoices(value => !value)} style={{ ...card, borderRadius: 12, padding: 12,
+          onPress={() => setShowPageChoices(value => !value)} style={{ ...card, ...surfaceDepth(theme.dark, showPageChoices ? 'field' : 'control'), backgroundColor: theme.colors.surfaceVariant, borderRadius: 16, padding: 12,
             minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Icon source="file-document-outline" size={20} color={theme.colors.primary} />
           <Text style={{ flex: 1 }}>{chosenPages.length === 1 ? t('1 page selected', 'Đã chọn 1 trang')
@@ -331,31 +354,31 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
         {(!inlineLibrary || documentTask === 'calendar') && cloudTools && chosenPages.length > 0 && <CloudSubmitPanel documents={service} tools={cloudTools} documentId={selected.id} version={selected.version}
           pages={chosenPages} disabled={busy || !!edit || selected.status === 'processing'} />}
         </KeyboardSafeDialog>;
-  const reader = screen === 'reader' && selected && <View style={{ gap: 14 }}>
+  const applyEditButton = edit && selected && <Button mode="contained" style={inlineLibrary ? { marginLeft: 'auto' } : undefined} contentStyle={{ minHeight: 48 }} disabled={busy || inlineLibrary && !changedPage || editInvalid || editConflict || selected.status === 'processing'} onPress={() => void run(async (isCurrent) => {
+              const updated = await service.editPage(edit.id, edit.version, edit.page, edit.text, { expectedRevision: edit.revision, consumeEditorDraft: true });
+              // The page is saved at this point; index cleanup failing must not look like a failed
+              // edit or leave the editor on the old version (which would show a false conflict).
+              if (isCurrent()) {
+                editBuffer.current.delete(edit.page);
+                setEditing(inlineLibrary && selected.pages.length > 1
+                  ? { ...edit, version: updated.version, revision: updated.revision } : null);
+                setNotice(t('Edit applied.', 'Đã áp dụng chỉnh sửa.'));
+              }
+              if (ragTools) {
+                let cleanup: string;
+                try { cleanup = await ragTools.service.forget(edit.id); } catch { cleanup = 'cleanup_pending'; }
+                if (cleanup === 'cleanup_pending' && isCurrent()) {
+                  setNotice(t('Edit applied. The old document index is not cleaned up yet; prepare the document again before asking.', 'Đã áp dụng chỉnh sửa. Chỉ mục cũ chưa dọn xong; hãy chuẩn bị lại tài liệu trước khi hỏi.'));
+                }
+              }
+            })}>{t('Apply edit', 'Áp dụng')}</Button>;
+  const reader = screen === 'reader' && selected && !deletion && <View style={{ gap: 14 }}>
         <KeyboardSafeDialog visible={showOptions} busy={busy} placement="bottom"
           onClose={() => { setShowOptions(false); setDeletion(null); }}
           actions={<Button onPress={() => { setShowOptions(false); setDeletion(null); }}>{t('Close', 'Đóng')}</Button>}>
           <Text variant="titleLarge">{t('Document options', 'Tùy chọn tài liệu')}</Text>
           {!!error && <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>{error}</Text>}
-        {deletion?.service === service && deletion.id === selected.id && deletion.revision === selected.revision ? <View style={card}>
-          <Text>{t('Delete this document and its drafts from this device?', 'Xóa tài liệu và bản nháp khỏi máy này?')}</Text>
-          <Button textColor={theme.colors.error} contentStyle={{ minHeight: 48 }} disabled={busy || selected.status === 'processing'} onPress={() => void run(async (isCurrent) => {
-            const latest = await service.read(selected.id);
-            if (!isCurrent() || latest.revision !== deletion.revision || latest.status === 'processing') return;
-            if (ragTools && await ragTools.service.forget(selected.id) === 'cleanup_pending') {
-              if (isCurrent()) setError(t('Index cleanup pending. Document kept; confirm again to retry.', 'Chưa dọn xong chỉ mục, tài liệu vẫn giữ. Xác nhận lại để thử tiếp.'));
-              return;
-            }
-            if (!isCurrent()) return;
-            await service.delete(selected.id);
-            if (isCurrent()) {
-              setSelection(null); setEditing(null); setPageSelection(null); setDeletion(null);
-              setScreen('library'); setShowOptions(false);
-              setNotice(t('Document deleted.', 'Đã xóa tài liệu.'));
-            }
-          })}>{t('Confirm delete', 'Xác nhận xóa')}</Button>
-          <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => setDeletion(null)}>{t('Keep', 'Giữ lại')}</Button>
-        </View> : <View style={{ gap: 6 }}>
+        <View style={{ gap: 6 }}>
           {page && onSelectedContent && <Button icon="calendar-plus" contentStyle={{ minHeight: 48, justifyContent: 'flex-start' }}
             accessibilityLabel={t('Draft an event from this page', 'Tạo bản nháp lịch từ trang này')}
             disabled={busy || !!uploadingCalendarDocumentId || !page.text.trim()}
@@ -368,7 +391,7 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
             onPress={() => setDeletion({ service, id: selected.id, revision: selected.revision })}>
             {t('Delete document', 'Xóa tài liệu')}
           </Button>
-        </View>}
+        </View>
         </KeyboardSafeDialog>
         {!!selected.editorDrafts?.length && <View style={{ gap: 8 }}>
           <Text>{t('Drafts not applied yet', 'Nháp chưa áp dụng')}</Text>
@@ -440,24 +463,7 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
             {!inlineLibrary && savedEdit && (!editSaved || editConflict) && <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => setEditing({ service, id: selected.id, page: page.page, version: savedEdit.baseVersion, revision: selected.revision, text: savedEdit.text })}>
               {t('Restore draft', 'Khôi phục nháp')}
             </Button>}
-            <Button mode="contained" style={inlineLibrary ? { marginLeft: 'auto' } : undefined} contentStyle={{ minHeight: 48 }} disabled={busy || inlineLibrary && !changedPage || editInvalid || editConflict || selected.status === 'processing'} onPress={() => void run(async (isCurrent) => {
-              const updated = await service.editPage(edit.id, edit.version, edit.page, edit.text, { expectedRevision: edit.revision, consumeEditorDraft: true });
-              // The page is saved at this point; index cleanup failing must not look like a failed
-              // edit or leave the editor on the old version (which would show a false conflict).
-              if (isCurrent()) {
-                editBuffer.current.delete(edit.page);
-                setEditing(inlineLibrary && selected.pages.length > 1
-                  ? { ...edit, version: updated.version, revision: updated.revision } : null);
-                setNotice(t('Edit applied.', 'Đã áp dụng chỉnh sửa.'));
-              }
-              if (ragTools) {
-                let cleanup: string;
-                try { cleanup = await ragTools.service.forget(edit.id); } catch { cleanup = 'cleanup_pending'; }
-                if (cleanup === 'cleanup_pending' && isCurrent()) {
-                  setNotice(t('Edit applied. The old document index is not cleaned up yet; prepare the document again before asking.', 'Đã áp dụng chỉnh sửa. Chỉ mục cũ chưa dọn xong; hãy chuẩn bị lại tài liệu trước khi hỏi.'));
-                }
-              }
-            })}>{t('Apply edit', 'Áp dụng')}</Button>
+            {!inlineLibrary && applyEditButton}
             {!inlineLibrary && <IconButton icon="close" accessibilityLabel={t('Close', 'Đóng')} style={{ margin: 0, width: 48, height: 48 }} disabled={busy} onPress={() => setEditing(null)} />}
             </View>
           </> : null}
@@ -470,7 +476,7 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
 
 
       </View>;
-  const readerButtons = screen === 'reader' && selected && !edit && <>
+  const readerButtons = screen === 'reader' && selected && (edit ? inlineLibrary ? applyEditButton : null : <>
         {page && <Button compact mode="outlined" icon="pencil-outline" style={inlineLibrary ? { maxWidth: '100%' } : undefined} contentStyle={{ minHeight: 48 }}
           disabled={busy || selected.status === 'processing'}
           onPress={() => {
@@ -496,7 +502,7 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
             setShowOptions(true);
             setDeletion(null);
           }} />}
-  </>;
+  </>);
   const readerActions = inlineLibrary ? readerButtons : readerButtons && <View style={{
     backgroundColor: theme.colors.surface, borderTopWidth: 1, borderColor: theme.colors.outlineVariant,
   }}>
@@ -518,10 +524,14 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
           {addOptions.map(option => (
             <Pressable key={option.icon} accessibilityRole="button" accessibilityLabel={option.label}
               onPress={option.open}
-              style={({ pressed }) => ({ ...(!pressed && surfaceDepth(theme.dark, 'card')), flexGrow: 1, flexBasis: 124, minHeight: 84, justifyContent: 'center', gap: 8,
-                borderRadius: 18, borderWidth: 1, borderColor: theme.colors.outlineVariant, padding: 14,
+              style={({ pressed }) => ({ ...surfaceDepth(theme.dark, pressed ? 'field' : 'card'), flexGrow: 1, flexBasis: 124, minHeight: 88, justifyContent: 'center', gap: 8,
+                borderRadius: 22, padding: 14,
                 backgroundColor: pressed ? theme.colors.surfaceVariant : theme.colors.surface })}>
-              <Icon source={option.icon} color={theme.colors.primary} size={24} />
+              <View style={{ ...surfaceDepth(theme.dark, 'control'), width: 36, height: 36, borderRadius: 12,
+                backgroundColor: option.icon === 'file-upload-outline' ? theme.colors.primaryContainer : theme.colors.tertiaryContainer,
+                alignItems: 'center', justifyContent: 'center' }}>
+                <Icon source={option.icon} color={option.icon === 'file-upload-outline' ? theme.colors.primary : theme.colors.tertiary} size={21} />
+              </View>
               <Text variant="titleSmall">{option.label}</Text>
             </Pressable>
           ))}
@@ -571,15 +581,15 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
       </View>}
       <View style={inlineLibrary || screen === 'library' ? undefined : { display: 'none' }}>
         {cloudOverview ? cloudOverview(renderCompleted, completedDocuments.length > 0, openDocument) : <>
-          <Text accessibilityRole="header" variant="titleMedium">{t('Files on this device', 'Tệp trên máy')}</Text>
+          <Text accessibilityRole="header" variant="titleMedium" style={{ color: theme.colors.primary }}>{t('Files on this device', 'Tệp trên máy')}</Text>
           {renderCompleted(new Set())}
-          {snapshot?.service === service && completedDocuments.length === 0 && !error && <Text>{t('No files yet.', 'Chưa có tệp nào.')}</Text>}
+          {snapshot?.service === service && completedDocuments.length === 0 && !error && <DocumentsEmpty />}
         </>}
       </View>
       {!inlineLibrary && reader}
     </ScrollView>
     {!inlineLibrary && readerActions}
-    {inlineLibrary && screen === 'reader' && selected && readerTab !== 'use' && <KeyboardSafeDialog visible busy={busy} onClose={goBack}
+    {inlineLibrary && screen === 'reader' && selected && !deletion && readerTab !== 'use' && <KeyboardSafeDialog visible busy={busy} onClose={goBack}
       actions={readerActions} actionsLayout="row">
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Text accessibilityRole="header" variant="titleLarge" style={{ flex: 1 }}>{selected.name}</Text>
@@ -587,6 +597,36 @@ export function DocumentsScreen({ service, onSelectedContent, onCreateFromDocume
       </View>
       {!!error && !showOptions && <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>{error}</Text>}
       {reader}
+    </KeyboardSafeDialog>}
+    {deletingDocument && deletion && <KeyboardSafeDialog visible busy={busy}
+      onClose={() => { setDeletion(null); setError(''); }} actionsLayout="row"
+      actions={<>
+        <Button disabled={busy} onPress={() => { setDeletion(null); setError(''); }}>{t('Keep', 'Giữ lại')}</Button>
+        <Button mode="contained" buttonColor={theme.colors.error} disabled={busy || deletingDocument.status === 'processing'}
+          onPress={() => void run(async (isCurrent) => {
+            const latest = await service.read(deletingDocument.id);
+            if (!isCurrent()) return;
+            if (latest.revision !== deletion.revision || latest.status === 'processing') {
+              setError(t('Document changed. Close and try again.', 'Tài liệu đã thay đổi. Đóng rồi thử lại.'));
+              return;
+            }
+            if (ragTools && await ragTools.service.forget(deletingDocument.id) === 'cleanup_pending') {
+              if (isCurrent()) setError(t('Index cleanup pending. Document kept; confirm again to retry.', 'Chưa dọn xong chỉ mục, tài liệu vẫn giữ. Xác nhận lại để thử tiếp.'));
+              return;
+            }
+            if (!isCurrent()) return;
+            await service.delete(deletingDocument.id);
+            if (isCurrent()) {
+              setSelection(null); setEditing(null); setPageSelection(null); setDeletion(null);
+              setScreen('library'); setShowOptions(false);
+              feedback.show(t('Document deleted.', 'Đã xóa tài liệu.'));
+            }
+          })}>{t('Confirm delete', 'Xác nhận xóa')}</Button>
+      </>}>
+      <Text accessibilityRole="header" variant="titleLarge">{t('Delete document?', 'Xóa tài liệu?')}</Text>
+      <Text variant="titleMedium">{deletingDocument.name}</Text>
+      <Text>{t('Delete this document and its drafts from this device?', 'Bạn có đồng ý xóa tài liệu và bản nháp khỏi máy này không?')}</Text>
+      {!!error && <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>{error}</Text>}
     </KeyboardSafeDialog>}
     {useDialog}
   </KeyboardAvoidingView>;

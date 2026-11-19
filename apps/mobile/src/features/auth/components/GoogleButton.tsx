@@ -16,6 +16,6 @@ export function GoogleButton({ onPress, disabled }: { onPress: () => void; disab
   </Pressable>;
 }
 const styles = StyleSheet.create({
-  button: { minHeight: 56, borderRadius: 28, borderWidth: 1, borderColor: '#747775', backgroundColor: '#fff', justifyContent: 'center', alignItems: 'center', marginTop: 8, paddingHorizontal: 16 },
+  button: { minHeight: 48, borderRadius: 22, borderWidth: 1, borderColor: '#747775', backgroundColor: '#fff', justifyContent: 'center', alignItems: 'center', marginTop: 8, paddingHorizontal: 16 },
   content: { flexDirection: 'row', alignItems: 'center', gap: 12, maxWidth: '100%', paddingVertical: 8 }, logo: { width: 20, height: 20 }, text: { flexShrink: 1, textAlign: 'center', fontSize: 14, fontWeight: '500', color: '#1f1f1f' },
 });

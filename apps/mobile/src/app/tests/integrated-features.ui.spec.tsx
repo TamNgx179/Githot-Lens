@@ -10,19 +10,16 @@ import type { RagIndexService } from '../../features/documents/services/rag-inde
 jest.mock('../FeatureRuntimeProvider', () => ({ useLocalFeatures: () => mockContext,
   LocalFeatureBoundary: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock('../CloudJobsPanel', () => ({ CloudJobsPanel: () => null }));
-jest.mock('../../features/calendar/screens/CalendarScreen', () => ({
-  CalendarScreen: ({ externalReview }: { externalReview: { draft: { date: string } } }) => {
-    const { Text } = require('react-native');
-    return <Text>{externalReview.draft.date}</Text>;
-  },
-}));
-jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
+jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }), useRoute: () => ({ params: undefined }) }));
 jest.mock('../../../modules/documents', () => ({ get LensDocuments() { return mockNative; } }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
 jest.mock('expo-file-system/legacy', () => ({ deleteAsync: jest.fn(async () => {}) }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'synthetic-id' }));
 jest.mock('../../shared/preferences/PreferencesProvider', () => ({ usePreferences: () => ({ t: (en: string) => en }) }));
-jest.mock('../../shared/feedback/FeedbackProvider', () => ({ useFeedback: () => ({ show: mockNotice }) }));
+jest.mock('../../shared/feedback/FeedbackProvider', () => ({
+  ...jest.requireActual('../../shared/feedback/FeedbackProvider'),
+  useFeedback: () => ({ show: mockNotice }),
+}));
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 const mockNavigate = jest.fn(), mockNotice = jest.fn();
 let mockContext: any;
@@ -53,13 +50,74 @@ it('connects picker inspection to local native processing and exposes saved prog
 });
 afterEach(() => { cleanup(); documents.close(); chat.close(); jest.clearAllMocks(); });
 const show = (component: React.ReactNode) => render(<PaperProvider settings={{ icon: () => null }}>{component}</PaperProvider>);
-it('mounts the real Chat UI and saves a question locally without asking consent or sending', async () => {
+it('records the message and keeps it pending when send consent is declined', async () => {
   await show(<IntegratedChatScreen />);
-  await fireEvent.changeText(screen.getByPlaceholderText('Type a question'), 'Synthetic question');
-  await fireEvent.press(screen.getByRole('button', { name: 'Save question' }));
-  await waitFor(() => expect(screen.getByText('Saved · not sent')).toBeTruthy());
-  expect(mockContext.requestConsent).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByPlaceholderText('Message Lens'), 'Synthetic question');
+  await fireEvent.press(screen.getByRole('button', { name: 'Send message' }));
+  await waitFor(() => expect(screen.getByText('Waiting to send')).toBeTruthy());
+  expect(mockContext.requestConsent).toHaveBeenCalledTimes(1);
   expect((await chat.service.list())).toHaveLength(1);
+});
+it('opens device and library entry points from the composer and recognises the calendar slash command', async () => {
+  await show(<IntegratedChatScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat tools' }));
+  expect(screen.getByRole('button', { name: 'Choose a device file' })).toBeDisabled();
+  await documents.service.importText('Lens test document', 'Local-only test text');
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose a Lens document' }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'Lens test document' }));
+  expect(mockContext.setRagSelection).toHaveBeenCalledWith(expect.objectContaining({ name: 'Lens test document', pages: [1] }));
+  expect(mockNavigate).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText('Question'), '/lich');
+  expect(screen.getByText('Create event')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+  await fireEvent.changeText(screen.getByLabelText('Question'), '/lich Team sync Friday');
+  await fireEvent.press(screen.getByRole('button', { name: 'Send message' }));
+  await waitFor(() => expect(mockContext.requestConsent).toHaveBeenCalledWith(expect.any(String),
+    expect.objectContaining({ prompt: expect.stringContaining('Team sync Friday') })));
+  expect(screen.getByText('Team sync Friday')).toBeTruthy();
+  expect((await chat.service.list())[0]?.title).toBe('Team sync Friday');
+});
+it('opens the device picker from an empty Lens library without losing the question or changing tabs', async () => {
+  const pickFiles = jest.fn(async () => []);
+  mockContext.integration = { native: { importTools: { pickFiles,
+    createController: () => ({ importAll: jest.fn(), resume: jest.fn(), cancel: jest.fn() }) } }, online: null };
+  await show(<IntegratedChatScreen />);
+  await fireEvent.changeText(screen.getByLabelText('Question'), 'Keep my question');
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat tools' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose a Lens document' }));
+  expect(await screen.findByText('No ready documents.')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose file from device' }));
+  await waitFor(() => expect(pickFiles).toHaveBeenCalledWith(true));
+  expect(screen.queryByText('No ready documents.')).toBeNull();
+  expect(screen.getByLabelText('Question')).toHaveDisplayValue('Keep my question');
+  expect(mockNavigate).not.toHaveBeenCalled();
+  expect(mockContext.requestConsent).not.toHaveBeenCalled();
+});
+it('opens the device file prompt on the first Documents mount without picking until confirmed', async () => {
+  const pickFiles = jest.fn(async () => []);
+  await show(<DocumentsScreen service={documents.service} chatFileRequest="first-file"
+    importTools={{ pickFiles, createController: jest.fn() }} />);
+  expect(await screen.findByText('Allow access to selected files?')).toBeTruthy();
+  expect(pickFiles).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue to file picker' }));
+  expect(pickFiles).toHaveBeenCalledTimes(1);
+});
+it('creates a project in a modal, disables blank names and discards cancelled input', async () => {
+  await show(<IntegratedChatScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'New project' }));
+  expect(screen.getByLabelText('New project name')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'New project' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Create project' })).toBeDisabled();
+  await fireEvent.changeText(screen.getByLabelText('New project name'), 'Discarded');
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  expect(await chat.service.listProjects()).toEqual([]);
+  await fireEvent.press(screen.getByRole('button', { name: 'New project' }));
+  expect(screen.getByRole('button', { name: 'Create project' })).toBeDisabled();
+  await fireEvent.changeText(screen.getByLabelText('New project name'), 'Lens review');
+  await fireEvent.press(screen.getByRole('button', { name: 'Create project' }));
+  expect(await screen.findByText('Lens review')).toBeTruthy();
+  expect(await chat.service.listProjects()).toEqual(['Lens review']);
 });
 it('keeps text import usable without native OCR and never converts document selection to ordinary chat', async () => {
   await documents.service.importText('Synthetic notes', 'Event: Team meeting\n15/11/2026 09:00-10:00');
@@ -73,9 +131,10 @@ it('keeps text import usable without native OCR and never converts document sele
   expect(screen.queryByRole('button', { name: 'Document options' })).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Use pages' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Draft an event' }));
-  await screen.findByText('2026-11-15');
-  expect(await chat.service.list()).toEqual([]);
-  expect(mockContext.requestCalendarDocument).not.toHaveBeenCalled();
+  await waitFor(() => expect(mockContext.requestCalendarDocument).toHaveBeenCalledTimes(1));
+  expect(mockContext.requestCalendarDocument).toHaveBeenCalledWith(expect.objectContaining({
+    text: 'Event: Team meeting\n15/11/2026 09:00-10:00',
+  }));
   expect(mockNavigate).not.toHaveBeenCalled(); expect(await chat.service.list()).toEqual([]);
   expect(mockContext.requestConsent).not.toHaveBeenCalled();
 });

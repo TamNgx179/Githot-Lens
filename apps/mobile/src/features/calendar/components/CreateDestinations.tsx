@@ -1,3 +1,4 @@
+import { ClayEmptyState } from '../../../shared/components/ClayEmptyState';
 import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Checkbox, RadioButton, Text, useTheme } from 'react-native-paper';
@@ -19,7 +20,7 @@ export function CreateDestinations({ options, selected, disabled, onChange }: {
   const unavailable = Object.entries(selected).some(entry => !available(entry));
   return <View style={{ gap: 6 }}>
     <Pressable accessibilityRole="button" accessibilityLabel={t('Save to calendars', 'Lưu vào lịch')} accessibilityState={{ expanded: open, disabled }} disabled={disabled} onPress={() => setOpen(!open)}
-      style={{ minHeight: 50, padding: 12, borderWidth: 1, borderColor: theme.colors.outline, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      style={{ ...surfaceDepth(theme.dark, open ? 'field' : 'control'), minHeight: 50, padding: 12, borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.colors.surfaceVariant, borderRadius: 16, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       <Text style={{ flex: 1 }}>{count === 1 && chosen.length === 1 ? calendarLabel(chosen[0], options) : count ? t(`${count} accounts selected`, `Đã chọn ${count} tài khoản`) : t('Choose accounts', 'Chọn tài khoản')}</Text>
       <AppIcon name={open ? 'chevron-up' : 'chevron-down'} size={20} color={theme.colors.onSurfaceVariant} />
     </Pressable>
@@ -44,9 +45,10 @@ export function CreateDestinations({ options, selected, disabled, onChange }: {
           </View>}
         </View>;
       })}
-      {!options.length && <Text>{t('No connected calendars', 'Chưa có lịch liên kết')}</Text>}
+      {!options.length && <ClayEmptyState compact kind="calendar" title={t('No connected calendars', 'Chưa có lịch liên kết')} />}
     </ScrollView>}
     {count !== chosen.length && <Text style={{ fontSize: 12, color: theme.colors.error }}>{t('Choose one calendar for every checked account.', 'Chọn một lịch cho mỗi tài khoản đã tick.')}</Text>}
     {!disabled && unavailable && <View><Text style={{ color: theme.colors.error }}>{t('A selected calendar is no longer available for writing.', 'Một lịch đã chọn không còn khả dụng để ghi.')}</Text><Button onPress={() => onChange(Object.fromEntries(Object.entries(selected).filter(available)))}>{t('Remove unavailable selections', 'Bỏ chọn lịch không còn khả dụng')}</Button></View>}
   </View>;
 }
+import { surfaceDepth } from '../../../shared/components/surface-depth';

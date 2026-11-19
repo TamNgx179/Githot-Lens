@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import * as SecureStore from 'expo-secure-store';
+import { calendarOwnerStorage } from '../services/calendar-owner-storage';
 import { useAuth } from '../../auth/context/AuthProvider';
 import { deviceCalendar, deviceError, type DeviceCalendar } from '../services/device-calendar';
 import type { CalendarDelete, CalendarItem, CalendarWrite } from '../services/calendar-api';
@@ -17,6 +17,7 @@ import { appTimezone } from '../../../shared/preferences/timezone';
 
 export function useDeviceCalendar(selected: string, enabled: boolean) {
   const { user } = useAuth(), focused = useIsFocused(), owner = user?.id || 'none';
+  const SecureStore = calendarOwnerStorage(owner);
   const { effectiveTimezone } = usePreferences();
   const [binding, setBinding] = useState<DeviceCalendar | null>(null), [options, setOptions] = useState<DeviceCalendar[]>([]);
   const [bindings, setBindings] = useState<DeviceCalendar[]>([]);

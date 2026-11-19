@@ -74,7 +74,8 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     afterChannelRead = undefined;
     Object.assign(config, { webhookUrl: '', enabled: true, projectPerMinute: 10000, connectionPerMinute: 1000 });
     await worker?.stop(); worker = undefined;
-    await Promise.all([service.jobs.deleteMany({}), service.connections.deleteMany({}), service.cache.deleteMany({}), service.attempts.deleteMany({}), webhook.channels.deleteMany({})]);
+    await Promise.all([service.jobs.deleteMany({}), service.connections.deleteMany({}), service.cache.deleteMany({}), service.attempts.deleteMany({}), webhook.channels.deleteMany({}),
+      service.db.collection('account_cleanup').deleteMany({}), service.db.collection('account_cleanup_payloads').deleteMany({}), service.db.collection('calendar_grant_cleanup').deleteMany({})]);
     await (await quota.connect()).flushdb(); // Only the named disposable Redis container/database above.
     await authRuntime.authRateLimitStore.resetAll(); failure = undefined; handler = undefined; calls.length = 0; provider.clear();
   });
@@ -638,7 +639,10 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     expect((await quota.availability('rolling')).blocked).toBe(true);
     expect(await redis.zcard('lens-calendar:rolling:user:rolling')).toBe(3);
     const first = (await redis.zrange('lens-calendar:rolling:user:rolling', 0, 0))[0];
-    await redis.zadd('lens-calendar:rolling:user:rolling', Date.now() - 60001, first); await redis.zadd('lens-calendar:rolling:project', Date.now() - 60001, first);
+    // Admission uses Redis TIME; the Windows host and Docker clock need not be identical.
+    const [seconds, micros] = await redis.time();
+    const expiredAt = Number(seconds) * 1000 + Math.floor(Number(micros) / 1000) - 60001;
+    await redis.zadd('lens-calendar:rolling:user:rolling', expiredAt, first); await redis.zadd('lens-calendar:rolling:project', expiredAt, first);
     expect((await quota.availability('rolling')).blocked).toBe(false);
     await quota.reserve('rolling'); expect(await redis.zcard('lens-calendar:rolling:user:rolling')).toBe(3);
   });
@@ -752,6 +756,23 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     expect(attempts).toBe(2);
     expect((await service.jobs.findById(job._id).select('+payload'))?.payload).toBeUndefined();
     expect((await service.current(a.user.id)).generation).toBe(current.generation);
+  });
+  it('exports only current owner cache, including during quota pause, and refuses after disconnect', async () => {
+    const a = await account(); await connect(a); const c = await service.current(a.user.id);
+    await service.connections.updateOne({ userId: a.user.id }, { $set: {
+      status: 'quota_paused', viewRevision: 'csv-view',
+      viewWindow: { startDate: '2026-10-01', endDate: '2026-11-30', timezone: 'UTC' },
+    } });
+    const cache = { userId: a.user.id, generation: c.generation, calendarId: c.calendarId,
+      kind: 'view', snapshot: 'csv-view', expiresAt: new Date(Date.now() + 60_000) };
+    await service.cache.create({ ...cache, eventId: 'own', data: { ...event('own'), summary: 'Own event' } });
+    await service.cache.create({ ...cache, userId: 'other-owner', eventId: 'foreign', data: event('foreign') });
+    await service.cache.create({ ...cache, eventId: 'expired', data: event('expired'), expiresAt: new Date(0) });
+    expect(await service.exportCached(a.user.id)).toMatchObject({
+      partial: true, truncated: false, startDate: '2026-10-01', endDate: '2026-11-30', items: [{ title: 'Own event' }],
+    });
+    await service.disconnect(a.user.id);
+    await expect(service.exportCached(a.user.id)).rejects.toMatchObject({ response: { code: 'CALENDAR_EXPORT_UNAVAILABLE' } });
   });
   it('does not expose expired cache while Mongo TTL cleanup is delayed', async () => {
     const a = await account(); await connect(a); const c = await service.current(a.user.id);

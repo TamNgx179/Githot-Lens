@@ -255,9 +255,9 @@ it.each(['en', 'vi'])('uses honest compact local/unknown account fallbacks witho
   expect(screen.queryByText(/Private local title|Private unknown title|LOCAL/)).toBeNull();
   expect(mockDevice.createCopies).not.toHaveBeenCalled();
 });
-it('renders refresh as compact orange white text with ten-point corners', async () => {
+it('renders refresh as a compact orange clay button', async () => {
   await show();
-  expect(screen.getByRole('button', { name: 'Refresh calendar' })).toHaveStyle({ borderRadius: 10, backgroundColor: '#A43705' });
+  expect(screen.getByRole('button', { name: 'Refresh calendar' })).toHaveStyle({ borderRadius: 10, backgroundColor: '#A5480D' });
 });
 it('closes the color overlay by X or outside without losing date/title or sending a write', async () => {
   await show(true); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
@@ -290,14 +290,17 @@ it('discovers the second Android account for creation even when only the first i
   await fireEvent.press(screen.getByRole('button', { name: 'Confirm and create' }));
   expect(mockDevice.createCopies).toHaveBeenCalledWith(expect.objectContaining({ title: 'Both calendars', colorKey: '#039BE5' }), [accountOne, accountTwo]);
 });
-it('explains the missing account prerequisite inside colors instead of an unusable empty palette', async () => {
+it('shows event colors only after choosing a device account', async () => {
   mockInitialSource = 'device'; mockDevice.bindings = [accountOne, accountTwo]; mockDevice.binding = null;
   mockDevice.createColors.mockResolvedValue([]);
   await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Event color' }));
-  expect(screen.getByText('Choose an account before choosing its event color.')).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: 'Choose accounts' }));
-  expect(screen.getByLabelText('Title')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Event color' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Choose event color' })).toBeNull();
+  expect(screen.queryByText(/Selected calendars have no shared event colors/)).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Save to calendars' }));
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Create in account two@example.com' }));
+  expect(screen.getByRole('button', { name: 'Event color' })).toBeTruthy();
+  expect(screen.getByText(/Selected calendars have no shared event colors/)).toBeTruthy();
 });
 it('labels the primary refresh button and locks it for the backend cooldown', async () => {
   mockGoogle.status = { ...mockGoogle.status, retryAt: new Date(Date.now() + 60000).toISOString() };
@@ -307,16 +310,14 @@ it('labels the primary refresh button and locks it for the backend cooldown', as
   await fireEvent.press(screen.getByRole('button', { name: 'Refresh calendar' }));
   expect(mockGoogle.refresh).not.toHaveBeenCalled();
 });
-it('recovers catalog loading without losing the title or writing unchecked accounts', async () => {
+it('blocks saving when device accounts fail to load without offering an account reload button', async () => {
   mockInitialSource = 'device'; mockDevice.bindings = [accountOne]; mockDevice.binding = accountOne;
-  mockDevice.showCalendars.mockResolvedValueOnce(undefined).mockResolvedValueOnce([accountOne, { ...accountTwo, writable: false }]);
+  mockDevice.showCalendars.mockResolvedValueOnce(undefined);
   await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
-  await fireEvent.changeText(screen.getByLabelText('Title'), 'Keep this draft');
+  expect(screen.getByText(/Could not load device calendars/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Confirm and create' })).toBeDisabled();
-  await fireEvent.press(screen.getByRole('button', { name: 'Reload accounts' }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Save to calendars' }));
-  expect(screen.getByRole('checkbox', { name: 'Create in account two@example.com' })).toBeDisabled();
-  expect(screen.getByLabelText('Title')).toHaveProp('value', 'Keep this draft'); expect(mockDevice.createCopies).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Reload accounts' })).toBeNull();
+  expect(mockDevice.createCopies).not.toHaveBeenCalled();
 });
 it('keeps device refresh available when only the independent Google source is quota paused', async () => {
   mockInitialSource = 'device'; mockDevice.binding = accountOne;
@@ -1090,4 +1091,13 @@ it('shows the saved Google reminder in the edit form and lets the user turn it o
   expect(screen.queryByText('Reminders will be off')).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Confirm changes' }));
   expect(mockGoogle.submit).toHaveBeenCalledWith(expect.objectContaining({ eventId: 'with-reminder', reminderMinutes: null }));
+});
+
+it.each(['google', 'device'])('offers export beside the active %s source and keeps Today on one line', async source => {
+  mockInitialSource = source;
+  if (source === 'device') mockDevice.binding = accountOne;
+  await show();
+  const label = source === 'device' ? 'Export device calendar' : 'Export Google Calendar';
+  expect(screen.getByRole('button', { name: label })).toBeTruthy();
+  expect(screen.getByText('Today')).toHaveProp('numberOfLines', 1);
 });

@@ -27,9 +27,12 @@ class LensCalendarModule : Module() {
   )
   override fun definition() = ModuleDefinition {
     Name("LensCalendar")
+    // Disk failure must not crash unrelated screens. Erasure itself still fails and remains retryable.
+    OnCreate { runCatching { CalendarOwnerState.pruneExpired(requireNotNull(appContext.reactContext)) } }
     Events("onDeviceCalendarChanged")
     AsyncFunction("timezoneIds") { java.util.TimeZone.getAvailableIDs().filter { it == "UTC" || it.contains('/') } }
     AsyncFunction("deviceCalendars") { device().calendars() }
+    AsyncFunction("clearCalendarOwner") { owner: String, requests: List<String> -> CalendarOwnerState.clear(requireNotNull(appContext.reactContext), owner, requests) }
     AsyncFunction("deviceEvents") { id: String, start: String, end: String, identity: String -> DeviceEventOptions(requireNotNull(appContext.reactContext)).events(id, start, end, identity) }
     AsyncFunction("deviceColors") { id: String, identity: String -> DeviceEventOptions(requireNotNull(appContext.reactContext)).colors(id, identity) }
     AsyncFunction("deviceInspect") { id: String, identity: String, event: String -> DeviceEventOptions(requireNotNull(appContext.reactContext)).inspect(id, identity, event) }

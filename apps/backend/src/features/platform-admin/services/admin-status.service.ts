@@ -23,14 +23,14 @@ export class AdminStatusService implements OnModuleDestroy {
   onModuleDestroy() { this.redis?.disconnect(); }
 
   async status() {
-    const [database, worker, jobs, push, reports, flags, rag, gate] = await Promise.all([
-      this.database(), this.worker(), this.jobs(), this.push(), this.reports(), this.flags.snapshot(), this.rag(), this.gate(),
+    const [database, worker, jobs, push, reports, flags, rag, gate, accountCleanup] = await Promise.all([
+      this.database(), this.worker(), this.jobs(), this.push(), this.reports(), this.flags.snapshot(), this.rag(), this.gate(), this.accountCleanup(),
     ]);
     const env = process.env;
     return {
       version: 1, generatedAt: new Date().toISOString(),
       release: { image: env.LENS_RELEASE_IMAGE || null, apiStartedAt: startedAt.toISOString(), node: process.version },
-      database, worker, jobs, push, reports, rag,
+      database, worker, jobs, push, reports, rag, accountCleanup,
       // `configured` is the deployment (env) gate; `flag` is the admin kill switch. Effective = both.
       features: {
         chat: { configured: env.LENS_CHAT_ENABLED === 'true', flag: flags.chat },
@@ -43,6 +43,16 @@ export class AdminStatusService implements OnModuleDestroy {
       // `gate`: shared cooldown/quota pause per provider (null when AI is not configured in this deployment).
       ai: { provider: env.AI_PROVIDER || null, fallback: env.AI_FALLBACK_PROVIDER || null, gate },
     };
+  }
+
+  private async accountCleanup() {
+    try {
+      const rows = await this.connection.db!.collection('account_cleanup').aggregate<{ _id: string; count: number }>([
+        { $group: { _id: '$state', count: { $sum: 1 } } },
+      ], { maxTimeMS: 2000 }).toArray();
+      return { ok: true, pending: rows.find(row => row._id === 'pending')?.count || 0,
+        attention: rows.find(row => row._id === 'attention')?.count || 0 };
+    } catch { return { ok: false, pending: null, attention: null }; }
   }
 
   private async database() {

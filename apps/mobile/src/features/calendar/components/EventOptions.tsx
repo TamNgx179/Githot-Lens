@@ -55,7 +55,7 @@ export function RepeatDropdown({ date, value, disabled, onConfirm, onExpandedCha
   };
   return <View style={{ gap: 6 }}>
     <Pressable accessibilityRole="button" accessibilityLabel={repeatLabel(value, vi)} accessibilityState={{ expanded: open, disabled }} disabled={disabled} onPress={() => { Keyboard.dismiss(); setOpen(!open); setPending(null); setAlignmentError(false); }}
-      style={{ minHeight: 50, padding: 12, borderWidth: 1, borderColor: theme.colors.outline, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      style={{ ...surfaceDepth(theme.dark, open ? 'field' : 'control'), minHeight: 50, padding: 12, borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.colors.surfaceVariant, borderRadius: 16, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       <Text style={{ flex: 1, color: theme.colors.onSurface }}>{repeatLabel(value, vi)}</Text><AppIcon name={open ? 'chevron-up' : 'chevron-down'} size={20} color={theme.colors.onSurfaceVariant} />
     </Pressable>
     {alignmentError && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{t('No matching start date within the supported range. Choose another date.', 'Không có ngày bắt đầu phù hợp trong phạm vi hỗ trợ. Vui lòng chọn ngày khác.')}</Text>}

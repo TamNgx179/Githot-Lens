@@ -17,9 +17,10 @@ describe('supplemental source boundaries, not rendered layout proof', () => {
     expect(picker).toContain('accessibilityRole="adjustable"'); expect(picker).toContain("name: 'increment'"); expect(picker).toContain('snapToInterval={rowHeight}');
     expect(picker).toContain('scrollEventThrottle={16} onScroll='); expect(picker).not.toContain('[value, rowHeight]');
   });
-  it('retains one dialog, title only keyboard input and no Android double resize', () => {
+  it('retains one dialog, title only keyboard input and keyboard dismissal before switching panes', () => {
     expect(screen.match(/<CalendarDialog /g)).toHaveLength(1); expect(screen.match(/<TextInput /g)).toHaveLength(1);
-    expect(screen).toContain('Keyboard.dismiss(); setPane(target)'); expect(dialog).toContain("Platform.OS === 'ios' ? 'padding' : undefined");
+    expect(screen).toContain('Keyboard.dismiss(); setPane(target)');
+    // Keyboard overlap is covered by interaction tests and native checks, rather than a source conditional.
   });
   it('groups date/time actions, accessible header close and right-aligned colored event actions', () => {
     expect(screen).toContain('onPress={() => choose(key)}'); expect(screen).toMatch(/mode="contained-tonal"[^>]*icon="pencil-outline"/);

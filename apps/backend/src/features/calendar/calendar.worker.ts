@@ -7,6 +7,8 @@ import type { CalendarConnection, CalendarJob } from './calendar.persistence.js'
 import { CalendarWebhook } from './calendar.webhook.js';
 import { Redis } from 'ioredis';
 import type { CloudJobsService } from '../document-jobs/cloud-jobs.service.js';
+import type { AccountCleanupService } from '../account-cleanup/account-cleanup.service.js';
+import { CalendarAccountCleanupProvider } from '../account-cleanup/calendar-cleanup.provider.js';
 
 const singletonKey = 'lens-worker:singleton';
 const release = "if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end";
@@ -25,7 +27,7 @@ export class CalendarWorkerRuntime {
     purposes: this.cloud?.handlers.purposes() ?? [],
     oldestMs: this.active.size ? Date.now() - Math.min(...this.active.values()) : 0, maintenanceAgeMs: Date.now() - this.maintenanceAt }; }
   constructor(private readonly calendar: CalendarService, private readonly quota: CalendarQuota, private readonly webhook?: CalendarWebhook,
-    private readonly cloud?: CloudJobsService) {}
+    private readonly cloud?: CloudJobsService, private readonly accountCleanup?: AccountCleanupService) {}
   private async redis() {
     if (this.calendar.config.ready()) return this.quota.connect();
     if (!this.cloudRedis) {
@@ -38,7 +40,7 @@ export class CalendarWorkerRuntime {
     return this.cloudRedis;
   }
   async start() {
-    if (!this.calendar.config.ready() && (!this.cloud || !this.calendar.config.redisUrl)) return false;
+    if (!this.calendar.config.ready() && ((!this.cloud && !this.accountCleanup) || !this.calendar.config.redisUrl)) return false;
     let uri: URL;
     try { uri = new URL(this.calendar.config.redisUrl); if (!['redis:', 'rediss:'].includes(uri.protocol)) return false; }
     catch { return false; }
@@ -57,6 +59,8 @@ export class CalendarWorkerRuntime {
       if (queued.name === 'calendar') {
         if (!this.calendar.config.ready()) throw new Error('CALENDAR_NOT_CONFIGURED');
         await this.process(String(queued.data.id));
+      } else if (queued.name === 'account.cleanup' && this.accountCleanup) {
+        await this.accountCleanup.process(String(queued.data.id), new CalendarAccountCleanupProvider(this.calendar.config, this.calendar.google), () => this.assertOwner());
       } else if (this.cloud && ['document.process', 'rag.index'].includes(queued.name)) await this.cloud.process(String(queued.data.id), () => this.assertOwner(), queued.data);
       else throw new Error('UNSUPPORTED_JOB_KIND');
       } finally { this.active.delete(receipt); }
@@ -67,7 +71,10 @@ export class CalendarWorkerRuntime {
       else if (this.progress.running) await redis.set('lens-worker:health', JSON.stringify({ owner: this.owner, at: Date.now(), ...this.progress }), 'PX', 30_000);
     }).catch(() => this.stop()); }, 15000);
     this.scheduler = setInterval(() => { void this.tick().catch(() => undefined); }, 60000);
-    if (this.cloud) this.cloudScheduler = setInterval(() => { void this.assertOwner().then(() => this.cloud!.dispatch(this.queue!)).catch(() => undefined); }, 1000);
+    if (this.cloud || this.accountCleanup) this.cloudScheduler = setInterval(() => { void this.assertOwner().then(async () => {
+      if (this.cloud) await this.cloud.dispatch(this.queue!);
+      if (this.accountCleanup) await this.accountCleanup.dispatch(this.queue!);
+    }).catch(() => undefined); }, 1000);
     await this.consumer.waitUntilReady();
     await this.tick();
     if (this.progress.running) await redis.set('lens-worker:health', JSON.stringify({ owner: this.owner, at: Date.now(), ...this.progress }), 'PX', 30_000);
@@ -81,6 +88,7 @@ export class CalendarWorkerRuntime {
     try {
       await this.assertOwner();
       if (this.cloud) await this.cloud.dispatch(this.queue!);
+      if (this.accountCleanup) await this.accountCleanup.dispatch(this.queue!);
       if (!this.calendar.config.ready()) return;
       const now = new Date();
       await this.calendar.jobs.updateMany({ state: 'running', leaseUntil: { $lt: now } }, { $set: { state: 'pending', dueAt: now, unknown: true }, $unset: { lease: 1, leaseUntil: 1 } });

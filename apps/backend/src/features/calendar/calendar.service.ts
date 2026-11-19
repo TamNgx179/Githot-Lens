@@ -12,6 +12,7 @@ import type { CalendarDeleteDto, CalendarExchangeDto, CalendarSyncDto, CalendarW
 import { CalendarDispatch } from './calendar.dispatch.js';
 import { CalendarQuota } from './calendar.quota.js';
 import { normalizeRepeat, nextCalendarDate, parseRepeat, repeatRRule, type CalendarColor } from './calendar-options.js';
+import type { CalendarGrantFence } from '../account-cleanup/account-cleanup.service.js';
 
 export function validDate(value: string) {
   const date = new Date(`${value}T12:00:00Z`);
@@ -131,6 +132,9 @@ export class CalendarService implements OnModuleInit {
     await this.db.transaction(async session => {
       const user = await this.users.findOneAndUpdate({ _id: principal.userId, status: 'active', authVersion: principal.authVersion }, { $inc: { authVersion: 0 } }, { session });
       if (!user) throw new NotFoundException({ code: 'CALENDAR_NOT_FOUND' });
+      const grant = await this.db.collection<CalendarGrantFence>('calendar_grant_cleanup').findOneAndUpdate({ _id: quotaIdentity },
+        { $inc: { version: 1 }, $set: { expiresAt: new Date(Date.now() + 2 * 86400000) } }, { session, upsert: true, returnDocument: 'after' });
+      if (grant?.blockedUntil && grant.blockedUntil > new Date()) throw new ConflictException({ code: 'CALENDAR_CLEANUP_PENDING' });
       await this.connections.findOneAndUpdate({ userId: principal.userId }, { $inc: { generation: 1 }, $set: { status: 'connected', lastSeenAt: new Date(), quotaIdentity, accountEmail, credentials: this.config.encrypt(credentials) },
         $unset: { calendarId: 1, calendarName: 1, syncToken: 1, syncRevision: 1, viewRevision: 1, error: 1, pauseUntil: 1, lease: 1, leaseUntil: 1, nextSyncAt: 1 } }, { session, upsert: true });
       await this.jobs.updateMany({ userId: principal.userId, kind: { $ne: 'disconnect-cleanup' }, state: { $nin: ['done', 'failed', 'cancelled'] } }, { $set: { state: 'cancelled' } }, { session });
@@ -273,6 +277,33 @@ export class CalendarService implements OnModuleInit {
     const committed = await this.jobs.findOne({ _id: id, userId, state: 'pending' }).lean();
     if (committed) await this.dispatch.enqueue(id, committed.runCount, committed.dueAt);
     return this.operation(userId, dto.clientRequestId);
+  }
+  async exportCached(userId: string) {
+    const eligible = { userId, status: { $in: ['connected', 'quota_paused'] } };
+    const connection = await this.connections.findOne(eligible).lean();
+    if (!connection?.calendarId || !connection.viewRevision || !connection.viewWindow) {
+      throw new ConflictException({ code: 'CALENDAR_EXPORT_UNAVAILABLE' });
+    }
+    const { calendarId, generation, viewRevision, viewWindow } = connection;
+    const snapshot = { userId, calendarId, generation, kind: 'view', snapshot: viewRevision };
+    const now = new Date();
+    const records = await this.cache.find({ ...snapshot, expiresAt: { $gt: now } })
+      .sort({ eventId: 1 }).limit(5001).lean();
+    const stillCurrent = await this.connections.exists({ ...eligible, calendarId, generation, viewRevision });
+    if (!stillCurrent) throw new ConflictException({ code: 'CALENDAR_CONNECTION_CHANGED' });
+    const timezone = viewTimezone(viewWindow.timezone ?? connection.timezone ?? 'UTC');
+    const items = records.slice(0, 5000).flatMap(record => {
+      if (record.expiresAt <= new Date()) return [];
+      const event = toCalendarView(record.data, timezone);
+      return event ? [{
+        title: event.title, date: event.date, start: event.start, endDate: event.endDate, end: event.end,
+        allDay: event.allDay, timezone, startInstant: event.startInstant, endInstant: event.endInstant,
+        location: event.location, note: event.note,
+      }] : [];
+    });
+    return { generation, calendarName: connection.calendarName || 'Google Calendar',
+      startDate: viewWindow.startDate, endDate: viewWindow.endDate, partial: true, items,
+      truncated: records.length > 5000 };
   }
   async events(userId: string, timezone?: string) {
     if (timezone !== undefined) viewTimezone(timezone);

@@ -13,6 +13,8 @@ export class Configuration {
   readonly allowLegacyGoogleIdToken = false; // compatibility tests only; native clients must use nonce challenge
   readonly smtpUrl = process.env.SMTP_URL || '';
   readonly mailFrom = process.env.MAIL_FROM || '';
+  readonly publicDeletionUrl = process.env.PUBLIC_DELETION_URL || '';
+  readonly publicPrivacyUrl = process.env.PUBLIC_PRIVACY_URL || '';
   readonly publicAuthUrl = process.env.PUBLIC_AUTH_URL || '';
   readonly googleClientId = process.env.GOOGLE_OAUTH_CLIENT_ID || '';
   readonly googleClientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET || '';
@@ -30,6 +32,10 @@ export class Configuration {
     // Credentials Google/SMTP có thể bổ sung sau; endpoint fail closed, không giả đã gửi email.
     if (this.publicAuthUrl && (!this.publicAuthUrl.startsWith('https://') || new URL(this.publicAuthUrl).username || new URL(this.publicAuthUrl).password || new URL(this.publicAuthUrl).search || new URL(this.publicAuthUrl).hash)) throw new Error('PUBLIC_AUTH_URL phải là HTTPS URI cố định.');
     if (!this.googleCallbackUrl.startsWith('https://') || new URL(this.googleCallbackUrl).username || new URL(this.googleCallbackUrl).password || new URL(this.googleCallbackUrl).search || new URL(this.googleCallbackUrl).hash) throw new Error('Google callback phải là HTTPS URI cố định.');
+    for (const value of [this.publicDeletionUrl, this.publicPrivacyUrl].filter(Boolean)) {
+      const url = new URL(value);
+      if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Public account URLs must be fixed HTTPS URLs.');
+    }
     if (this.webOrigins.some(origin => !origin.startsWith('https://') || new URL(origin).origin !== origin)) throw new Error('WEB_ORIGINS phải là HTTPS origin chính xác.');
   }
 }

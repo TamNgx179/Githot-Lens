@@ -1,12 +1,12 @@
 import { surfaceDepth } from '../../../shared/components/surface-depth';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
+import { AccessibilityInfo, KeyboardAvoidingView, Modal, Pressable, ScrollView, View } from 'react-native';
 import { ActivityIndicator, Text, useTheme } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { FeedbackNotice } from '../../../shared/feedback/FeedbackProvider';
 
-/** RN Android Modal already sets ADJUST_RESIZE. Do not apply a second height subtraction. */
+/** Pad only actual IME overlap, including edge-to-edge Android modal windows. */
 export function CalendarDialog({ children, actions, overlay, onOverlayClose, onClose, savingLabel, revealBottom = false }: { children: ReactNode; actions?: ReactNode; overlay?: ReactNode; onOverlayClose?: () => void; onClose: () => void; savingLabel?: string; revealBottom?: boolean }) {
   const theme = useTheme(), insets = useSafeAreaInsets(), { t } = usePreferences();
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -26,7 +26,7 @@ export function CalendarDialog({ children, actions, overlay, onOverlayClose, onC
   return <Modal transparent visible animationType="none" accessibilityLabel={t('Calendar dialog', 'Hộp thoại lịch')} onRequestClose={dismiss}>
     <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' }}>
       <Pressable accessible={false} onPress={dismiss} style={{ position: 'absolute', inset: 0 }} />
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <KeyboardAvoidingView behavior="padding"
         style={{ flex: 1, justifyContent: 'center', paddingTop: insets.top + 8, paddingBottom: insets.bottom + 8, paddingHorizontal: 8 }} pointerEvents="box-none">
         <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 480, alignSelf: 'center', maxHeight: '100%', flexShrink: 1,
           borderRadius: 24, ...surfaceDepth(theme.dark, 'dialog'), backgroundColor: theme.colors.surface }}>

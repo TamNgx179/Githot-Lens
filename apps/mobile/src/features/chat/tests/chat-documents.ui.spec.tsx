@@ -60,10 +60,7 @@ async function prepareDocument(setup: ReturnType<typeof fixture>) {
 async function ask(setup: ReturnType<typeof fixture>) {
   await prepareDocument(setup);
   await fireEvent.changeText(screen.getByLabelText('Question'), 'What does the selected page say?');
-  await fireEvent.press(screen.getByRole('button', { name: 'Save question' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Review and send' })).toBeTruthy());
-  expect(setup.sent).toHaveLength(0);
-  await fireEvent.press(screen.getByRole('button', { name: 'Review and send' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Send message' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Open page 2' })).toBeTruthy());
 }
 
@@ -81,7 +78,8 @@ it('runs checked pages → consented index → queued question → consented cha
 it('keeps the unsent chat draft while switching to documents and back', async () => {
   const setup = fixture(); await prepareDocument(setup);
   await fireEvent.changeText(screen.getByLabelText('Question'), 'Keep my follow-up');
-  await fireEvent.press(screen.getByRole('button', { name: 'Documents' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat tools' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose a Lens document' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Chat' }));
   expect(screen.getByDisplayValue('Keep my follow-up')).toBeTruthy();
   expect(setup.sent).toHaveLength(0);
@@ -100,7 +98,7 @@ it('blocks a new document question after index expiry without switching silently
   const setup = fixture(); await prepareDocument(setup);
   setup.expire();
   await fireEvent.changeText(screen.getByLabelText('Question'), 'Preserve this question');
-  await fireEvent.press(screen.getByRole('button', { name: 'Save question' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Send message' }));
   await waitFor(() => expect(screen.getByText(/Not completed/)).toBeTruthy());
   expect(setup.sent).toHaveLength(0); expect(setup.history.size).toBe(0);
   expect(screen.getByDisplayValue('Preserve this question')).toBeTruthy();

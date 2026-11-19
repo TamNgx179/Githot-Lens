@@ -54,6 +54,24 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
   afterAll(async () => { if (app) await app.close(); if (mongo) await mongo.stop(); });
   beforeEach(async () => { await runtime.authRateLimitStore.resetAll(); google.verifyIdentity.mockReset(); google.exchangeCode.mockReset(); });
 
+  it('public account links expose only explicitly configured HTTPS resources', async () => {
+    const config = app.get(Configuration);
+    Object.assign(config, { publicPrivacyUrl: '', publicDeletionUrl: '' });
+    const call = () => request(app.getHttpServer()).get('/v1/auth/account-links');
+    const empty = await call().expect(200);
+    expect(empty.body).toEqual({ privacyUrl: null, deletionUrl: null });
+    expect(empty.headers['cache-control']).toBe('no-store');
+    try {
+      Object.assign(config, { publicPrivacyUrl: 'https://lens.example/privacy', publicDeletionUrl: 'https://lens.example/delete' });
+      expect((await call().expect(200)).body).toEqual({ privacyUrl: 'https://lens.example/privacy', deletionUrl: 'https://lens.example/delete' });
+      config.validate();
+      for (const value of ['http://lens.example', 'https://name:secret@lens.example', 'https://lens.example/?token=x', 'https://lens.example/#x']) {
+        Object.assign(config, { publicPrivacyUrl: value });
+        expect(() => config.validate()).toThrow();
+      }
+    } finally { Object.assign(config, { publicPrivacyUrl: '', publicDeletionUrl: '' }); }
+  });
+
   async function browserStart(purpose = 'login', token?: string) {
     // Legacy browser compatibility tests remain separate from the mobile native flow.
     const verifier = randomBytes(32).toString('base64url');
@@ -203,15 +221,13 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
     await request(app.getHttpServer()).delete('/v1/users/me').auth(login.accessToken, { type: 'bearer' }).send({}).expect(401);
     expect(await app.get(getModelToken(User.name)).findById(login.user.id)).not.toBeNull();
   });
-  it('email and mixed Google/password accounts cannot bypass password confirmation', async () => {
+  it('email and mixed Google/password accounts delete through a valid Lens session without a password', async () => {
     const login = await account('delete-mixed-policy@lens.example');
     const remove = () => request(app.getHttpServer()).delete('/v1/users/me').auth(login.accessToken, { type: 'bearer' });
-    await remove().send({}).expect(400);
     await app.get(getModelToken(OAuthIdentity.name)).create({ userId: login.user.id, provider: 'google', subject: 'delete-mixed-policy-sub' });
-    await remove().send({}).expect(400);
     await remove().send({ currentPassword: 'wrong' }).expect(401);
     await me(login.accessToken).expect(200);
-    await remove().send({ currentPassword: password }).expect(200);
+    await remove().send({}).expect(200);
   });
   it('legacy Google-only native proof remains validated when supplied explicitly', async () => {
     google.verifyIdentity.mockResolvedValue({ subject: 'native-delete-sub', email: 'native-delete@lens.example' });
@@ -524,12 +540,12 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
     await app.get(getModelToken(AuthSession.name)).updateMany({ userId: login.user.id }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
     await me(login.accessToken).expect(401); await mobile('refresh').send({ refreshToken: login.refreshToken }).expect(401);
   });
-  it('xóa tài khoản cần re-auth, cleanup mọi collection auth và chặn token cũ', async () => {
+  it('xóa tài khoản qua phiên Lens, cleanup mọi collection auth và chặn token cũ', async () => {
     const login = await account('delete@lens.example');
     const remove = () => request(app.getHttpServer()).delete('/v1/users/me').auth(login.accessToken, { type: 'bearer' });
-    await remove().send({}).expect(400); await remove().send({ currentPassword: 'wrong' }).expect(401);
+    await remove().send({ currentPassword: 'wrong' }).expect(401);
     await me(login.accessToken).expect(200);
-    await remove().send({ currentPassword: password }).expect(200);
+    await remove().send({}).expect(200);
     await me(login.accessToken).expect(401); await mobile('refresh').send({ refreshToken: login.refreshToken }).expect(401);
     expect(await app.get(getModelToken(User.name)).findById(login.user.id)).toBeNull();
     for (const name of [AuthSession.name, EmailVerification.name, PasswordReset.name]) expect(await app.get(getModelToken(name)).countDocuments({ userId: login.user.id })).toBe(0);

@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Linkin
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { translateAuth } from '../../../shared/preferences/auth-copy';
 import { Checkbox, useTheme } from 'react-native-paper';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { accountActions, authApi, authManager } from '../../../app/auth-runtime';
 import { AccountCleanupError } from '../../profile/services/delete-account';
 import { StaleSessionError } from '../services/session-manager';
@@ -20,6 +20,7 @@ import { GoogleButton } from '../components/GoogleButton';
 import type { UserProfile } from '../types/auth.types';
 import { glossyPrimary, surfaceDepth } from '../../../shared/components/surface-depth';
 import { useResponsiveLayout } from '../../../shared/layout/useResponsiveLayout';
+import { focusedFieldOffset } from '../../../shared/layout/focused-field';
 type Mode = 'login' | 'register' | 'forgot' | 'verify' | 'reset' | 'account' | 'change' | 'delete';
 function Text(props: ComponentProps<typeof NativeText>) {
   const { language } = usePreferences();
@@ -87,6 +88,7 @@ function SessionScreen() {
 }
 function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { profile: UserProfile | null; sessionStatus: string; actionUrl?: string | null; onActionHandled?: () => void }) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const feedback = useFeedback(), { t } = usePreferences();
   const layout = useResponsiveLayout();
   const [keyboardOpen, setKeyboardOpen] = useState(Keyboard.isVisible());
@@ -97,7 +99,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
   }, []);
   const scroll = useRef<ScrollView>(null), formTop = useRef(0);
   const viewportHeight = useRef(0), fieldFrames = useRef<Partial<Record<AuthField, { y: number; height: number }>>>({});
-  const primaryBottom = useRef(0);
+  const scrollOffset = useRef(0);
   const revealTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const focusedField = useRef<{ y: number; height: number } | null>(null);
   const revealField = (frame = focusedField.current) => {
@@ -105,11 +107,11 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
     clearTimeout(revealTimer.current);
     // Wait for Android's native focus/IME resize scroll before applying the field position.
     if (keyboardOpen && frame) revealTimer.current = setTimeout(() => {
-      const frames = Object.values(fieldFrames.current);
-      const first = Math.min(...frames.map(value => value.y)), last = Math.max(primaryBottom.current, ...frames.map(value => value.y + value.height));
-      // Include the submit button when the field group fits; otherwise prioritize the active field.
-      const target = frames.length && last - first + 16 <= viewportHeight.current ? formTop.current + first - 8 : formTop.current + frame.y - 8;
-      scroll.current?.scrollTo({ y: Math.max(0, target), animated: false });
+      const target = focusedFieldOffset(scrollOffset.current, viewportHeight.current, formTop.current + frame.y, frame.height);
+      if (Math.abs(target - scrollOffset.current) > 1) {
+        scrollOffset.current = target;
+        scroll.current?.scrollTo({ y: target, animated: false });
+      }
     }, 180);
   };
   useEffect(() => {
@@ -125,7 +127,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
   const lock = useRef(false), mounted = useRef(true), identity = useRef(profile?.id);
   identity.current = profile?.id;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const changeMode = (next: Mode) => { setMode(next); setPassword(''); setConfirm(''); setCurrent(''); setReauthToken(''); setError(''); setFieldErrors({}); setNotice(''); focusedField.current = null; fieldFrames.current = {}; primaryBottom.current = 0; clearTimeout(revealTimer.current); scroll.current?.scrollTo({ y: 0, animated: false }); if (next !== 'reset' && next !== 'verify') setLinkToken(''); };
+  const changeMode = (next: Mode) => { setMode(next); setPassword(''); setConfirm(''); setCurrent(''); setReauthToken(''); setError(''); setFieldErrors({}); setNotice(''); focusedField.current = null; fieldFrames.current = {}; clearTimeout(revealTimer.current); scroll.current?.scrollTo({ y: 0, animated: false }); if (next !== 'reset' && next !== 'verify') setLinkToken(''); };
   const run = async (action: () => Promise<void>) => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError('');
@@ -165,7 +167,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
   }, [actionUrl]);
   const submit = () => {
     const issues = mode === 'verify' && linkToken ? {} : validateAuthFields(mode, email, password, confirm);
-    if ((mode === 'change' || mode === 'delete') && (!current || hasPassword !== true)) issues.current = 'Enter your current password.';
+    if (mode === 'change' && (!current || hasPassword !== true)) issues.current = 'Enter your current password.';
     setFieldErrors(issues); setError('');
     if (Object.keys(issues).length) return;
     void run(async () => {
@@ -184,7 +186,9 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
       if (mode === 'delete') {
         if (!accountActions) throw new Error('API_NOT_CONFIGURED');
         await accountActions.deleteAccount({ hasPassword: hasPassword === true, currentPassword: current },
-          () => feedback.show(t('Account deleted.', 'Đã xóa tài khoản.')));
+          cleanup => feedback.show(cleanup?.state === 'pending'
+            ? t('Account deleted. Related data cleanup is pending.', 'Đã xóa tài khoản. Đang dọn dữ liệu liên quan.')
+            : t('Account deleted.', 'Đã xóa tài khoản.')));
       }
       if (mode === 'change') {
         const proof = { currentPassword: current };
@@ -220,7 +224,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
           else submit();
         }}/>;
   const authActions = <>
-        <View onLayout={event => { primaryBottom.current = event.nativeEvent.layout.y + event.nativeEvent.layout.height; revealField(); }}>{primaryAction}</View>
+        <View>{primaryAction}</View>
         {!keyboardOpen && ['login', 'register'].includes(mode) && <>
           <View style={[styles.separator, layout.compact && { marginTop: 8, marginBottom: 0 }]}><Text style={styles.hint}>Or continue with</Text></View>
           <GoogleButton disabled={locked} onPress={google}/>
@@ -231,8 +235,9 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
           </View>
         </>}
   </>;
-  return <SafeAreaView style={[styles.safe, theme.dark && { backgroundColor: theme.colors.background }]}><KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <ScrollView ref={scroll} onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; revealField(); }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator>
+  return <SafeAreaView style={[styles.safe, theme.dark && { backgroundColor: theme.colors.background }]}><KeyboardAvoidingView style={styles.page} behavior="padding" keyboardVerticalOffset={Platform.OS === 'android' ? insets.top : 0}>
+    <ScrollView ref={scroll} onScroll={event => { scrollOffset.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={32}
+      onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; revealField(); }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator>
     {layout.heroHeight > 0 && <View style={[styles.hero, { height: layout.heroHeight }]}>
       <View style={styles.brandRow}>
         <Image
@@ -256,7 +261,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
       {['login', 'register', 'reset', 'change'].includes(mode) && <Field key={`${mode}-password`} {...fieldProps('password')} onFocused={revealField} label={['reset', 'change'].includes(mode) ? 'New password' : 'Password'} placeholder={mode === 'login' ? 'Enter your password' : 'At least 8 characters'} password value={password} disabled={locked}/>}
       {['register', 'reset', 'change'].includes(mode) && <Field key={`${mode}-confirm`} {...fieldProps('confirm')} onFocused={revealField} label="Confirm password" placeholder="Re-enter your password" password value={confirm} disabled={locked}/>}
       {['change', 'delete'].includes(mode) && <>
-        {hasPassword !== false && <Field key={`${mode}-current`} {...fieldProps('current')} onFocused={revealField} label="Current password" placeholder="Enter your current password" password value={current} disabled={locked}/>}
+        {mode === 'change' && hasPassword !== false && <Field key={`${mode}-current`} {...fieldProps('current')} onFocused={revealField} label="Current password" placeholder="Enter your current password" password value={current} disabled={locked}/>}
         {mode === 'delete' && <Text style={styles.hint}>This deletes your Lens account, not your Google account or system calendar events.</Text>}
       </>}
       {error !== '' && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={[styles.error, { color: theme.colors.error }]}>{error}</Text>}
@@ -286,9 +291,9 @@ const styles = StyleSheet.create({
   brandRow: { position: 'absolute', top: 16, left: 20, zIndex: 1 },
   brandLogo: { width: 144, height: 48 },
   art: { flex: 1 }, sheet: { flexGrow: 1, flexShrink: 0, backgroundColor: '#fff', borderTopLeftRadius: 30, borderTopRightRadius: 30 }, form: { paddingHorizontal: 24, paddingTop: 28, paddingBottom: 36, flexGrow: 1 },
-  title: { fontSize: 25, fontWeight: '700', letterSpacing: -.6, color: '#292725', lineHeight: 33, marginBottom: 24 }, subtitle: { fontSize: 14, lineHeight: 21, color: '#7b6b5e', marginTop: -14, marginBottom: 20 },
-  field: { marginBottom: 14 }, label: { fontSize: 12, fontWeight: '700', color: '#5e4f43', marginBottom: 8 }, inputRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#f4f3f1', backgroundColor: '#f4f3f1', borderRadius: 18 }, fieldIcon: { paddingLeft: 17, paddingRight: 10 }, input: { flex: 1, minWidth: 0, fontSize: 14, color: '#382a23', paddingRight: 12, paddingVertical: 16 }, eye: { minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center' },
-  link: { color: '#a8461b', fontWeight: '600', fontSize: 13 }, forgot: { flexShrink: 1, minHeight: 48, justifyContent: 'center', alignItems: 'flex-end' }, button: { paddingHorizontal: 12, paddingVertical: 12, minHeight: 56, borderRadius: 28, backgroundColor: '#c64d17', alignItems: 'center', justifyContent: 'center', marginTop: 8 }, secondary: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e8dfd5' }, danger: { backgroundColor: '#b52b2b' }, buttonText: { textAlign: 'center', flexShrink: 1, color: '#fff', fontSize: 15, fontWeight: '700' },
+  title: { fontSize: 23, fontWeight: '700', letterSpacing: -.6, color: '#292725', lineHeight: 30, marginBottom: 18 }, subtitle: { fontSize: 14, lineHeight: 21, color: '#7b6b5e', marginTop: -14, marginBottom: 20 },
+  field: { marginBottom: 10 }, label: { fontSize: 12, fontWeight: '700', color: '#5e4f43', marginBottom: 8 }, inputRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#f4f3f1', backgroundColor: '#f4f3f1', borderRadius: 18 }, fieldIcon: { paddingLeft: 17, paddingRight: 10 }, input: { flex: 1, minWidth: 0, fontSize: 14, color: '#382a23', paddingRight: 12, paddingVertical: 10 }, eye: { minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center' },
+  link: { color: '#a8461b', fontWeight: '600', fontSize: 13 }, forgot: { flexShrink: 1, minHeight: 48, justifyContent: 'center', alignItems: 'flex-end' }, button: { paddingHorizontal: 12, paddingVertical: 8, minHeight: 48, borderRadius: 22, backgroundColor: '#c64d17', alignItems: 'center', justifyContent: 'center', marginTop: 8 }, secondary: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e8dfd5' }, danger: { backgroundColor: '#b52b2b' }, buttonText: { textAlign: 'center', flexShrink: 1, color: '#fff', fontSize: 15, fontWeight: '700' },
   separator: { alignItems: 'center', marginTop: 24, marginBottom: 12 }, hint: { color: '#7b6b5e', fontSize: 12, lineHeight: 18 }, switchRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', marginTop: 20, gap: 4 }, switchHint: { fontSize: 13, color: '#77716b' }, switchAction: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 6 }, switchText: { fontSize: 13, fontWeight: '700', color: '#382a23' },
   error: { color: '#a32828', fontSize: 13, lineHeight: 20, marginTop: 8, marginBottom: 8 }, notice: { color: '#336347', fontSize: 13, lineHeight: 20, padding: 12, backgroundColor: '#eef5ed', borderRadius: 12, marginBottom: 8 }, info: { color: '#725c4b', backgroundColor: '#f5ede3', padding: 10, fontSize: 11, borderRadius: 10, marginBottom: 12 }, back: { minHeight: 48, justifyContent: 'center' }, status: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }, feedback: { padding: 12, backgroundColor: '#f6ede1', borderRadius: 12, marginBottom: 12 }, accountCard: { padding: 18, borderRadius: 15, backgroundColor: '#f4ede3', marginBottom: 12 }, accountEmail: { color: '#382a23', fontSize: 17, marginBottom: 9 },
 });

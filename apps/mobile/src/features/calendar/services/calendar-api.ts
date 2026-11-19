@@ -8,6 +8,11 @@ export type CalendarStatus = { configured: boolean; status: string; generation: 
   manualRefresh?: { blocked: boolean; reason: 'budget' | 'provider-backoff' | 'quota' | 'unavailable' | null; retryAt: string | null };
   syncJob?: { id: string; state: string; error: string | null; retryAt: string | null; window: { startDate: string; endDate: string } } | null };
 export type CalendarItem = { id: string; eventTimezone?: string; startInstant?: string | null; endInstant?: string | null; deviceCalendar?: DeviceCalendar; nativeId?: string; date: string; endDate: string; title: string; start: string; end: string; location: string; note: string; allDay: boolean; etag?: string; editable: boolean; recurringEventId?: string; originalStartTime?: string; recurrence?: RepeatRule | null; colorKey?: string | null; color?: string; series?: boolean; reminderMinutes?: number | null; colorEditable?: boolean };
+export type CalendarExport = {
+  generation: number; calendarName: string; startDate: string; endDate: string;
+  partial: true; truncated: boolean;
+  items: (Pick<CalendarItem, 'title' | 'date' | 'start' | 'endDate' | 'end' | 'allDay' | 'startInstant' | 'endInstant' | 'location' | 'note'> & { timezone: string; calendarName?: string })[];
+};
 export type CalendarOption = { id: string; name: string; timezone: string; primary: boolean };
 export type CalendarWrite = { clientRequestId: string; confirmed: true; calendarId: string; generation: number; title: string; date: string; start: string; end: string; timezone: string; eventId?: string; etag?: string; deviceIdentity?: string; allDay?: boolean; endDate?: string; recurrence?: RepeatRule | null; colorKey?: string | null; reminderMinutes?: number | null; scope?: 'instance' | 'series'; originalStartTime?: string };
 export type CalendarDelete = { kind: 'delete'; clientRequestId: string; confirmed: true; calendarId: string; generation: number; eventId: string; etag: string; deviceIdentity?: string; scope?: 'instance' | 'series'; originalStartTime?: string };
@@ -17,6 +22,7 @@ export function createCalendarApi(baseUrl: string) {
   const call = createHttpClient(baseUrl, (status, code) => new AuthFailure(status, code), 'CALENDAR_UNAVAILABLE');
   return {
     status: (token: string) => call<CalendarStatus>('calendar/connections', 'GET', undefined, token),
+    exportCached: (token: string) => call<CalendarExport>('calendar/export', 'GET', undefined, token),
     colors: (token: string) => call<{ calendarId: string; generation: number; items: CalendarColor[] }>('calendar/colors', 'GET', undefined, token),
     inspectEvent: (token: string, id: string) => call<CalendarItem>('calendar/events/' + encodeURIComponent(id), 'GET', undefined, token, { timezone: appTimezone() }),
     start: (token: string) => call<{ attemptId: string; serverClientId: string }>('calendar/connections/start', 'POST', {}, token),

@@ -1,3 +1,5 @@
+import { DocumentsEmpty } from '../features/documents/components/DocumentsEmpty';
+import { ClayEmptyState } from '../shared/components/ClayEmptyState';
 import { surfaceDepth } from '../shared/components/surface-depth';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -237,10 +239,8 @@ export function CloudJobsPanel({ features, shared, compact = false, inlineHistor
     {loading && (!compact || !refs.length) && (items.length
       ? <ProgressBar indeterminate accessibilityRole="progressbar" accessibilityLabel={t('Checking status', 'Đang kiểm tra trạng thái')} />
       : <ListLoading label={t('Checking status', 'Đang kiểm tra trạng thái')} />)}
-    {!loading && !stale && !refs.length && <View style={{ gap: 8, alignItems: 'center', paddingVertical: 18 }}>
-      <Icon source="history" size={32} color={theme.colors.primary} />
-      <Text>{t('No processing requests yet.', 'Chưa có yêu cầu xử lý.')}</Text>
-    </View>}
+    {!loading && !stale && !refs.length && <ClayEmptyState compact kind="documents"
+      title={t('No processing requests yet.', 'Chưa có yêu cầu xử lý.')} />}
     {rows(items)}
   </>;
   const historyTitle = t('Processing history', 'Lịch sử xử lý');
@@ -258,7 +258,7 @@ export function CloudJobsPanel({ features, shared, compact = false, inlineHistor
     </KeyboardSafeDialog>;
   if (inlineHistory) return <View style={{ gap: 12 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-      <Text accessibilityRole="header" variant="titleMedium" style={{ flex: 1 }}>{t('Files on this device', 'Tệp trên máy')}</Text>
+      <Text accessibilityRole="header" variant="titleMedium" style={{ flex: 1, color: theme.colors.primary }}>{t('Files on this device', 'Tệp trên máy')}</Text>
       {manualRefreshing
         ? <View style={{ width: 48, height: 48 }} />
         : <IconButton icon="refresh" style={{ margin: 0, width: 48, height: 48 }}
@@ -271,7 +271,7 @@ export function CloudJobsPanel({ features, shared, compact = false, inlineHistor
       {rows(fullList.slice(0, limit))}
       {fullList.length > limit && <Button onPress={() => setLimit(value => value + pageSize)}>{t('Show more', 'Xem thêm')}</Button>}
       {renderCompleted?.(represented)}
-      {!loading && !stale && !historyRefs.length && !hasCompleted && <Text>{t('No files yet.', 'Chưa có tệp nào.')}</Text>}
+      {!loading && !stale && !historyRefs.length && !hasCompleted && <DocumentsEmpty />}
     </>}
     {review && <CalendarJobResult key={review.jobId} jobId={review.jobId} action={api} reviewRequest={review.request}
       onUseDocument={review.documentId && openDocument ? () => {

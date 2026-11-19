@@ -28,6 +28,24 @@ describe('local chat and streaming coordinator', () => {
     expect((await fixture.service.read(conversation.id)).turns[0].status).toBe('complete');
   });
 
+  it('persists sidebar organization with the original turn and supports removing a project', async () => {
+    const { conversation, turn } = await queued();
+    await fixture.service.organize(conversation.id, { title: '  Bản nháp tuần 6  ' });
+    await fixture.service.organize(conversation.id, { pinned: true });
+    await fixture.service.organize(conversation.id, { project: 'Lens' });
+    expect((await fixture.service.list())[0]).toMatchObject({ title: 'Bản nháp tuần 6', pinned: true, project: 'Lens' });
+    expect((await fixture.service.read(conversation.id)).turns[0]).toMatchObject({ id: turn.id, status: 'queued' });
+    await fixture.service.organize(conversation.id, { project: null });
+    expect((await fixture.service.list())[0].project).toBeUndefined();
+  });
+
+  it('keeps a new project available with no conversations assigned and deduplicates its name', async () => {
+    await fixture.service.createProject('  Lens  ');
+    await fixture.service.createProject('Lens');
+    expect(await fixture.service.listProjects()).toEqual(['Lens']);
+    expect(await fixture.service.list()).toEqual([]);
+  });
+
   it('prevents a second queued turn and cancels a queued question locally', async () => {
     const { conversation, turn } = await queued();
     await expect(fixture.service.queue(conversation.id, 'Second')).rejects.toThrow('PENDING_TURN');

@@ -22,6 +22,7 @@ const turn = { id: 'turn', requestId: 'request', prompt: 'Synthetic public promp
 function Harness() {
   const root = useFeatureIntegration(features), [result, setResult] = useState('idle');
   return <><Button onPress={() => { void root.requestConsent('conversation', turn).then(value => setResult(value ? `accepted:${value.dataClass}` : 'declined')); }}>Request AI consent</Button>
+    <Button onPress={() => { void root.requestConsent('conversation', turn, { directTextSend: true }).then(value => setResult(value ? `accepted:${value.dataClass}` : 'declined')); }}>Send private text</Button>
     <Button onPress={() => { void root.requestCalendarDocument({ documentId: 'doc', version: 1, text: 'Public meeting text', pages: [{ page: 1, text: 'Public meeting text' }] } as any); }}>Request calendar extraction</Button>
     <Button onPress={() => { void root.requestIndexConsent({ documentId: 'doc', version: 1, text: 'Public source', pages: [{ page: 1, text: 'Public source' }] } as any).then(value => setResult(value ? 'index-accepted' : 'index-declined')); }}>Request index consent</Button>
     <Text>{result}</Text>{root.consentDialog}</>;
@@ -38,16 +39,27 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); documents.close(); chat.close(); jest.restoreAllMocks(); jest.clearAllMocks(); delete process.env.EXPO_PUBLIC_API_URL; });
 const show = () => render(<PaperProvider settings={{ icon: () => null }}><Harness /></PaperProvider>);
+it('uses the Send action as consent when private chat is supported', async () => {
+  cap.privateChat = true; await show();
+  await fireEvent.press(screen.getByRole('button', { name: 'Send private text' }));
+  expect(await screen.findByText('accepted:private')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Agree and send' })).toBeNull();
+});
+it('keeps public attestation when private chat is unavailable', async () => {
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Send private text' }));
+  expect(await screen.findByRole('checkbox')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Agree and send' })).toBeDisabled();
+});
 it('does not send anything on mount; consent shows provider and prompt, decline sends no mutation', async () => {
   await show(); expect(mockFetch).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Request AI consent' }));
-  await screen.findByText(/fake · synthetic/); expect(screen.getByText(/Synthetic public prompt/)).toBeTruthy();
+  await screen.findByText(/fake \/ synthetic/); expect(screen.getByText(/Synthetic public prompt/)).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Cancel' })); await screen.findByText('declined');
   expect(mockFetch).toHaveBeenCalledTimes(1); expect(mockFetch.mock.calls[0][1].method).toBe('GET');
 });
 it('requires explicit demo/public attestation for ineligible private provider and resolves exact consent', async () => {
   await show(); await fireEvent.press(screen.getByRole('button', { name: 'Request AI consent' }));
-  await screen.findByText(/fake · synthetic/);
+  await screen.findByText(/fake \/ synthetic/);
   expect(screen.getByRole('button', { name: 'Agree and send' })).toBeDisabled();
   await fireEvent.press(screen.getByRole('checkbox', { name: 'All content/history is public or synthetic; no private data' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Agree and send' })); await screen.findByText('accepted:demo');
@@ -55,7 +67,7 @@ it('requires explicit demo/public attestation for ineligible private provider an
 });
 it('uses private classification only when the server permits it', async () => {
   cap.privateChat = true; await show(); await fireEvent.press(screen.getByRole('button', { name: 'Request AI consent' }));
-  await screen.findByText(/fake · synthetic/); expect(screen.queryByRole('checkbox')).toBeNull();
+  await screen.findByText(/fake \/ synthetic/); expect(screen.queryByRole('checkbox')).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Agree and send' })); await screen.findByText('accepted:private');
 });
 it('refuses missing capability without opening a consent or sending a request mutation', async () => {
@@ -64,7 +76,7 @@ it('refuses missing capability without opening a consent or sending a request mu
   expect(screen.queryByRole('button', { name: 'Agree and send' })).toBeNull();
 });
 it('cancels an open consent on background rather than authorizing later', async () => {
-  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Request AI consent' })); await screen.findByText(/fake · synthetic/);
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Request AI consent' })); await screen.findByText(/fake \/ synthetic/);
   await act(async () => { AppState.currentState = 'background'; onBackground?.('background'); });
   await screen.findByText('declined'); expect(screen.queryByRole('button', { name: 'Agree and send' })).toBeNull();
 });

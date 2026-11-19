@@ -1,3 +1,4 @@
+import { ClayEmptyState } from '../../../shared/components/ClayEmptyState';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Checkbox, Text, useTheme } from 'react-native-paper';
@@ -33,7 +34,7 @@ export function DeviceCalendarSelection({ options, selected, destination, busy, 
     if (items.some(item => item.id === target) && (all || items.some(item => item.id === target && checked.some(value => value.id === item.id && !sameCalendar(value, item))))) setTarget(null);
   };
   const accountCount = new Set(checked.map(accountKey)).size;
-  const dropdownStyle = { minHeight: 50, padding: 12, borderWidth: 1, borderColor: theme.colors.outline, borderRadius: 12, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8 };
+  const dropdownStyle = { ...surfaceDepth(theme.dark, accountsOpen ? 'field' : 'control'), minHeight: 50, padding: 12, borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.colors.surfaceVariant, borderRadius: 16, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8 };
   return <View style={{ gap: 8 }}>
     <Text style={{ fontWeight: '700' }}>{t('Accounts to show', 'Tài khoản hiển thị')}</Text>
     <Pressable accessibilityRole="button" accessibilityLabel={t('Accounts to show', 'Tài khoản hiển thị')} accessibilityState={{ expanded: accountsOpen, disabled: busy }} disabled={busy} onPress={() => setAccountsOpen(!accountsOpen)} style={dropdownStyle}>
@@ -58,7 +59,7 @@ export function DeviceCalendarSelection({ options, selected, destination, busy, 
         </Pressable>;
       })}
     </View>; })}
-    {!options.length && !busy && <Text>{t('No calendars available', 'Chưa có lịch khả dụng')}</Text>}
+    {!options.length && !busy && <ClayEmptyState compact kind="calendar" title={t('No calendars available', 'Chưa có lịch khả dụng')} />}
     </ScrollView></View>}
     {!busy && checked.some(item => !options.some(option => sameCalendar(option, item))) && <Text style={{ color: theme.colors.error }}>{t('A selected calendar is unavailable. Remove it or reopen this list before saving.', 'Một lịch đã chọn không còn khả dụng. Bỏ lịch đó hoặc mở lại danh sách trước khi lưu.')}</Text>}
     {!busy && checked.filter(item => !options.some(option => sameCalendar(option, item))).map(item => <Button key={item.id} onPress={() => toggle(item)}>{t('Remove unavailable calendar:', 'Bỏ lịch không còn khả dụng:')} {calendarLabel(item)}</Button>)}
@@ -67,3 +68,4 @@ export function DeviceCalendarSelection({ options, selected, destination, busy, 
     </View>
   </View>;
 }
+import { surfaceDepth } from '../../../shared/components/surface-depth';

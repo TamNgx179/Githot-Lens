@@ -1,8 +1,11 @@
 import 'reflect-metadata';
 import { jest, describe, it, expect, afterEach } from '@jest/globals';
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
 import { Module } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
+import { createConnection, type Connection } from 'mongoose';
+import { NotificationInbox } from '../src/features/notifications/notification-inbox.service.js';
 import { NotificationsModule } from '../src/features/notifications/notifications.module.js';
 import { NotificationsService } from '../src/features/notifications/notifications.service.js';
 import { PUSH_DELIVERY } from '../src/features/notifications/adapters/push-delivery.js';
@@ -67,19 +70,27 @@ describe('push business policy through DI port', () => {
   });
   it('NotificationsModule resolves its production adapter binding', async () => {
     const f = fixture();
-    @Module({ providers: [
-      { provide: getModelToken(User.name), useValue: f.users },
-      { provide: getModelToken(AuthSession.name), useValue: f.sessions },
-    ], exports: [getModelToken(User.name), getModelToken(AuthSession.name)] })
-    class FakePersistence {}
-    @Module({ providers: [{ provide: SessionService, useValue: {} }], exports: [SessionService] })
-    class FakeSecurity {}
-    // Only external persistence/security boundaries replaced; actual feature wiring retained.
-    const module = await Test.createTestingModule({ imports: [NotificationsModule] })
-      .overrideModule(AuthPersistenceModule).useModule(FakePersistence)
-      .overrideModule(SecurityModule).useModule(FakeSecurity)
-      .compile();
-    try { expect(module.get(PUSH_DELIVERY)).toBeDefined(); expect(module.get(NotificationsService)).toBeDefined(); }
-    finally { await module.close(); }
+    const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 }, binary: { version: '7.0.24' } });
+    let connection: Connection | undefined;
+    let module: TestingModule | undefined;
+    try {
+      connection = await createConnection(mongo.getUri()).asPromise();
+      @Module({ providers: [
+        { provide: getModelToken(User.name), useValue: f.users },
+        { provide: getModelToken(AuthSession.name), useValue: f.sessions },
+        { provide: getConnectionToken(), useValue: connection },
+      ], exports: [getModelToken(User.name), getModelToken(AuthSession.name), getConnectionToken()] })
+      class FakePersistence {}
+      @Module({ providers: [{ provide: SessionService, useValue: {} }], exports: [SessionService] })
+      class FakeSecurity {}
+      // Preserve feature wiring and initialize the inbox against real isolated MongoDB.
+      module = await Test.createTestingModule({ imports: [NotificationsModule] })
+        .overrideModule(AuthPersistenceModule).useModule(FakePersistence)
+        .overrideModule(SecurityModule).useModule(FakeSecurity)
+        .compile();
+      await module.init();
+      expect(module.get(PUSH_DELIVERY)).toBeDefined(); expect(module.get(NotificationsService)).toBeDefined();
+      await expect(module.get(NotificationInbox).list('synthetic-owner')).resolves.toEqual({ unread: 0, next: null, items: [] });
+    } finally { await module?.close(); await connection?.close(); await mongo.stop(); }
   });
 });

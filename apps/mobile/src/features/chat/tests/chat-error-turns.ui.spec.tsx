@@ -18,6 +18,7 @@ function service(turns: ChatTurn[]): ChatService {
 
 async function open(turns: ChatTurn[]) {
   await render(<PaperProvider settings={{ icon: () => null }}><ChatScreen service={service(turns)} /></PaperProvider>);
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
   await fireEvent.press(await screen.findByRole('button', { name: 'Errors' }));
 }
 
@@ -50,6 +51,7 @@ describe('Ask again', () => {
   it('copies the failed question into the composer without sending it', async () => {
     const chat = service([failed]);
     await render(<PaperProvider settings={{ icon: () => null }}><ChatScreen service={chat} /></PaperProvider>);
+    await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
     await fireEvent.press(await screen.findByRole('button', { name: 'Errors' }));
     await fireEvent.press(await screen.findByRole('button', { name: 'Ask again' }));
     expect(screen.getByDisplayValue('Tổng tiền LENS123?')).toBeTruthy();
@@ -60,7 +62,7 @@ describe('Ask again', () => {
 
   it('keeps a different question the user is writing', async () => {
     await open([failed]);
-    await fireEvent.changeText(await screen.findByPlaceholderText('Type a question'), 'My new question');
+    await fireEvent.changeText(await screen.findByPlaceholderText('Message Lens'), 'My new question');
     await fireEvent.press(screen.getByRole('button', { name: 'Ask again' }));
     expect(screen.getByDisplayValue('My new question')).toBeTruthy();
     expect(screen.getByText('Send or clear the question you are writing first.')).toBeTruthy();

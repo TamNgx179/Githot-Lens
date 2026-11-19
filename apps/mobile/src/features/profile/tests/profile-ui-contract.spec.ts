@@ -62,8 +62,7 @@ describe('Profile UI contract', () => {
     expect(screen).not.toContain('logoutAll(');
     expect(screen).toContain("t('Sign out',");
   });
-  it('centers the identity card with an outlined edit button', () => {
-    expect(screen).toContain("identity: { padding: 20, alignItems: 'center'");
+  it('keeps profile editing available through its outlined action', () => {
     expect(screen).toContain('mode="outlined"');
     expect(screen).toContain("navigation.navigate('EditProfile')");
   });

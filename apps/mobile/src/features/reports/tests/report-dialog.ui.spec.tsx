@@ -53,6 +53,7 @@ it('chat shows Report answer only for finished answers and hands over the turn',
     read: jest.fn(async () => conversation), subscribe: jest.fn(() => () => {}), cancel: jest.fn() } as unknown as ChatService;
   const onReport = jest.fn();
   await render(<PaperProvider settings={{ icon: () => null }}><ChatScreen service={service} onReportAnswer={onReport} /></PaperProvider>);
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'First' })).toBeTruthy());
   await fireEvent.press(screen.getByRole('button', { name: 'First' }));
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'Report answer' })).toHaveLength(1));

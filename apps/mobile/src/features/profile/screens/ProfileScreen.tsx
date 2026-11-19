@@ -1,5 +1,6 @@
 import { surfaceDepth } from '../../../shared/components/surface-depth';
 import { ScreenHeader } from '../../../shared/components/ScreenHeader';
+import { ClayIllustration } from '../../../shared/components/ClayIllustration';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -47,7 +48,7 @@ export function ProfileScreen() {
       : t(authMessage(e), 'Thao tác thất bại. Kiểm tra kết nối rồi thử lại.')); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   };
-  const section = { ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.surface, borderRadius: 20, overflow: 'hidden' as const };
+  const section = { ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.surface, borderRadius: 26, overflow: 'hidden' as const };
   const row = (title: string, icon: string, action: () => void) => <Pressable
     disabled={busy} onPress={action} accessibilityRole="button" accessibilityLabel={title}
     style={({ pressed }) => [styles.accountRow, { opacity: busy ? .5 : pressed ? .65 : 1 }]}>
@@ -58,14 +59,19 @@ export function ProfileScreen() {
   return <>
     <ScreenHeader title={t('Profile', 'Hồ sơ')} />
     <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: layout.gutter, paddingBottom: 24, gap: layout.settingsGap }]} refreshControl={<RefreshControl refreshing={loading && Boolean(profile)} onRefresh={() => void load()} tintColor={theme.colors.primary} colors={[theme.colors.primary]} />}>
-      <View style={[section, styles.identity, { padding: layout.compact ? 12 : 20, gap: layout.settingsGap }]}>
+      <View style={[section, { padding: layout.compact ? 16 : 20, gap: 16 }]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         {profile?.avatar ? <Avatar.Image size={layout.settingsAvatarSize} source={{ uri: profile.avatar }} />
           : <Avatar.Text size={layout.settingsAvatarSize} label={(profile?.displayName || user?.email || 'L').slice(0, 1).toUpperCase()} />}
-        <View style={{ alignItems: 'center', gap: layout.compact ? 6 : 10, width: '100%' }}>
-          <Text variant="titleMedium" style={{ textAlign: 'center', fontWeight: '600' }}>{profile?.displayName || t('Lens explorer', 'Người dùng Lens')}</Text>
-          <Text variant="bodyMedium" style={{ color: theme.colors.onSurfaceVariant, textAlign: 'center' }}>{user?.email}</Text>
-          <Button compact icon="pencil-outline" mode="outlined" contentStyle={{ minHeight: 48 }} style={{ marginTop: 0 }}
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text variant="titleMedium" style={{ fontWeight: '600', color: theme.colors.primary }}>{profile?.displayName || t('Lens explorer', 'Người dùng Lens')}</Text>
+          <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>{user?.email}</Text>
+        </View>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <Button compact icon="pencil-outline" mode="outlined" style={{ flexShrink: 1 }} contentStyle={{ minHeight: 48 }}
             disabled={busy || !profile || loading || error} onPress={() => navigation.navigate('EditProfile')}>{t('Edit profile', 'Sửa hồ sơ')}</Button>
+          <ClayIllustration kind="privacy" size={76} />
         </View>
       </View>
       {loading && !profile && <ActivityIndicator accessibilityLabel={t('Loading profile', 'Đang tải hồ sơ')} />}
@@ -124,7 +130,7 @@ export function ProfileScreen() {
         ]))}
       </View>
       <Button mode="contained" icon="delete-outline" buttonColor={destructiveColors.background} textColor={destructiveColors.foreground} contentStyle={{ minHeight: layout.compact ? 48 : 52 }} disabled={busy || !profile || loading || error} onPress={() => setRemove(true)}>{t('Delete account', 'Xóa tài khoản')}</Button>
-      <Text variant="bodySmall" style={{ textAlign: 'center', color: theme.colors.onSurfaceVariant }}>Githot Lens · 0.1.0</Text>
+      <Text variant="bodySmall" style={{ textAlign: 'center', color: theme.colors.onSurfaceVariant }}>Githot Lens 0.1.1</Text>
     </ScrollView>
     <SecurityDialog action={remove ? 'delete' : changePassword && profile?.canChangePassword === true ? 'password' : null} hasPassword={profile?.hasPassword === true} onClose={() => { setRemove(false); setChangePassword(false); }} />
     <PolicyDialog policy={policy} onClose={() => setPolicy(null)} />
@@ -133,7 +139,6 @@ export function ProfileScreen() {
 }
 const styles = StyleSheet.create({
   content: { padding: 20, paddingTop: 16, paddingBottom: 130, gap: 16, width: '100%', maxWidth: 600, alignSelf: 'center' },
-  identity: { padding: 20, alignItems: 'center', gap: 12 },
   preferenceRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
   pushDescription: { paddingLeft: 30, paddingBottom: 4 },
   notificationSettings: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },

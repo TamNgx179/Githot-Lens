@@ -1,0 +1,147 @@
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { useState } from 'react';
+import { Pressable, Text } from 'react-native';
+import { PaperProvider } from 'react-native-paper';
+const mockRequest = jest.fn();
+const mockManager = { sessionEpoch: 1, authorized: (request: (token: string) => unknown) => request('synthetic') };
+let mockOwner = 'owner-a';
+jest.mock('../../auth/context/AuthProvider', () => ({
+  useAuth: () => ({ user: { id: mockOwner }, manager: mockManager }),
+}));
+jest.mock('../../../shared/preferences/PreferencesProvider', () => ({
+  usePreferences: () => ({ t: (english: string) => english }),
+}));
+jest.mock('../../../shared/api/http-client', () => ({ createHttpClient: () => mockRequest }));
+jest.mock('../../../shared/components/KeyboardSafeDialog', () => ({
+  KeyboardSafeDialog: ({ visible, children }: { visible: boolean; children: React.ReactNode }) => visible ? children : null,
+}));
+process.env.EXPO_PUBLIC_API_URL = 'https://example.invalid';
+const { useNotificationInbox } = require('../useNotificationInbox') as typeof import('../useNotificationInbox');
+
+beforeEach(() => {
+  mockOwner = 'owner-a';
+  mockManager.sessionEpoch = 1;
+  mockRequest.mockReset();
+});
+
+function InboxView({ open }: { open: (id: string) => void }) {
+  const inbox = useNotificationInbox(open, () => {});
+  return <>{inbox.bell}{inbox.screen}
+    <Pressable accessibilityRole="button" accessibilityLabel="Refresh inbox" onPress={() => void inbox.refresh()}><Text>Refresh</Text></Pressable>
+  </>;
+}
+
+const wrap = (open = jest.fn()) => <PaperProvider settings={{ icon: () => null }}><InboxView open={open} /></PaperProvider>;
+const row = (id: string, read = false) => ({ id, jobId: `job-${id}`, createdAt: '2026-11-18T01:00:00Z', read });
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(accept => { resolve = accept; });
+  return { promise, resolve };
+}
+
+it('opens the inbox without marking read, decrements after a tap, and reloads on reopen', async () => {
+  let read = false;
+  mockRequest.mockImplementation(async (path: string, method: string) => {
+    if (method === 'POST') { read = true; return { unread: 0 }; }
+    return { unread: read ? 0 : 1, next: null, items: [{ id: 'id', jobId: 'job', createdAt: '2026-11-17T00:00:00Z', read }] };
+  });
+  const open = jest.fn();
+  function View() {
+    const [visible, setVisible] = useState(false);
+    const inbox = useNotificationInbox(jobId => { open(jobId); setVisible(false); }, () => setVisible(true));
+    return <>{inbox.bell}{visible && inbox.screen}</>;
+  }
+  await render(<PaperProvider settings={{ icon: () => null }}><View /></PaperProvider>);
+  const bell = await screen.findByRole('button', { name: 'Notifications, 1 unread' });
+  await fireEvent.press(bell);
+  const item = await screen.findByRole('button', { name: 'Document result ready, unread' });
+  expect(mockRequest.mock.calls.every(([, method]) => method === 'GET')).toBe(true);
+  await waitFor(() => expect(item).toBeEnabled());
+  await fireEvent.press(item);
+  await waitFor(() => expect(open).toHaveBeenCalledWith('job'));
+  expect(screen.queryByRole('button', { name: 'Notifications, 1 unread' })).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Notifications' }));
+  expect(await screen.findByRole('button', { name: 'Document result ready, read' })).toBeTruthy();
+});
+
+it('shows the empty inbox without marking anything read', async () => {
+  mockRequest.mockResolvedValue({ items: [], unread: 0, next: null });
+  await render(wrap());
+  expect(await screen.findByText('No notifications yet.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Notifications' })).toBeTruthy();
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+});
+
+it('keeps unread accurate when refresh and another tap race with a read', async () => {
+  const read = deferred<{ unread: number }>();
+  mockRequest.mockImplementation((_path, method) => method === 'POST' ? read.promise
+    : Promise.resolve({ items: [row('one')], unread: 1, next: null }));
+  const open = jest.fn();
+  await render(wrap(open));
+  const item = await screen.findByRole('button', { name: 'Document result ready, unread' });
+  await waitFor(() => expect(item).toBeEnabled());
+  await fireEvent.press(item);
+  await fireEvent.press(item);
+  await fireEvent.press(screen.getByRole('button', { name: 'Refresh inbox' }));
+  expect(mockRequest.mock.calls.filter(([, method]) => method === 'GET')).toHaveLength(1);
+  expect(mockRequest.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(1);
+  await act(async () => read.resolve({ unread: 0 }));
+  expect(await screen.findByRole('button', { name: 'Document result ready, read' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Notifications, 1 unread' })).toBeNull();
+  expect(open).toHaveBeenCalledTimes(1);
+  await fireEvent.press(screen.getByRole('button', { name: 'Document result ready, read' }));
+  expect(mockRequest.mock.calls.filter(([, method]) => method === 'POST')).toHaveLength(1);
+});
+
+it('ignores the previous owner’s pending page after an account switch', async () => {
+  const old = deferred<unknown>();
+  mockRequest.mockReturnValueOnce(old.promise).mockResolvedValue({ items: [row('new')], unread: 2, next: null });
+  const open = jest.fn();
+  const view = await render(wrap(open));
+  mockOwner = 'owner-b';
+  mockManager.sessionEpoch = 2;
+  await view.rerender(wrap(open));
+  expect(await screen.findByRole('button', { name: 'Notifications, 2 unread' })).toBeTruthy();
+  await act(async () => old.resolve({ items: [row('old')], unread: 9, next: null }));
+  expect(screen.queryByRole('button', { name: 'Notifications, 9 unread' })).toBeNull();
+  const item = screen.getByRole('button', { name: 'Document result ready, unread' });
+  mockRequest.mockResolvedValueOnce({ unread: 1 });
+  await fireEvent.press(item);
+  await waitFor(() => expect(open).toHaveBeenCalledWith('job-new'));
+});
+
+it('preserves unread after a failed read and lets the user retry', async () => {
+  mockRequest.mockImplementation(async (_path, method) => {
+    if (method === 'POST') throw new Error('offline');
+    return { items: [row('one')], unread: 1, next: null };
+  });
+  const open = jest.fn();
+  await render(wrap(open));
+  const item = await screen.findByRole('button', { name: 'Document result ready, unread' });
+  await waitFor(() => expect(item).toBeEnabled());
+  await fireEvent.press(item);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not update notifications.');
+  expect(screen.getByRole('button', { name: 'Notifications, 1 unread' })).toBeTruthy();
+  expect(open).not.toHaveBeenCalled();
+  mockRequest.mockResolvedValueOnce({ unread: 0 });
+  await waitFor(() => expect(item).toBeEnabled());
+  await fireEvent.press(item);
+  await waitFor(() => expect(open).toHaveBeenCalledWith('job-one'));
+});
+
+it('deduplicates overlapping pages and keeps the first page on a load-more failure', async () => {
+  mockRequest.mockResolvedValueOnce({ items: [row('one')], unread: 2, next: 'cursor' })
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ items: [row('one'), row('two')], unread: 2, next: null });
+  await render(wrap());
+  const more = await screen.findByRole('button', { name: 'Load more' });
+  await waitFor(() => expect(more).toBeEnabled());
+  await fireEvent.press(more);
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: 'Document result ready, unread' })).toHaveLength(1);
+  await waitFor(() => expect(more).toBeEnabled());
+  await fireEvent.press(more);
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Document result ready, unread' })).toHaveLength(2));
+  expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  expect(mockRequest.mock.calls[2][4]).toEqual({ before: 'cursor' });
+});

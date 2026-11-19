@@ -20,7 +20,8 @@ export class LocalFeatureRuntime {
   private writes: Promise<unknown> = Promise.resolve();
   private gate = new ChatRequestGate();
   private active: { epoch: number; ownerId: string; value: Promise<LocalFeatures>; stop(): void } | null = null;
-  constructor(private readonly open: () => Promise<LocalDatabase>, private readonly id: () => string) {}
+  constructor(private readonly open: () => Promise<LocalDatabase>, private readonly id: () => string,
+    private readonly cleanupExternal?: (ownerId: string) => Promise<void>) {}
 
   private db(): Promise<LocalDatabase> {
     if (!this.database) {
@@ -37,8 +38,9 @@ export class LocalFeatureRuntime {
           PRAGMA user_version=1; COMMIT;`); }
           catch (error) { await db.execAsync('ROLLBACK;').catch(() => undefined); await db.closeAsync?.(); throw error; }
         }
+        await db.execAsync('CREATE TABLE IF NOT EXISTS lens_chat_projects (owner_id TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (owner_id, name));');
         const pending = await db.getAllAsync<{ owner_id: string }>('SELECT owner_id FROM lens_local_cleanup');
-        for (const item of pending) await this.clean(db, item.owner_id);
+        for (const item of pending) await this.clean(db, item.owner_id).catch(() => undefined);
         return db;
       });
       this.database = attempt;
@@ -68,6 +70,7 @@ export class LocalFeatureRuntime {
     cancels.add(unsubscribe);
     const value = this.db().then(async db => {
       check();
+      if (await db.getFirstAsync('SELECT owner_id FROM lens_local_cleanup WHERE owner_id=?', ownerId)) throw new Error('ACCOUNT_LOCAL_CLEANUP_PENDING');
       const scoped: FeatureSqliteConnection = {
         runAsync: (sql, ...args) => this.write(async () => { check(); const result = await db.runAsync(sql, ...args); check(); return result; }),
         getFirstAsync: async <T>(sql: string, ...args: (string | number | null)[]) => { check(); const result = await db.getFirstAsync<T>(sql, ...args); check(); return result; },
@@ -97,8 +100,10 @@ export class LocalFeatureRuntime {
   }
   private async clean(db: LocalDatabase, ownerId: string): Promise<void> {
     await db.runAsync('DELETE FROM thanh_conversations WHERE owner_id=?', ownerId);
+    await db.runAsync('DELETE FROM lens_chat_projects WHERE owner_id=?', ownerId);
     await db.runAsync('DELETE FROM thanh_documents WHERE owner_id=?', ownerId);
     await db.runAsync('DELETE FROM lens_cloud_refs WHERE owner_id=?', ownerId);
+    await this.cleanupExternal?.(ownerId);
     await db.runAsync('DELETE FROM lens_local_cleanup WHERE owner_id=?', ownerId);
   }
   references(session: { ownerId: string; isCurrent(): boolean }): CloudReferences {

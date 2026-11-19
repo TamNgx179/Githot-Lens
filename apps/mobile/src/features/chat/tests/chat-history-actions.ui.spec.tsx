@@ -36,9 +36,10 @@ const show = (service: ChatService, copyText?: (text: string) => Promise<void>) 
   render(<PaperProvider settings={{ icon: () => null }}><ChatScreen service={service} copyText={copyText} /></PaperProvider>);
 
 async function selectFirst() {
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'First' })).toBeTruthy());
   await fireEvent.press(screen.getByRole('button', { name: 'First' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Delete conversation' })).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Question')).toBeTruthy());
 }
 
 let confirmation: AlertButton[];
@@ -76,22 +77,32 @@ it('deletes only after confirmation and keeps the unsubmitted composer', async (
   const { value, service } = fixture();
   await show(value); await selectFirst();
   await fireEvent.changeText(screen.getByLabelText('Question'), 'Keep this draft');
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
+  await fireEvent.press(screen.getAllByRole('button', { name: 'Conversation options' })[0]);
   await fireEvent.press(screen.getByRole('button', { name: 'Delete conversation' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Close history' }));
   expect(service.delete).not.toHaveBeenCalled();
   expect(confirmation.find((button) => button.style === 'cancel')).toBeDefined();
   await act(async () => { confirmation.find((button) => button.style === 'destructive')?.onPress?.(); });
   await waitFor(() => expect(screen.getByText('Conversation deleted.')).toBeTruthy());
   expect(service.delete).toHaveBeenCalledWith('conversation-0');
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
   expect(screen.queryByRole('button', { name: 'First' })).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Close history' }));
   expect(screen.getByDisplayValue('Keep this draft')).toBeTruthy();
 });
 
 it('ignores a confirmation after switching away and back to the same conversation', async () => {
   const { value, service } = fixture();
   await show(value); await selectFirst();
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
+  await fireEvent.press(screen.getAllByRole('button', { name: 'Conversation options' })[0]);
   await fireEvent.press(screen.getByRole('button', { name: 'Delete conversation' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Close history' }));
   const oldConfirm = confirmation.find((button) => button.style === 'destructive')!;
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Second' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
   await fireEvent.press(screen.getByRole('button', { name: 'First' }));
   await act(async () => { oldConfirm.onPress?.(); });
   expect(service.delete).not.toHaveBeenCalled();
@@ -101,9 +112,13 @@ it('keeps history visible when deletion fails', async () => {
   const { value, service } = fixture();
   service.delete.mockRejectedValueOnce(new Error('disk unavailable'));
   await show(value); await selectFirst();
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
+  await fireEvent.press(screen.getAllByRole('button', { name: 'Conversation options' })[0]);
   await fireEvent.press(screen.getByRole('button', { name: 'Delete conversation' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Close history' }));
   await act(async () => { confirmation.find((button) => button.style === 'destructive')?.onPress?.(); });
   await waitFor(() => expect(screen.getByText(/Not completed/)).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
   expect(screen.getByRole('button', { name: 'First' })).toBeTruthy();
   expect(screen.queryByText('Conversation deleted.')).toBeNull();
 });
@@ -113,7 +128,10 @@ it('does not repeat a deletion while its storage write is pending', async () => 
   const pending = deferred();
   service.delete.mockImplementationOnce(() => pending.promise);
   await show(value); await selectFirst();
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
+  await fireEvent.press(screen.getAllByRole('button', { name: 'Conversation options' })[0]);
   await fireEvent.press(screen.getByRole('button', { name: 'Delete conversation' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Close history' }));
   const confirm = confirmation.find((button) => button.style === 'destructive')!;
   await act(async () => { confirm.onPress?.(); confirm.onPress?.(); });
   expect(service.delete).toHaveBeenCalledTimes(1);
@@ -134,7 +152,10 @@ it('clears the previous copy success before reporting a subsequent failure', asy
 it('ignores a pending confirmation after unmount', async () => {
   const { value, service } = fixture();
   const view = await show(value); await selectFirst();
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
+  await fireEvent.press(screen.getAllByRole('button', { name: 'Conversation options' })[0]);
   await fireEvent.press(screen.getByRole('button', { name: 'Delete conversation' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Close history' }));
   await view.unmount();
   await act(async () => { confirmation.find((button) => button.style === 'destructive')?.onPress?.(); });
   expect(service.delete).not.toHaveBeenCalled();
@@ -144,7 +165,10 @@ it('ignores a confirmation across a service change even when the original servic
   const first = fixture();
   const second = fixture();
   const view = await show(first.value); await selectFirst();
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
+  await fireEvent.press(screen.getAllByRole('button', { name: 'Conversation options' })[0]);
   await fireEvent.press(screen.getByRole('button', { name: 'Delete conversation' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Close history' }));
   const confirm = confirmation.find((button) => button.style === 'destructive')!;
   await view.rerender(<PaperProvider><ChatScreen service={second.value} /></PaperProvider>);
   await view.rerender(<PaperProvider><ChatScreen service={first.value} /></PaperProvider>);

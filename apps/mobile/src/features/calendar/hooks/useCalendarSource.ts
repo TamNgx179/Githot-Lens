@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import * as SecureStore from 'expo-secure-store';
+import { calendarOwnerStorage } from '../services/calendar-owner-storage';
 import { useAuth } from '../../auth/context/AuthProvider';
 
 /** Persist only the chosen adapter, scoped to the signed-in Lens owner. */
 export function useCalendarSource() {
   const { user } = useAuth(), owner = user?.id || 'none';
+  const SecureStore = calendarOwnerStorage(owner);
   const [source, setValue] = useState<'google' | 'device'>('google');
   const [readyOwner, setReadyOwner] = useState<string | null>(null);
   const [sourceError, setError] = useState<string | null>(null);

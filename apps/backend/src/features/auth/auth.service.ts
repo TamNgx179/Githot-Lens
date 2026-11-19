@@ -13,6 +13,7 @@ import { MailService } from '../mail/mail.service.js';
 import { hashPassword, verifyPassword } from './security/password.js';
 import { SessionService, ClientKind, Principal, opaqueToken, tokenHash } from './security/session.service.js';
 import { LoginDto, RegisterDto, ResetPasswordDto, ChangePasswordDto, DeleteAccountDto } from './dto/auth.dto.js';
+import { AccountCleanupService } from '../account-cleanup/account-cleanup.service.js';
 
 const accepted = { accepted: true, message: 'Nếu tài khoản phù hợp, email hướng dẫn sẽ được gửi.' };
 const invalidLink = () => new BadRequestException({ code: 'LINK_INVALID', message: 'Liên kết không hợp lệ, đã dùng hoặc hết hạn.' });
@@ -27,7 +28,8 @@ export class AuthService {
     @InjectModel(OAuthGrant.name) private readonly grants: Model<OAuthGrant>,
     @InjectModel(OAuthAttempt.name) private readonly attempts: Model<OAuthAttempt>,
     @InjectConnection() private readonly connection: Connection,
-    private readonly sessionService: SessionService, private readonly google: GoogleOAuthService, private readonly mail: MailService) {}
+    private readonly sessionService: SessionService, private readonly google: GoogleOAuthService, private readonly mail: MailService,
+    private readonly cleanup: AccountCleanupService) {}
   private normalize(email: string) { return email.toLowerCase().trim(); }
   async register(dto: RegisterDto, client: ClientKind) {
     const passwordHash = await hashPassword(dto.password);
@@ -179,14 +181,13 @@ export class AuthService {
     return { ok: true };
   }
   async deleteAccount(principal: Principal, dto: DeleteAccountDto) {
+    let cleanup: { id: string; state: 'pending' } | undefined;
     const proofCount = [dto.currentPassword, dto.reauthToken].filter(Boolean).length;
     if (proofCount > 1) throw new BadRequestException({ code: 'REAUTH_REQUIRED' });
     const user = await this.users.findById(principal.userId).select('+passwordHash');
     if (!user) throw new UnauthorizedException();
-    // Google-only accounts delete Lens data using their authenticated Lens session.
-    // Password accounts still need a password/proof; never trust a client provider flag.
-    const googleOnly = !user.passwordHash && Boolean(await this.identities.exists({ userId: principal.userId, provider: 'google' }));
-    if (proofCount === 0 && !googleOnly) throw new BadRequestException({ code: 'REAUTH_REQUIRED' });
+    // Every account may delete with its authenticated Lens session after UI confirmation.
+    // Explicit legacy proofs remain validated, never silently accepted when invalid.
     if (dto.currentPassword) {
       if (!user.passwordHash || !await verifyPassword(user.passwordHash, dto.currentPassword)) throw new UnauthorizedException({ code: 'PASSWORD_INVALID' });
     }
@@ -195,6 +196,9 @@ export class AuthService {
         authVersion: principal.authVersion, revokedAt: { $exists: false }, expiresAt: { $gt: new Date() } }).session(transaction);
       if (!session) throw new UnauthorizedException({ code: 'SESSION_INVALID' });
       if (dto.reauthToken) await this.consumeProof(principal, dto.reauthToken, transaction);
+      // Snapshot encrypted cleanup material before deleting the active connection/watch records.
+      // No external calls in this retryable transaction.
+      cleanup = await this.cleanup.enqueue(principal.userId, transaction);
       const result = await this.users.deleteOne({ _id: principal.userId, status: 'active', authVersion: principal.authVersion }, { session: transaction });
       if (!result.deletedCount) throw new UnauthorizedException({ code: 'SESSION_INVALID' });
       await this.sessions.deleteMany({ userId: principal.userId }, { session: transaction });
@@ -205,7 +209,7 @@ export class AuthService {
       await this.attempts.deleteMany({ userId: principal.userId }, { session: transaction });
       // Same transaction fences Calendar work and removes Lens-side data, never provider events.
       await this.connection.collection('document_jobs').updateMany({ ownerId: principal.userId, state: { $ne: 'deleted' } }, {
-        $set: { state: 'deletion_pending', outbox: false, cleanupPending: true }, $inc: { generation: 1, stateVersion: 1 }, $unset: { result: '', checksum: '' } }, { session: transaction });
+        $set: { state: 'deletion_pending', outbox: false, cleanupPending: true }, $inc: { generation: 1, stateVersion: 1 }, $unset: { result: '', checksum: '', purgeAt: '' } }, { session: transaction });
       await this.connection.collection('rag_indexes').deleteMany({ ownerId: principal.userId }, { session: transaction });
       // AI reports and job-ready push outbox are owner data too (Phát, week 4).
       await this.connection.collection('ai_reports').deleteMany({ ownerId: principal.userId }, { session: transaction });
@@ -216,7 +220,7 @@ export class AuthService {
       await this.connection.collection('calendar_attempts').deleteMany({ userId: principal.userId }, { session: transaction });
       await this.connection.collection('calendar_channels').deleteMany({ userId: principal.userId }, { session: transaction });
     });
-    return { ok: true, deletedScope: 'current-auth-and-calendar-data' };
+    return { ok: true, deletedScope: 'current-auth-and-calendar-data', cleanup };
   }
   private async consumeProof(principal: Principal, token: string, transaction: any) {
     const proof = await this.grants.findOneAndUpdate({ codeHash: tokenHash(token), purpose: 'proof', userId: principal.userId,
