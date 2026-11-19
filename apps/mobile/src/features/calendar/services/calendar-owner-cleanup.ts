@@ -10,7 +10,7 @@ export async function cleanupCalendarOwner(owner: string): Promise<void> {
   await eraseCalendarOwner(owner, async () => {
     let requests: string[] = [];
     try { requests = (await deviceBatchStore(owner, SecureStore).load())?.children.map(child => child.input.clientRequestId) || []; }
-    catch { /* Native owner index still clears new journals; malformed batch stays retryable below. */ }
+    catch { /* The rebuilt native adapter also erases exact owner batch keys when the old index is corrupt. */ }
     if (Platform.OS === 'android') {
       const native = requireOptionalNativeModule<{ clearCalendarOwner(owner: string, requests: string[]): Promise<unknown> }>('LensCalendar');
       if (!native?.clearCalendarOwner) throw new Error('DEVICE_CALENDAR_REBUILD_REQUIRED');
