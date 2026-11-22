@@ -58,3 +58,9 @@ test('scores a filled run and writes a CSV', async () => {
     assert.equal(csv.trim().split('\n').length, 21);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('refuses an incomplete run even when the remaining answers meet the numeric threshold', async () => {
+  const results = await filled();
+  results.outcomes.shift();
+  await assert.rejects(scoreRun(results), /Missing outcomes: q01/);
+});

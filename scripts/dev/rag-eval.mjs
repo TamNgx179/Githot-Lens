@@ -23,8 +23,7 @@ const csvCell = value => /[",\n]/.test(String(value)) ? `"${String(value).replac
 export async function exportRun(outDir) {
   const { RAG_EVAL_DOCUMENT, RAG_EVAL_QUESTIONS } = await loadDataset();
   await mkdir(outDir, { recursive: true });
-  // One file per page keeps the page numbers stable when imported as separate pasted pages; the
-  // combined Markdown is for a single paste where the tester then selects all pages.
+  // Markdown is for reading the fixture; use the printed HTML for page-level evaluation.
   const pages = RAG_EVAL_DOCUMENT.pages.map((text, index) => `<!-- page ${index + 1} -->\n${text}`).join('\n\n');
   await writeFile(resolve(outDir, 'rag-eval-v1-document.md'), `# ${RAG_EVAL_DOCUMENT.name}\n\n${pages}\n`);
   // Lens imports pasted text/Markdown as ONE page, which would make every citation page 1. Print this
@@ -66,6 +65,7 @@ export function parseResults(results) {
 export async function scoreRun(results, csvPath) {
   const { RAG_EVAL_QUESTIONS, scoreRagRun } = await loadDataset();
   const score = scoreRagRun(parseResults(results), RAG_EVAL_QUESTIONS, results.documentVersion ?? 1);
+  if (score.missing.length) throw new Error(`Missing outcomes: ${score.missing.join(', ')}`);
   if (csvPath) {
     const failed = new Map(score.failures.map(failure => [failure.id, failure.reason]));
     const rows = RAG_EVAL_QUESTIONS.map(question => [question.id, question.page === null ? 'out-of-scope' : `p${question.page}`,
