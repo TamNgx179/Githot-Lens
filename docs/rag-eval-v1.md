@@ -18,9 +18,10 @@ Chủ sở hữu bộ câu hỏi: Thanh. Người chạy đo thật: Phát (retr
    - `run.date`, `run.build`, `run.model` bắt buộc; `run.documentPages` phải là `3`; ghi `apiRevision`, `tester` nếu có.
    - Câu được trả lời: `"status": "answered"`, chép nguyên văn câu trả lời vào `answer`, và chunk ID của từng nguồn trong `citations` (dạng `v1:p2:c1`; trang N tương ứng `v1:pN:c1`).
    - Câu app báo tài liệu không đủ thông tin: `"status": "insufficient_sources"`.
+   - Nếu gặp timeout hoặc lỗi provider, ghi `"status": "request_failed"` cùng `errorCode` như `TIMEOUT`. Lượt đó chưa đạt và mã lỗi xuất hiện trong CSV.
 5. `node scripts/dev/rag-eval.mjs score <results.json> <score.csv>`. Exit 0 là đạt, 1 là chưa đạt, 2 là phiếu sai định dạng hoặc chưa điền đủ.
 
-Script từ chối phiếu còn trống, thiếu thông tin chạy, hoặc nạp sai số trang, để không biến lượt chạy dở thành số đo.
+Mỗi lượt xuất vào thư mục mới để giữ phiếu đã ghi. Script từ chối phiếu còn trống, thiếu thông tin chạy, hoặc nạp sai số trang, để không biến lượt chạy dở thành số đo.
 
 ## Giới hạn
 

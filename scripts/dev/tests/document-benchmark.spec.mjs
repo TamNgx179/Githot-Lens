@@ -46,3 +46,14 @@ test('compares adaptive with fixed within each successful measured round', () =>
     pairedRounds: 4, latencyMedianChangePct: -50, bitmapMedianChangePct: 100,
   });
 });
+
+test('reports incomplete when the same measured round is absent from every profile', () => {
+  const report = fixture();
+  report.rows = report.rows.filter(row => row.round !== 3);
+  for (const row of report.rows.filter(item => item.round === 6)) {
+    report.rows.push({ ...row, round: 7 });
+  }
+  const result = summarize(report);
+  assert.ok(result.summaries.every(row => row.n === 5 && row.passed === 5));
+  assert.equal(result.complete, false);
+});

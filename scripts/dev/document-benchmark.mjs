@@ -49,10 +49,13 @@ export function summarize(report) {
       latencyMedianChangePct: percentile(paired.map(row => 100 * (row.elapsedMs / fixedByRound.get(row.round).elapsedMs - 1)), .5),
       bitmapMedianChangePct: percentile(paired.map(row => 100 * (row.bitmapBytes / fixedByRound.get(row.round).bitmapBytes - 1)), .5) };
   });
-  const rounds = profiles.map(profile => report.rows.filter(row=>row.profile===profile).map(row=>row.round).sort((a,b)=>a-b).join(','));
+  const roundsAreComplete = profiles.every(profile => {
+    const rounds = report.rows.filter(row => row.profile === profile).map(row => row.round).sort((a, b) => a - b);
+    return rounds.length === fixedByRound.size + 1 && rounds.every((round, index) => round === index + 1);
+  });
   const requiredCases = ['text','scan','mixed','blank','corrupt','empty','locked','page-limit','byte-limit','cancel','invalid-page','invalid-policy','unreadable'];
   const complete = requiredCases.every(name=>names.has(name)) && report.cases.every(c=>c.status==='passed') &&
-    summaries.every(s=>s.n>=5 && s.failed===0) && rounds.every(r=>r===rounds[0]) &&
+    summaries.every(s=>s.n>=5 && s.failed===0) && roundsAreComplete &&
     profiles.every(p=>report.rows.some(r=>r.profile===p && r.warmup && r.status==='passed'));
   return { version: 1, complete, emulator: report.emulator, deviceModel: report.deviceModel, sdkInt: report.sdkInt,
     buildVersion: report.buildVersion, totalRamBytes: report.totalRamBytes, fixtureSha256: [...hashes][0] ?? null,
