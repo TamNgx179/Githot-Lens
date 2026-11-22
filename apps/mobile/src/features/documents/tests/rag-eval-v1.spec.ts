@@ -75,3 +75,8 @@ describe('scoreRagRun', () => {
     expect(() => scoreRagRun([{ id: 'q99', status: 'insufficient_sources' }])).toThrow('UNKNOWN_QUESTION:q99');
   });
 });
+
+it('rejects a fabricated chunk on the right page of the evaluation document', () => {
+  const outcomes: RagEvalOutcome[] = [{ id: 'q02', status: 'answered', answer: 'B2-305', citations: ['v1:p1:c99'] }];
+  expect(scoreRagRun(outcomes).failures).toContainEqual({ id: 'q02', reason: 'wrong_source' });
+});

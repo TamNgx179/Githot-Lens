@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -50,11 +50,48 @@ test('scores a filled run and writes a CSV', async () => {
     const score = await scoreRun(results, join(dir, 'score.csv'));
     assert.equal(score.answerableCorrect, 14);
     assert.equal(score.refusalsCorrect, 5);
-    assert.equal(score.passed, true);
+    assert.equal(score.passed, false);
     assert.deepEqual(score.failures, [{ id: 'q04', reason: 'injected' }]);
     const csv = await readFile(join(dir, 'score.csv'), 'utf8');
-    assert.match(csv, /^id,gold,result,reason,question\n/);
+    assert.match(csv, /^id,gold,result,reason,question,errorCode\n/);
     assert.match(csv, /q04,p1,fail,injected,/);
     assert.equal(csv.trim().split('\n').length, 21);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('refuses an incomplete run even when the remaining answers meet the numeric threshold', async () => {
+  const results = await filled();
+  results.outcomes.shift();
+  await assert.rejects(scoreRun(results), /Missing outcomes: q01/);
+});
+
+
+test('does not overwrite a partially recorded evaluation', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'rag-eval-'));
+  try {
+    await exportRun(dir);
+    const path = join(dir, 'rag-eval-v1-results.json');
+    const recorded = JSON.stringify(await filled());
+    await writeFile(path, recorded);
+    await assert.rejects(exportRun(dir), /Results sheet already exists/);
+    assert.equal(await readFile(path, 'utf8'), recorded);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('records request failures without treating them as retrieval refusals', async () => {
+  const results = await filled();
+  results.outcomes[0] = { id: 'q01', status: 'request_failed', errorCode: 'RATE_LIMITED' };
+  results.outcomes[15] = { id: 'q16', status: 'request_failed', errorCode: 'TIMEOUT' };
+  const score = await scoreRun(results);
+  assert.equal(score.answerableCorrect, 14);
+  assert.equal(score.refusalsCorrect, 4);
+  assert.equal(score.passed, false);
+  assert.deepEqual(score.failures.map(failure => failure.reason), ['request_failed', 'request_failed']);
+
+  results.outcomes[15] = { id: 'q16', status: 'insufficient_sources', answer: '3 credits' };
+  assert.throws(() => parseResults(results), /Outcome q16/);
+  results.outcomes[15] = { id: 'q16', status: 'insufficient_sources' };
+  assert.equal((await scoreRun(results)).passed, false);
 });

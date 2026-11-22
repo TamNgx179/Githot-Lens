@@ -1,5 +1,7 @@
 # Đối chiếu công việc Thanh — 26/10/2026
 
+**Cập nhật 22/11/2026:** xem [bàn giao tuần 6–8](thanh-week6-8-handoff.md) để chạy lại test, xuất PDF AC-16, ghi 33 phiên và quay demo. Kết quả nghiệm thu đang chờ được ghi trong bàn giao.
+
 **Cập nhật 14/11/2026 — đổi phạm vi:** nhóm đã bỏ phần đo RAM/pin/nhiệt và benchmark trên điện thoại thật khỏi việc của Thanh. Các mục “ba nhóm máy vật lý”, “đo trên máy thật” bên dưới là lịch sử, không còn là việc chờ. Tuần 5: luồng Tài liệu → Dùng tài liệu → Tạo bản nháp lịch đã ghép vào xác nhận/consent của Tâm trên main (PR #26/#27). Tuần 6: thêm thông báo riêng cho tệp hỏng/giả định dạng/PDF khóa/quá lớn/không đọc được (EN/VI), test tài liệu chèn chỉ dẫn điều khiển AI, test màn 320 dp + chữ 200% + tiếng Việt/Anh + bàn phím (Jest, không phải bằng chứng layout native). Tuần 7: bộ 20 câu hỏi AC-16 và hàm chấm tại [rag-eval-v1.ts](../apps/mobile/src/features/documents/eval/rag-eval-v1.ts); chưa có lượt đo thật với AI. Còn lại cần người thực hiện: 33 phiên dùng thử và video demo.
 
 **CI #28 đã xác định nguyên nhân ngày 03/11:** PR #19 body trống nên fail gate MR; deploy test gặp SIGPIPE exit 141 khi tar dừng trước head. Đã sửa local, regression tái hiện 141 trên script cũ và bộ deploy Linux Node 22 đạt 23/23 trên script sửa. Mô tả PR tiếp theo đã chuẩn bị/validate; chưa commit/push. [Báo cáo CI](ci-run-28-investigation.md).

@@ -23,8 +23,19 @@ const csvCell = value => /[",\n]/.test(String(value)) ? `"${String(value).replac
 export async function exportRun(outDir) {
   const { RAG_EVAL_DOCUMENT, RAG_EVAL_QUESTIONS } = await loadDataset();
   await mkdir(outDir, { recursive: true });
-  // One file per page keeps the page numbers stable when imported as separate pasted pages; the
-  // combined Markdown is for a single paste where the tester then selects all pages.
+  const resultsPath = resolve(outDir, 'rag-eval-v1-results.json');
+  const template = {
+    version: 1, dataset: 'rag-eval-v1', documentVersion: 1,
+    run: { date: '', build: '', apiRevision: '', model: '', tester: '', documentPages: null, notes: '' },
+    outcomes: RAG_EVAL_QUESTIONS.map(question => ({ id: question.id, question: question.question, status: '', answer: '', citations: [] })),
+  };
+  try {
+    await writeFile(resultsPath, `${JSON.stringify(template, null, 2)}\n`, { flag: 'wx' });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error('Results sheet already exists. Choose a new export directory.', { cause: error });
+  }
+  // Markdown is for reading the fixture; use the printed HTML for page-level evaluation.
   const pages = RAG_EVAL_DOCUMENT.pages.map((text, index) => `<!-- page ${index + 1} -->\n${text}`).join('\n\n');
   await writeFile(resolve(outDir, 'rag-eval-v1-document.md'), `# ${RAG_EVAL_DOCUMENT.name}\n\n${pages}\n`);
   // Lens imports pasted text/Markdown as ONE page, which would make every citation page 1. Print this
@@ -39,12 +50,6 @@ export async function exportRun(outDir) {
 ${sheets}
 </body></html>
 `);
-  const template = {
-    version: 1, dataset: 'rag-eval-v1', documentVersion: 1,
-    run: { date: '', build: '', apiRevision: '', model: '', tester: '', documentPages: null, notes: '' },
-    outcomes: RAG_EVAL_QUESTIONS.map(question => ({ id: question.id, question: question.question, status: '', answer: '', citations: [] })),
-  };
-  await writeFile(resolve(outDir, 'rag-eval-v1-results.json'), `${JSON.stringify(template, null, 2)}\n`);
   return { files: ['rag-eval-v1-document.html', 'rag-eval-v1-document.md', 'rag-eval-v1-results.json'], questions: RAG_EVAL_QUESTIONS.length };
 }
 
@@ -56,21 +61,30 @@ export function parseResults(results) {
   }
   if (results.run.documentPages !== 3) throw new Error('run.documentPages must be 3: import the printed 3-page PDF, not pasted text');
   return results.outcomes.map(row => {
-    if (row?.status === 'insufficient_sources') return { id: row.id, status: 'insufficient_sources' };
+    if (row?.status === 'insufficient_sources' && (row.answer === undefined || typeof row.answer === 'string' && !row.answer.trim()) &&
+        (row.citations === undefined || Array.isArray(row.citations) && row.citations.length === 0)) {
+      return { id: row.id, status: 'insufficient_sources' };
+    }
+    if (row?.status === 'request_failed' && typeof row.errorCode === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(row.errorCode)) {
+      return { id: row.id, status: 'request_failed', errorCode: row.errorCode };
+    }
     if (row?.status === 'answered' && typeof row.answer === 'string' && row.answer.trim() && Array.isArray(row.citations) &&
       row.citations.every(id => typeof id === 'string')) return { id: row.id, status: 'answered', answer: row.answer, citations: row.citations };
-    throw new Error(`Outcome ${row?.id ?? '?'}: status must be "answered" (with answer/citations) or "insufficient_sources"`);
+    throw new Error(`Outcome ${row?.id ?? '?'}: invalid status or fields (answered, insufficient_sources, request_failed)`);
   });
 }
 
 export async function scoreRun(results, csvPath) {
   const { RAG_EVAL_QUESTIONS, scoreRagRun } = await loadDataset();
-  const score = scoreRagRun(parseResults(results), RAG_EVAL_QUESTIONS, results.documentVersion ?? 1);
+  const outcomes = parseResults(results);
+  const score = scoreRagRun(outcomes, RAG_EVAL_QUESTIONS, results.documentVersion ?? 1);
+  if (score.missing.length) throw new Error(`Missing outcomes: ${score.missing.join(', ')}`);
   if (csvPath) {
     const failed = new Map(score.failures.map(failure => [failure.id, failure.reason]));
+    const errors = new Map(outcomes.filter(row => row.status === 'request_failed').map(row => [row.id, row.errorCode]));
     const rows = RAG_EVAL_QUESTIONS.map(question => [question.id, question.page === null ? 'out-of-scope' : `p${question.page}`,
-      failed.has(question.id) ? 'fail' : 'pass', failed.get(question.id) ?? '', question.question]);
-    const header = ['id', 'gold', 'result', 'reason', 'question'];
+      failed.has(question.id) ? 'fail' : 'pass', failed.get(question.id) ?? '', question.question, errors.get(question.id) ?? '']);
+    const header = ['id', 'gold', 'result', 'reason', 'question', 'errorCode'];
     await writeFile(csvPath, `${[header, ...rows].map(row => row.map(csvCell).join(',')).join('\n')}\n`);
   }
   return { ...score, run: { ...results.run } };

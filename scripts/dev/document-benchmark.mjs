@@ -36,17 +36,26 @@ export function summarize(report) {
     if (!row.warmup) grouped.get(row.profile).push(row);
   }
   if (hashes.size > 1) fail();
+  const fixedByRound = new Map(grouped.get('fixed')
+    .filter(row => row.status === 'passed').map(row => [row.round, row]));
   const summaries = profiles.map(policyProfile => {
     const rows = grouped.get(policyProfile), passed = rows.filter(row => row.status === 'passed');
+    const paired = passed.filter(row => fixedByRound.has(row.round));
     return { policyProfile, n: rows.length, passed: passed.length, failed: rows.length-passed.length,
       latencyMedianMs: percentile(passed.map(row=>row.elapsedMs), .5), latencyP95Ms: percentile(passed.map(row=>row.elapsedMs), .95),
       bitmapMedianBytes: percentile(passed.map(row=>row.bitmapBytes), .5),
-      sampledMaxPssMedianKb: percentile(passed.map(row=>row.sampledMaxPssKb), .5) };
+      sampledMaxPssMedianKb: percentile(passed.map(row=>row.sampledMaxPssKb), .5),
+      pairedRounds: paired.length,
+      latencyMedianChangePct: percentile(paired.map(row => 100 * (row.elapsedMs / fixedByRound.get(row.round).elapsedMs - 1)), .5),
+      bitmapMedianChangePct: percentile(paired.map(row => 100 * (row.bitmapBytes / fixedByRound.get(row.round).bitmapBytes - 1)), .5) };
   });
-  const rounds = profiles.map(profile => report.rows.filter(row=>row.profile===profile).map(row=>row.round).sort((a,b)=>a-b).join(','));
+  const roundsAreComplete = profiles.every(profile => {
+    const rounds = report.rows.filter(row => row.profile === profile).map(row => row.round).sort((a, b) => a - b);
+    return rounds.length === fixedByRound.size + 1 && rounds.every((round, index) => round === index + 1);
+  });
   const requiredCases = ['text','scan','mixed','blank','corrupt','empty','locked','page-limit','byte-limit','cancel','invalid-page','invalid-policy','unreadable'];
   const complete = requiredCases.every(name=>names.has(name)) && report.cases.every(c=>c.status==='passed') &&
-    summaries.every(s=>s.n>=5 && s.failed===0) && rounds.every(r=>r===rounds[0]) &&
+    summaries.every(s=>s.n>=5 && s.failed===0) && roundsAreComplete &&
     profiles.every(p=>report.rows.some(r=>r.profile===p && r.warmup && r.status==='passed'));
   return { version: 1, complete, emulator: report.emulator, deviceModel: report.deviceModel, sdkInt: report.sdkInt,
     buildVersion: report.buildVersion, totalRamBytes: report.totalRamBytes, fixtureSha256: [...hashes][0] ?? null,
@@ -54,7 +63,7 @@ export function summarize(report) {
     pssMeaning: 'sampled process PSS, not true peak or per-task allocation', summaries };
 }
 export function csv(summary) {
-  const keys = ['policyProfile','n','passed','failed','latencyMedianMs','latencyP95Ms','bitmapMedianBytes','sampledMaxPssMedianKb'];
+  const keys = ['policyProfile','n','passed','failed','latencyMedianMs','latencyP95Ms','bitmapMedianBytes','sampledMaxPssMedianKb','pairedRounds','latencyMedianChangePct','bitmapMedianChangePct'];
   const metadata = ['deviceModel','sdkInt','emulator','buildVersion','fixtureSha256'];
   const cell = value => '"'+String(value ?? 'unknown').replaceAll('"','""')+'"';
   return [...metadata,...keys].join(',')+'\n'+summary.summaries.map(row=>[...metadata.map(k=>summary[k]),...keys.map(k=>row[k])].map(cell).join(',')).join('\n')+'\n';

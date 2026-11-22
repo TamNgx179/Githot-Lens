@@ -52,24 +52,35 @@ it('keeps the paste-text dialog inputs and validation usable in Vietnamese', asy
   await waitFor(async () => expect((await setup.documents.list()).map((document) => document.name)).toContain('Ghi chú tiếng Việt'));
 });
 
-it('switches the same Documents screen to English without mixed copy', async () => {
-  mockLanguage = 'en';
+it('changes the language of a mounted Documents screen without losing its selection', async () => {
   const setup = ragUiFixture();
-  await render(wrap(<DocumentsScreen service={setup.documents} ragTools={setup.tools} />));
+  const renderScreen = () => wrap(<DocumentsScreen service={setup.documents} ragTools={setup.tools} />);
+  const view = await render(renderScreen());
   await fireEvent.press(await screen.findByRole('button', { name: 'Lecture notes' }));
-  await fireEvent.press(screen.getByRole('button', { name: 'Use pages' }));
-  expect(screen.getByRole('checkbox', { name: 'Select page 2' })).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Dùng tài liệu' }));
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Trang 2' }));
+  mockLanguage = 'en';
+  await view.rerender(renderScreen());
+  expect(screen.getByRole('checkbox', { name: 'Select page 2', checked: true })).toBeTruthy();
   expect(screen.queryByText('Chưa lưu lựa chọn.')).toBeNull();
 });
 
-it('shows the Vietnamese chat composer on a narrow, large-font screen', async () => {
+it('keeps the typed chat prompt when focusing the composer and switching languages', async () => {
   const service = {
     list: jest.fn(async () => []), read: jest.fn(), subscribe: jest.fn(() => () => {}), cancel: jest.fn(),
   } as unknown as ChatService;
-  await render(wrap(<ChatScreen service={service} />));
+  const renderScreen = () => wrap(<ChatScreen service={service} />);
+  const view = await render(renderScreen());
   await waitFor(() => expect(service.list).toHaveBeenCalled());
-  expect(screen.getByPlaceholderText('Nhắn cho Lens')).toBeTruthy();
-  expect(screen.queryByText('Question')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Công cụ trò chuyện' }));
+  const composer = screen.getByPlaceholderText('Nhắn cho Lens');
+  await fireEvent(composer, 'focus');
+  expect(screen.queryByRole('menu')).toBeNull();
+  await fireEvent.changeText(composer, 'Tóm tắt trang hai giúp tôi.');
+  mockLanguage = 'en';
+  await view.rerender(renderScreen());
+  expect(screen.getByPlaceholderText('Message Lens').props.value).toBe('Tóm tắt trang hai giúp tôi.');
+  expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
 });
 
 describe('chat/documents keyboard and touch-size source invariants (not native layout proof)', () => {

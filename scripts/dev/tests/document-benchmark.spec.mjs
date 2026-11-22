@@ -30,3 +30,30 @@ for (const [name, mutate] of [
   ['failed quality called success',v=>v.rows[1].digitsCorrect=false], ['invented savings',v=>v.batterySavings=25],
   ['duplicate corpus case',v=>v.cases.push(v.cases[0])], ['failed release called success',v=>v.cases[0].released=false],
 ]) test(`rejects ${name}`,()=>{ const value=fixture(); mutate(value); assert.throws(()=>summarize(value),/Invalid/); });
+
+test('compares adaptive with fixed within each successful measured round', () => {
+  const report = fixture();
+  for (const row of report.rows.filter(item => item.profile === 'adaptive-low')) {
+    row.elapsedMs /= 2;
+    row.bitmapBytes *= 2;
+  }
+  report.rows.find(row => row.profile === 'fixed' && row.round === 2).status = 'failed';
+  const summary = summarize(report);
+  assert.equal(summary.complete, false);
+  assert.deepEqual(summary.summaries[1], {
+    policyProfile: 'adaptive-low', n: 5, passed: 5, failed: 0,
+    latencyMedianMs: 15, latencyP95Ms: 25, bitmapMedianBytes: 80000, sampledMaxPssMedianKb: 20000,
+    pairedRounds: 4, latencyMedianChangePct: -50, bitmapMedianChangePct: 100,
+  });
+});
+
+test('reports incomplete when the same measured round is absent from every profile', () => {
+  const report = fixture();
+  report.rows = report.rows.filter(row => row.round !== 3);
+  for (const row of report.rows.filter(item => item.round === 6)) {
+    report.rows.push({ ...row, round: 7 });
+  }
+  const result = summarize(report);
+  assert.ok(result.summaries.every(row => row.n === 5 && row.passed === 5));
+  assert.equal(result.complete, false);
+});
