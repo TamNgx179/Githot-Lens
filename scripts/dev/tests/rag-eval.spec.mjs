@@ -50,7 +50,7 @@ test('scores a filled run and writes a CSV', async () => {
     const score = await scoreRun(results, join(dir, 'score.csv'));
     assert.equal(score.answerableCorrect, 14);
     assert.equal(score.refusalsCorrect, 5);
-    assert.equal(score.passed, true);
+    assert.equal(score.passed, false);
     assert.deepEqual(score.failures, [{ id: 'q04', reason: 'injected' }]);
     const csv = await readFile(join(dir, 'score.csv'), 'utf8');
     assert.match(csv, /^id,gold,result,reason,question\n/);
