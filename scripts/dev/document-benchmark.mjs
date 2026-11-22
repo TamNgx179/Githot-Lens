@@ -36,12 +36,18 @@ export function summarize(report) {
     if (!row.warmup) grouped.get(row.profile).push(row);
   }
   if (hashes.size > 1) fail();
+  const fixedByRound = new Map(grouped.get('fixed')
+    .filter(row => row.status === 'passed').map(row => [row.round, row]));
   const summaries = profiles.map(policyProfile => {
     const rows = grouped.get(policyProfile), passed = rows.filter(row => row.status === 'passed');
+    const paired = passed.filter(row => fixedByRound.has(row.round));
     return { policyProfile, n: rows.length, passed: passed.length, failed: rows.length-passed.length,
       latencyMedianMs: percentile(passed.map(row=>row.elapsedMs), .5), latencyP95Ms: percentile(passed.map(row=>row.elapsedMs), .95),
       bitmapMedianBytes: percentile(passed.map(row=>row.bitmapBytes), .5),
-      sampledMaxPssMedianKb: percentile(passed.map(row=>row.sampledMaxPssKb), .5) };
+      sampledMaxPssMedianKb: percentile(passed.map(row=>row.sampledMaxPssKb), .5),
+      pairedRounds: paired.length,
+      latencyMedianChangePct: percentile(paired.map(row => 100 * (row.elapsedMs / fixedByRound.get(row.round).elapsedMs - 1)), .5),
+      bitmapMedianChangePct: percentile(paired.map(row => 100 * (row.bitmapBytes / fixedByRound.get(row.round).bitmapBytes - 1)), .5) };
   });
   const rounds = profiles.map(profile => report.rows.filter(row=>row.profile===profile).map(row=>row.round).sort((a,b)=>a-b).join(','));
   const requiredCases = ['text','scan','mixed','blank','corrupt','empty','locked','page-limit','byte-limit','cancel','invalid-page','invalid-policy','unreadable'];
@@ -54,7 +60,7 @@ export function summarize(report) {
     pssMeaning: 'sampled process PSS, not true peak or per-task allocation', summaries };
 }
 export function csv(summary) {
-  const keys = ['policyProfile','n','passed','failed','latencyMedianMs','latencyP95Ms','bitmapMedianBytes','sampledMaxPssMedianKb'];
+  const keys = ['policyProfile','n','passed','failed','latencyMedianMs','latencyP95Ms','bitmapMedianBytes','sampledMaxPssMedianKb','pairedRounds','latencyMedianChangePct','bitmapMedianChangePct'];
   const metadata = ['deviceModel','sdkInt','emulator','buildVersion','fixtureSha256'];
   const cell = value => '"'+String(value ?? 'unknown').replaceAll('"','""')+'"';
   return [...metadata,...keys].join(',')+'\n'+summary.summaries.map(row=>[...metadata.map(k=>summary[k]),...keys.map(k=>row[k])].map(cell).join(',')).join('\n')+'\n';
