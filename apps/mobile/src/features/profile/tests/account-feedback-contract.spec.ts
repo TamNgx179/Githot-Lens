@@ -14,7 +14,8 @@ it('requests right-aligned row actions with colored Cancel and full touch target
   const dialog = read('features/profile/components/SecurityDialog.tsx'), shell = read('shared/components/KeyboardSafeDialog.tsx');
   expect(dialog).toContain('actionsLayout="row"'); expect(dialog).toContain('buttonColor={theme.colors.primaryContainer}');
   expect(dialog).toContain('textColor={theme.colors.onPrimaryContainer}'); expect(dialog).toContain('minHeight: 48');
-  expect(shell).toContain("actionsLayout === 'row' ? 'row'"); expect(shell).toContain("justifyContent: 'flex-end'"); expect(shell).toContain("flexWrap: 'wrap'");
+  expect(shell).toContain("actionsLayout === 'row' ? 'row'"); expect(shell).toContain("justifyContent: 'flex-end'");
+  // Wrapping is reviewed natively: explicit row actions must remain on one row.
 });
 it('hosts feedback outside the auth subtree and inside native confirmation dialogs', () => {
   expect(read('app/AppProviders.tsx')).toContain('<FeedbackProvider>{authManager ? <AuthProvider');

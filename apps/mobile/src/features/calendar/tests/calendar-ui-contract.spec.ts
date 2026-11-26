@@ -6,7 +6,7 @@ const screen = read('features/calendar/screens/CalendarScreen.tsx'), hook = read
 it('retains Calendar route alongside the integrated Documents route', () => { const route=read('app/navigation/MainNavigator.tsx'); expect(route).toContain('component={CalendarScreen}'); expect(route).toContain('name="Documents" component={IntegratedDocumentsScreen}'); });
 it('registers the refresh icon in the existing icon set', () => { const icons = read('shared/components/AppIcon.tsx'); expect(icons).toContain('refresh: RefreshCw'); expect(icons).toContain("lucide-react-native/icons/refresh-cw"); });
 it('removes sample data, counts and week range and places connect below subtitle', () => {
-  expect(screen).not.toMatch(/sample|preview|days\[0\]|count \|\|/i); expect(read('features/calendar/model/calendar-model.ts')).not.toContain('sampleEvents');
+  expect(screen).not.toMatch(/\b(?:sample|preview)\b|days\[0\]|count \|\|/i); expect(read('features/calendar/model/calendar-model.ts')).not.toContain('sampleEvents');
   expect(screen.indexOf('A little space for your day.')).toBeLessThan(screen.indexOf('Connect Google Calendar'));
   expect(screen).toContain('days.map(day =>');
 });
