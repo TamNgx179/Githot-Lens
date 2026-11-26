@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
-import { ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text as NativeText, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text as NativeText, TextInput, View } from 'react-native';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { translateAuth } from '../../../shared/preferences/auth-copy';
 import { Checkbox, useTheme } from 'react-native-paper';
@@ -239,19 +239,10 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
     <ScrollView ref={scroll} onScroll={event => { scrollOffset.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={32}
       onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; revealField(); }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator>
     {layout.heroHeight > 0 && <View style={[styles.hero, { height: layout.heroHeight }]}>
-      <View style={styles.brandRow}>
-        <Image
-          source={require('../../../../assets/auth/githot-lens-logo.png')}
-          style={styles.brandLogo}
-          resizeMode="contain"
-          accessible
-          accessibilityLabel="Githot Lens"
-        />
-      </View>
       <View style={styles.art}><LensIllustration fullBleed/></View>
     </View>}
     <View onLayout={event => { formTop.current = event.nativeEvent.layout.y; revealField(); }} style={[styles.sheet, styles.form, surfaceDepth(theme.dark, 'dialog'), { paddingHorizontal: layout.gutter, paddingTop: layout.compact ? 12 : 28, paddingBottom: layout.compact ? 12 : 36, marginTop: -24 }, theme.dark && { backgroundColor: theme.colors.surface }]}>
-      {!['login', 'register', 'account'].includes(mode) && <Pressable disabled={locked} accessibilityRole="button" accessibilityLabel="Go back" onPress={() => { changeMode(profile ? 'account' : 'login'); onActionHandled?.(); }} style={styles.back}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><AppIcon name="arrow-left" size={18} color="#C14B12"/><Text style={styles.link}>Back</Text></View></Pressable>}
+      {!['login', 'register', 'account'].includes(mode) && <Pressable disabled={locked} accessibilityRole="button" accessibilityLabel="Go back" onPress={() => { changeMode(profile ? 'account' : 'login'); onActionHandled?.(); }} style={styles.back}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><AppIcon name="arrow-left" size={26} color="#C14B12"/><Text style={[styles.link, { fontSize: 17 }]}>Back</Text></View></Pressable>}
       <Text accessibilityRole="header" style={[styles.title, layout.compact && { fontSize: 22, lineHeight: 29, marginBottom: 10 }]}>{copy[mode][0]}</Text>
       {copy[mode][1] !== '' && <Text style={styles.subtitle}>{copy[mode][1]}</Text>}
       {sessionStatus === 'preview' && <Text style={styles.info}>Preview mode · Mobile API is not configured.</Text>}
@@ -288,8 +279,6 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
 }
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#ffe1c7' }, page: { flex: 1, width: '100%', maxWidth: 540, alignSelf: 'center' }, hero: { backgroundColor: '#ffc391' },
-  brandRow: { position: 'absolute', top: 16, left: 20, zIndex: 1 },
-  brandLogo: { width: 144, height: 48 },
   art: { flex: 1 }, sheet: { flexGrow: 1, flexShrink: 0, backgroundColor: '#fff', borderTopLeftRadius: 30, borderTopRightRadius: 30 }, form: { paddingHorizontal: 24, paddingTop: 28, paddingBottom: 36, flexGrow: 1 },
   title: { fontSize: 23, fontWeight: '700', letterSpacing: -.6, color: '#292725', lineHeight: 30, marginBottom: 18 }, subtitle: { fontSize: 14, lineHeight: 21, color: '#7b6b5e', marginTop: -14, marginBottom: 20 },
   field: { marginBottom: 10 }, label: { fontSize: 12, fontWeight: '700', color: '#5e4f43', marginBottom: 8 }, inputRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#f4f3f1', backgroundColor: '#f4f3f1', borderRadius: 18 }, fieldIcon: { paddingLeft: 17, paddingRight: 10 }, input: { flex: 1, minWidth: 0, fontSize: 14, color: '#382a23', paddingRight: 12, paddingVertical: 10 }, eye: { minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center' },

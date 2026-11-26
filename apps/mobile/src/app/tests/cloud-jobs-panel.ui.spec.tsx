@@ -41,7 +41,7 @@ it('keeps job cards out of the compact Documents layout until requested', async 
   await fireEvent.press(screen.getByRole('button', { name: 'Notes 0, Calendar proposals, Could not complete' }));
   expect(screen.getByText('Could not complete')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Delete server copy' })).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
   expect(screen.queryByText('Notes 0')).toBeNull();
 });
 it('shows two recent sources and pages a full list without raw IDs/stages', async () => {
@@ -53,7 +53,7 @@ it('shows two recent sources and pages a full list without raw IDs/stages', asyn
   await screen.findByText('Notes 19'); expect(screen.queryByText('Notes 20')).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Show more' }));
   await screen.findByText('Notes 22');
-  await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
   expect(screen.queryByText('Notes 22')).toBeNull(); expect(api.result).not.toHaveBeenCalled();
 });
 it('preserves cached status on offline refresh and offers explicit recovery without submitting', async () => {
@@ -81,7 +81,7 @@ it('opens a known pushed job after status read but never opens its result automa
   expect(runtime.refresh).toHaveBeenCalledWith(refs[0], true); expect(api.result).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Review extracted drafts' }));
   await waitFor(() => expect(api.result).toHaveBeenCalledTimes(1));
-  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
 });
 it('refuses unknown pushed jobs and missing source names fall back without leaking identifiers', async () => {
   mockPush.target = { jobId: 'foreign', seq: 2 }; features.documents.read.mockRejectedValue(new Error('missing'));
@@ -119,7 +119,7 @@ it('keeps the focused target/source and controls accessible on a narrow large-fo
   jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({ width: 320, height: 640, scale: 1, fontScale: 2 });
   refs = Array.from({ length: 25 }, (_, i) => row(i)); mockPush.target = { jobId: 'job-24', seq: 3 };
   await show(true); await screen.findByText('Notes 24');
-  await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
   await fireEvent.press(screen.getByRole('button', { name: 'View all requests (25)' }));
   await screen.findByText('Notes 24'); expect(screen.getByRole('button', { name: 'Show more' })).toBeTruthy();
   expect(api.result).not.toHaveBeenCalled();

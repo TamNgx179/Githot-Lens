@@ -118,17 +118,18 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
         onPress={() => void mark(`notifications/inbox/${encodeURIComponent(item.id)}/read`, item)}
         style={({ pressed }) => ({ ...surfaceDepth(dark, pressed ? 'field' : 'card'),
           minHeight: 88, padding: 16, borderRadius: 24, flexDirection: 'row', alignItems: 'center', gap: 12,
-          opacity: pressed ? .85 : 1, backgroundColor: colors.surface })}>
+          opacity: pressed ? .85 : 1, backgroundColor: item.read ? colors.surface : '#334155' })}>
         <View style={{ ...surfaceDepth(dark, 'control'), width: 44, height: 44, borderRadius: 16,
           backgroundColor: item.read ? colors.surfaceVariant : colors.primaryContainer, alignItems: 'center', justifyContent: 'center' }}>
           <Icon source="file-document-outline" size={23} color={item.read ? colors.onSurfaceVariant : colors.primary} />
         </View>
         <View style={{ flex: 1, gap: 6 }}>
-          <Text variant="titleSmall" style={{ fontWeight: item.read ? '400' : '700' }}>{t('Document result ready', 'Kết quả tài liệu đã sẵn sàng')}</Text>
-          <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>{new Date(item.createdAt).toLocaleString(t('en-US', 'vi-VN'), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</Text>
+          <Text variant="titleSmall" style={{ fontWeight: item.read ? '400' : '700', color: item.read ? colors.onSurface : '#FFFFFF' }}>{t('Document result ready', 'Kết quả tài liệu đã sẵn sàng')}</Text>
+          <Text variant="bodySmall" style={{ color: item.read ? colors.onSurfaceVariant : '#E2E8F0' }}>{new Date(item.createdAt).toLocaleString(t('en-US', 'vi-VN'), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</Text>
+          <Text variant="labelSmall" style={{ color: item.read ? colors.onSurfaceVariant : '#FFDBB8' }}>{item.read ? t('Read', 'Đã đọc') : t('Unread', 'Chưa đọc')}</Text>
         </View>
-        {!item.read && <View accessible={false} style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary }} />}
-        <Icon source="chevron-right" size={18} color={colors.onSurfaceVariant} />
+        {!item.read && <View accessible={false} style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#FFDBB8' }} />}
+        <Icon source="chevron-right" size={18} color={item.read ? colors.onSurfaceVariant : '#E2E8F0'} />
       </Pressable>)}
       {current?.next && <Button mode="outlined" disabled={busy} onPress={() => void load(current.next!)}>{t('Load more', 'Xem thêm')}</Button>}
   </ScrollView>;
