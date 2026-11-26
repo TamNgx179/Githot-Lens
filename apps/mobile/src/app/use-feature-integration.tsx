@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState } from 'react-native';
-import { Checkbox, Text } from 'react-native-paper';
+import { AppState, Pressable, View } from 'react-native';
+import { Checkbox, Text, useTheme } from 'react-native-paper';
 import { Button } from '../shared/components/DepthControls';
 import { fetch as expoFetch } from 'expo/fetch';
 import { File } from 'expo-file-system';
@@ -27,11 +27,11 @@ import { cloudUploadBytes } from './cloud-upload-input';
 import { createReportsApi, type ReportFetch } from '../features/reports/api/reports.api';
 
 const sha256 = (text: string) => digestStringAsync(CryptoDigestAlgorithm.SHA256, text);
-type Disclosure = { title: string; text: string; demoRequired: boolean; resolve(accepted: boolean): void };
+type Disclosure = { title: string; text: string; demoRequired: boolean; calendar?: { provider: string; timezone: string; selectedText: string }; resolve(accepted: boolean): void };
 
 /** Root-only composition: shared status/upload runtime and explicit per-request consent. */
 export function useFeatureIntegration(features: LocalFeatures | null) {
-  const { manager } = useAuth(), { t } = usePreferences(), feedback = useFeedback();
+  const { manager } = useAuth(), { t } = usePreferences(), feedback = useFeedback(), theme = useTheme();
   const [ragSelection, setRagSelection] = useState<ReadyDocumentSelection | null>(null);
   const [openPage, setOpenPage] = useState<(ChatRagSelection & { page: number }) | null>(null);
   const [calendarReview, setCalendarReview] = useState<CalendarEditorRequest | null>(null);
@@ -114,7 +114,8 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
       const zone = appTimezone();
       const text = await calendarDocumentEnvelope(content, sha256, cap.provider);
       const accepted = await ask({ title: t('Extract calendar drafts', 'Trích bản nháp lịch'), demoRequired: true,
-        text: `${cap.provider.id} · ${cap.provider.model}\n${t('App time zone', 'Múi giờ app')}: ${zone}\n${t('Selected text goes to Lens and this AI provider to propose up to 5 events. Uses one cloud job. No events are saved automatically. Check every date/time and coverage.', 'Văn bản được gửi tới Lens và nhà cung cấp AI này để đề xuất tối đa 5 sự kiện. Dùng một lượt cloud. Không tự lưu lịch. Cần kiểm tra từng ngày giờ và độ đầy đủ.')}\n${content.text}` });
+        calendar: { provider: `${cap.provider.id} / ${cap.provider.model}`, timezone: zone, selectedText: content.text },
+        text: t('Lens sends the selected text to this AI provider to suggest up to 5 events, using one cloud job. Review the dates and times before saving. Nothing is saved automatically.', 'Lens gửi nội dung đã chọn tới AI bên dưới để đề xuất tối đa 5 sự kiện, dùng một lượt xử lý cloud. Bạn cần kiểm tra ngày giờ và xác nhận trước khi lưu.') });
       if (!accepted || !features.isCurrent()) return;
       if (appTimezone() !== zone) throw new Error('CALENDAR_TIMEZONE_CHANGED');
       const latest = await features.documents.select(content.documentId, content.version, content.pages.map(p => p.page));
@@ -137,11 +138,25 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
       }
     } catch { if (features?.isCurrent()) feedback.show(t('Cannot send calendar extraction. Your local document is unchanged.', 'Chưa gửi được yêu cầu trích lịch. Tài liệu local vẫn được giữ nguyên.'), 'error'); }
   }, [features, integration, ask, unavailable, t, feedback]);
-  const consentDialog = <KeyboardSafeDialog visible={!!disclosure} busy={false} onClose={() => settle(false)} actions={<>
+  const consentDialog = <KeyboardSafeDialog visible={!!disclosure} busy={false} onClose={() => settle(false)} actionsLayout={disclosure?.calendar ? 'row' : 'adaptive'} actions={<>
     <Button onPress={() => settle(false)}>{t('Cancel', 'Hủy')}</Button>
-    <Button mode="contained" disabled={!!disclosure?.demoRequired && !demo} onPress={() => settle(true)}>{t('Agree and send', 'Đồng ý và gửi')}</Button>
-  </>}><Text variant="titleLarge">{disclosure?.title}</Text><Text selectable>{disclosure?.text}</Text>
-    {disclosure?.demoRequired && <Checkbox.Item label={t('All content/history is public or synthetic; no private data', 'Toàn bộ nội dung/lịch sử là công khai hoặc giả lập, không có dữ liệu riêng tư')} status={demo ? 'checked' : 'unchecked'} onPress={() => setDemo(!demo)} />}
+    <Button mode="contained" accessibilityLabel={t('Agree and send', 'Đồng ý và gửi')} style={{ flexShrink: 1 }} disabled={!!disclosure?.demoRequired && !demo} onPress={() => settle(true)}>{disclosure?.calendar ? t('Send to AI', 'Gửi AI') : t('Agree and send', 'Đồng ý và gửi')}</Button>
+  </>}><Text variant="titleLarge" accessibilityRole="header" style={{ fontWeight: '700' }}>{disclosure?.title}</Text>
+    {disclosure?.calendar && <View style={{ gap: 6 }}>
+      <Text style={{ fontSize: 13, color: theme.colors.onSurfaceVariant }}>{t('AI provider', 'AI xử lý')}</Text>
+      <Text style={{ fontSize: 14, fontWeight: '600' }}>{disclosure.calendar.provider}</Text>
+      <Text style={{ fontSize: 13, color: theme.colors.onSurfaceVariant }}>{t('App time zone', 'Múi giờ app')}: {disclosure.calendar.timezone}</Text>
+    </View>}
+    <Text selectable style={{ fontSize: 14, lineHeight: 21 }}>{disclosure?.text}</Text>
+    {disclosure?.calendar && <View style={{ padding: 12, gap: 6, borderRadius: 12, borderWidth: 1, borderColor: theme.colors.outlineVariant }}>
+      <Text style={{ fontSize: 13, color: theme.colors.onSurfaceVariant, fontWeight: '600' }}>{t('Selected text', 'Nội dung đã chọn')}</Text>
+      <Text selectable style={{ fontSize: 14, lineHeight: 21 }}>{disclosure.calendar.selectedText}</Text>
+    </View>}
+    {disclosure?.demoRequired && <Pressable accessibilityRole="checkbox" accessibilityLabel={t('All content/history is public or synthetic; no private data', 'Toàn bộ nội dung/lịch sử là công khai hoặc giả lập, không có dữ liệu riêng tư')}
+      accessibilityState={{ checked: demo }} onPress={() => setDemo(!demo)} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, minHeight: 48 }}>
+      <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessible={false}><Checkbox status={demo ? 'checked' : 'unchecked'} /></View>
+      <Text style={{ flex: 1, paddingTop: 6, fontSize: 14, lineHeight: 21 }}>{t('All content/history is public or synthetic; no private data', 'Toàn bộ nội dung/lịch sử là công khai hoặc giả lập, không có dữ liệu riêng tư')}</Text>
+    </Pressable>}
   </KeyboardSafeDialog>;
   return { integration, requestConsent, requestIndexConsent, requestCalendarDocument,
     uploadingCalendarDocumentId: calendarUpload?.owner === features ? calendarUpload?.documentId : undefined,

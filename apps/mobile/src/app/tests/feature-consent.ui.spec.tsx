@@ -88,6 +88,16 @@ it('calendar extraction requires its own exact-text provider disclosure and canc
   await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
   expect(mockFetch.mock.calls.every(([, init]) => init.method === 'GET')).toBe(true);
 });
+it('groups calendar extraction metadata and selected text separately from acknowledgement', async () => {
+  cap.calendarDraft = true; cap.provider = { id: 'gemini', model: 'test', blocked: false };
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Request calendar extraction' }));
+  await screen.findByText('Extract calendar drafts');
+  expect(screen.getByText('Selected text')).toBeTruthy();
+  expect(screen.getByText('gemini / test')).toBeTruthy();
+  expect(screen.getByText('Public meeting text')).toBeTruthy();
+  expect(screen.getByRole('checkbox', { name: 'All content/history is public or synthetic; no private data' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Agree and send' })).toBeDisabled();
+});
 it('does not request index consent or upload when only another cloud purpose is ready', async () => {
   cap.ragIndex = true;
   mockFetch.mockImplementation(async (url: string) => ({ ok: true, status: 200, json: async () => url.endsWith('/document-jobs/capabilities')

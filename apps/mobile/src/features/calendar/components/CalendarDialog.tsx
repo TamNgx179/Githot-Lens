@@ -1,6 +1,6 @@
 import { surfaceDepth } from '../../../shared/components/surface-depth';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, KeyboardAvoidingView, Modal, Pressable, ScrollView, View } from 'react-native';
+import { AccessibilityInfo, KeyboardAvoidingView, Modal, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { ActivityIndicator, Text, useTheme } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
@@ -9,6 +9,9 @@ import { FeedbackNotice } from '../../../shared/feedback/FeedbackProvider';
 /** Pad only actual IME overlap, including edge-to-edge Android modal windows. */
 export function CalendarDialog({ children, actions, overlay, onOverlayClose, onClose, savingLabel, revealBottom = false }: { children: ReactNode; actions?: ReactNode; overlay?: ReactNode; onOverlayClose?: () => void; onClose: () => void; savingLabel?: string; revealBottom?: boolean }) {
   const theme = useTheme(), insets = useSafeAreaInsets(), { t } = usePreferences();
+  const { height } = useWindowDimensions();
+  const [availableHeight, setAvailableHeight] = useState<number | null>(null);
+  const viewportHeight = Math.max(1, Math.min(height - insets.top - insets.bottom - 16, availableHeight ?? height));
   const [reduceMotion, setReduceMotion] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   useEffect(() => {
@@ -28,12 +31,13 @@ export function CalendarDialog({ children, actions, overlay, onOverlayClose, onC
       <Pressable accessible={false} onPress={dismiss} style={{ position: 'absolute', inset: 0 }} />
       <KeyboardAvoidingView behavior="padding"
         style={{ flex: 1, justifyContent: 'center', paddingTop: insets.top + 8, paddingBottom: insets.bottom + 8, paddingHorizontal: 8 }} pointerEvents="box-none">
-        <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 480, alignSelf: 'center', maxHeight: '100%', flexShrink: 1,
+        <View onLayout={event => setAvailableHeight(Math.round(event.nativeEvent.layout.height))} style={{ flex: 1, width: '100%', justifyContent: 'center' }}>
+        <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 480, alignSelf: 'center', maxHeight: viewportHeight, flexShrink: 1,
           borderRadius: 24, ...surfaceDepth(theme.dark, 'dialog'), backgroundColor: theme.colors.surface }}>
-          <View pointerEvents={savingLabel || overlay ? 'none' : 'auto'} accessibilityElementsHidden={Boolean(savingLabel || overlay)} importantForAccessibility={savingLabel || overlay ? 'no-hide-descendants' : 'auto'} style={{ flexShrink: 1 }}>
+          <View pointerEvents={savingLabel || overlay ? 'none' : 'auto'} accessibilityElementsHidden={Boolean(savingLabel || overlay)} importantForAccessibility={savingLabel || overlay ? 'no-hide-descendants' : 'auto'} style={{ flexShrink: 1, minHeight: 0, borderRadius: 24, overflow: 'hidden' }}>
           <ScrollView ref={scrollRef} onContentSizeChange={() => { if (revealBottom) scrollRef.current?.scrollToEnd({ animated: false }); }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flexShrink: 1 }}
-            contentContainerStyle={{ padding: 12, gap: 14 }}>{children}</ScrollView>
-          {actions && <View style={{ padding: 12, gap: 8, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end' }}>{actions}</View>}
+            contentContainerStyle={{ padding: 12, paddingBottom: 20, gap: 14 }}>{children}</ScrollView>
+          {actions && <View style={{ padding: 12, flexShrink: 0, gap: 8, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end' }}>{actions}</View>}
           </View>
           {overlay && !savingLabel && <View accessibilityViewIsModal style={{ position: 'absolute', inset: 0, borderRadius: 24, justifyContent: 'center', padding: 12 }}>
             <Pressable accessibilityRole="button" accessibilityLabel={t('Dismiss event colors', 'Đóng bảng màu')} onPress={onOverlayClose} style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.18)', borderRadius: 24 }} />
@@ -45,6 +49,7 @@ export function CalendarDialog({ children, actions, overlay, onOverlayClose, onC
             <ActivityIndicator animating={!reduceMotion} hidesWhenStopped={false} size="large" color={theme.colors.primary} accessibilityLabel={savingLabel} />
             <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', color: theme.colors.onSurface, fontWeight: '600' }}>{savingLabel}</Text>
           </View>}
+        </View>
         </View>
       </KeyboardAvoidingView>
       <FeedbackNotice />

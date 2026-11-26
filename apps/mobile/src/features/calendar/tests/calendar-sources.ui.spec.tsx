@@ -48,6 +48,106 @@ it('opens a chatbot proposal as editable calendar review without creating an eve
   expect(screen.getByRole('button', { name: 'Confirm and create' })).toBeTruthy(); expect(consumed).toHaveBeenCalled();
   expect(mockGoogle.submit).not.toHaveBeenCalled(); expect(mockDevice.submit).not.toHaveBeenCalled();
 });
+it('requires a calendar connection before consuming an external document draft', async () => {
+  const previous = mockGoogle.status, consumed = jest.fn();
+  const review = { source: 'document' as const, requestId: '8ff68d83-3448-412b-8cb8-d1a01bbfc2ad',
+    draft: { title: 'Preserved pending draft', date: '2026-12-02', endDate: '2026-12-02', start: '09:00', end: '10:00' } };
+  try {
+    mockGoogle.status = { status: 'disconnected', configured: true };
+    const tree = () => <PaperProvider settings={{ icon: () => null }}><CalendarScreen externalReview={review} onReviewConsumed={consumed} /></PaperProvider>;
+    const view = await render(tree());
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    expect(within(screen.getByLabelText('Calendar dialog')).getByText('Choose calendar')).toBeTruthy();
+    expect(consumed).not.toHaveBeenCalled();
+    expect(mockGoogle.submit).not.toHaveBeenCalled(); expect(mockDevice.submit).not.toHaveBeenCalled();
+    mockGoogle.status = previous;
+    await view.rerender(tree());
+    expect(screen.getByLabelText('Title')).toHaveDisplayValue('Preserved pending draft');
+    expect(consumed).toHaveBeenCalledTimes(1);
+  } finally { mockGoogle.status = previous; }
+});
+it('keeps a cancelled connection draft recoverable without reopening the dialog', async () => {
+  mockGoogle.status = { status: 'disconnected', configured: true };
+  const consumed = jest.fn(), review = { source: 'document' as const, requestId: '8ff68d83-3448-412b-8cb8-d1a01bbfc2ad',
+    draft: { title: 'Recover after cancel', date: '', start: '', end: '' } };
+  await render(<PaperProvider settings={{ icon: () => null }}><CalendarScreen externalReview={review} onReviewConsumed={consumed} /></PaperProvider>);
+  await fireEvent(screen.getByLabelText('Calendar dialog'), 'requestClose');
+  expect(screen.queryByLabelText('Calendar dialog')).toBeNull();
+  expect(screen.queryByLabelText('Title')).toBeNull();
+  expect(consumed).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Continue calendar draft' }));
+  expect(within(screen.getByLabelText('Calendar dialog')).getByText('Choose calendar')).toBeTruthy();
+  expect(mockGoogle.submit).not.toHaveBeenCalled();
+});
+it('waits for restoration and does not discard a draft when the initial owner becomes available', async () => {
+  mockGoogle.status = null; mockGoogle.ownerKey = undefined;
+  const consumed = jest.fn(), review = { source: 'document' as const, requestId: '8ff68d83-3448-412b-8cb8-d1a01bbfc2ad',
+    draft: { title: 'Restored owner draft', date: '', start: '', end: '' } };
+  const tree = () => <PaperProvider settings={{ icon: () => null }}><CalendarScreen externalReview={review} onReviewConsumed={consumed} /></PaperProvider>;
+  const view = await render(tree());
+  expect(screen.queryByLabelText('Title')).toBeNull(); expect(consumed).not.toHaveBeenCalled();
+  mockGoogle.ownerKey = 'owner'; mockGoogle.status = { status: 'connected', calendarId: 'google-1', generation: 2 };
+  await view.rerender(tree());
+  expect(screen.getByLabelText('Title')).toHaveDisplayValue('Restored owner draft');
+  expect(consumed).toHaveBeenCalledTimes(1);
+});
+it('drops the old owner pending draft when the signed in owner changes', async () => {
+  mockGoogle.status = { status: 'disconnected', configured: true };
+  const consumed = jest.fn(), review = { source: 'document' as const, requestId: '8ff68d83-3448-412b-8cb8-d1a01bbfc2ad',
+    draft: { title: 'Old owner draft', date: '', start: '', end: '' } };
+  const tree = () => <PaperProvider settings={{ icon: () => null }}><CalendarScreen externalReview={review} onReviewConsumed={consumed} /></PaperProvider>;
+  const view = await render(tree());
+  mockGoogle.ownerKey = 'different-owner'; mockGoogle.status = { status: 'connected', calendarId: 'other-calendar', generation: 3 };
+  await view.rerender(tree());
+  expect(screen.queryByLabelText('Title')).toBeNull();
+  expect(consumed).toHaveBeenCalledTimes(1);
+  expect(mockGoogle.submit).not.toHaveBeenCalled(); expect(mockDevice.submit).not.toHaveBeenCalled();
+});
+it('waits for device restoration and leaves an empty device source pending', async () => {
+  mockInitialSource = 'device'; mockDevice.restored = false;
+  const consumed = jest.fn(), review = { source: 'document' as const, requestId: '8ff68d83-3448-412b-8cb8-d1a01bbfc2ad',
+    draft: { title: 'Device pending', date: '', start: '', end: '' } };
+  const tree = () => <PaperProvider settings={{ icon: () => null }}><CalendarScreen externalReview={review} onReviewConsumed={consumed} /></PaperProvider>;
+  try {
+    const view = await render(tree());
+    expect(screen.queryByLabelText('Title')).toBeNull(); expect(consumed).not.toHaveBeenCalled();
+    mockDevice.restored = true; await view.rerender(tree());
+    expect(within(screen.getByLabelText('Calendar dialog')).getByText('Choose calendar')).toBeTruthy();
+    expect(screen.queryByLabelText('Title')).toBeNull(); expect(consumed).not.toHaveBeenCalled();
+  } finally { mockDevice.restored = true; }
+});
+it('does not consume a device draft from a remembered link without a writable calendar', async () => {
+  mockInitialSource = 'device'; mockDevice.linked = true; mockDevice.bindings = [];
+  const consumed = jest.fn(), review = { source: 'document' as const, requestId: '8ff68d83-3448-412b-8cb8-d1a01bbfc2ad',
+    draft: { title: 'Remembered link draft', date: '', start: '', end: '' } };
+  const tree = () => <PaperProvider settings={{ icon: () => null }}><CalendarScreen externalReview={review} onReviewConsumed={consumed} /></PaperProvider>;
+  try {
+    const view = await render(tree());
+    expect(screen.queryByLabelText('Title')).toBeNull(); expect(consumed).not.toHaveBeenCalled();
+    expect(within(screen.getByLabelText('Calendar dialog')).getByText('Choose calendar')).toBeTruthy();
+    mockDevice.bindings = [{ id: 'writable', identity: 'qa-source', name: 'QA', writable: false }];
+    await view.rerender(tree());
+    expect(screen.queryByLabelText('Title')).toBeNull(); expect(consumed).not.toHaveBeenCalled();
+    mockDevice.bindings = [{ ...mockDevice.bindings[0], writable: true }];
+    await view.rerender(tree());
+    expect(screen.getByLabelText('Title')).toHaveDisplayValue('Remembered link draft');
+    expect(consumed).toHaveBeenCalledTimes(1); expect(mockDevice.submit).not.toHaveBeenCalled();
+  } finally { delete mockDevice.linked; delete mockDevice.bindings; }
+});
+it('closes an editor-only pending draft without opening an unusable device form', async () => {
+  mockInitialSource = 'device'; mockDevice.linked = true; mockDevice.error = 'DEVICE_CALENDAR_PERMISSION_REQUIRED';
+  mockDevice.bindings = [{ id: 'cached', identity: 'qa-source', name: 'QA', writable: true }];
+  const closed = jest.fn(), consumed = jest.fn();
+  try {
+    await render(<PaperProvider settings={{ icon: () => null }}><CalendarScreen editorOnly onEditorClose={closed}
+      onReviewConsumed={consumed} externalReview={{ source: 'document', requestId: '8ff68d83-3448-412b-8cb8-d1a01bbfc2ad',
+        draft: { title: 'Permission revoked draft', date: '', start: '', end: '' } }} /></PaperProvider>);
+    expect(screen.queryByLabelText('Title')).toBeNull(); expect(consumed).not.toHaveBeenCalled();
+    await fireEvent(screen.getByLabelText('Calendar dialog'), 'requestClose');
+    expect(screen.queryByLabelText('Title')).toBeNull(); expect(closed).toHaveBeenCalledTimes(1);
+    expect(mockDevice.submit).not.toHaveBeenCalled();
+  } finally { delete mockDevice.linked; delete mockDevice.bindings; mockDevice.error = null; }
+});
 it('uses the Calendar pickers for a document draft with missing dates', async () => {
   await render(<PaperProvider settings={{ icon: () => null }}><CalendarScreen externalReview={{
     source: 'document', requestId: '8ff68d83-3448-412b-8cb8-d1a01bbfc2ad',

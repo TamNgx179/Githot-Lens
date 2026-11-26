@@ -30,7 +30,7 @@ export function KeyboardSafeDialog({ visible, busy, onClose, children, actions, 
           <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none" contentContainerStyle={{ padding: layout.gutter, gap: 12 }}>
             {children}
           </ScrollView>
-          {actions && <View style={{ padding: 12, gap: 8, flexDirection: actionsLayout === 'row' ? 'row' : layout.compact ? 'column' : 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>{actions}</View>}
+          {actions && <View style={{ padding: 12, gap: 8, flexShrink: 0, flexDirection: actionsLayout === 'row' ? 'row' : layout.compact ? 'column' : 'row', flexWrap: actionsLayout === 'row' ? 'nowrap' : 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>{actions}</View>}
         </View>
       </KeyboardAvoidingView>
       {feedback}
