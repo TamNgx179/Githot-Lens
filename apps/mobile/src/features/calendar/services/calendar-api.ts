@@ -45,9 +45,9 @@ export function createCalendarApi(baseUrl: string) {
 }
 export async function authorizeCalendar(serverClientId: string, accountEmail?: string) {
   if (Platform.OS !== 'android') throw new AuthFailure(503, 'CALENDAR_ANDROID_REQUIRED');
-  const { requireOptionalNativeModule } = await import('expo-modules-core');
+  const { requireOptionalNativeModule } = require('expo-modules-core') as typeof import('expo-modules-core');
   const native = requireOptionalNativeModule<{ authorize(id: string): Promise<{ serverAuthCode: string }>; authorizeAccount?(id: string, email: string): Promise<{ serverAuthCode: string }> }>('LensCalendar');
-  if (!native) throw new AuthFailure(503, 'CALENDAR_NATIVE_REBUILD_REQUIRED');
+  if (typeof native?.authorize !== 'function') throw new AuthFailure(503, 'CALENDAR_NATIVE_REBUILD_REQUIRED');
   if (accountEmail) {
     if (!native.authorizeAccount) throw new AuthFailure(503, 'CALENDAR_NATIVE_REBUILD_REQUIRED');
     return native.authorizeAccount(serverClientId, accountEmail);

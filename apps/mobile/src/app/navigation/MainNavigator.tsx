@@ -28,6 +28,7 @@ import { IntegratedChatScreen, IntegratedDocumentsScreen } from '../IntegratedFe
 import { PushOpenRouter } from '../../features/notifications/services/push-open';
 import { PushTargetProvider, usePushTarget } from '../../features/notifications/PushTargetProvider';
 import { HeaderNotification } from '../../shared/components/ScreenHeader';
+import { BackHeader } from '../../shared/components/BackHeader';
 import { useNotificationInbox } from '../../features/notifications/useNotificationInbox';
 import { useFeedback } from '../../shared/feedback/FeedbackProvider';
 const Tabs = createBottomTabNavigator<MainTabParams>();
@@ -206,6 +207,7 @@ function MainNavigationContent() {
         </Tabs.Navigator>}</Stack.Screen>
         <Stack.Screen name="Notifications" options={({ navigation }) => ({
           headerShown: true,
+          header: () => <BackHeader title={t('Notifications', 'Thông báo')} label={t('Back', 'Quay lại')} onBack={() => navigation.goBack()} />,
           title: t('Notifications', 'Thông báo'),
           headerStyle: { backgroundColor: theme.colors.background },
           headerTintColor: theme.dark ? theme.colors.primary : glossyPrimary,
@@ -214,6 +216,7 @@ function MainNavigationContent() {
         })}>{() => inbox.screen}</Stack.Screen>
         <Stack.Screen name="EditProfile" component={EditProfileScreen} options={({ navigation }) => ({
           headerShown: true,
+          header: () => <BackHeader title={t('Edit profile', 'Sửa hồ sơ')} label={t('Back', 'Quay lại')} onBack={() => navigation.goBack()} />,
           title: t('Edit profile', 'Sửa hồ sơ'),
           headerStyle: { backgroundColor: theme.colors.background },
           headerTintColor: theme.dark ? theme.colors.primary : glossyPrimary,

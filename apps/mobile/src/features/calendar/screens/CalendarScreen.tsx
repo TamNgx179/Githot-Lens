@@ -48,7 +48,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
   const { source, setSource, sourceError, sourceReady } = useCalendarSource();
   const calendar = useCalendar(selected, sourceReady && source === 'google'), device = useDeviceCalendar(selected, sourceReady && source === 'device');
   const primary = theme.colors.primary, muted = theme.colors.onSurfaceVariant;
-  const [pane, setPane] = useState<'form' | 'batch' | 'batchDiscard' | 'date' | 'endDate' | 'color' | 'scope' | 'jump' | 'start' | 'end' | 'detail' | 'delete' | 'sources' | 'googleAccount' | 'add' | 'manage' | 'device' | 'switch' | 'disconnect' | null>(initialDocument ? 'form' : null);
+  const [pane, setPane] = useState<'form' | 'batch' | 'batchDiscard' | 'date' | 'endDate' | 'color' | 'scope' | 'jump' | 'start' | 'end' | 'detail' | 'delete' | 'sources' | 'googleAccount' | 'add' | 'manage' | 'device' | 'switch' | 'disconnect' | null>(null);
   const googleWorking = useRef(false), screenAlive = useRef(true);
   const flowScope = `${device.ownerKey || ''}:${calendar.ownerKey || ''}:${source}`;
   const noticeOwner = `${device.ownerKey || ''}:${calendar.ownerKey || ''}`, noticeOwnerRef = useRef(noticeOwner); noticeOwnerRef.current = noticeOwner;
@@ -119,11 +119,27 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
   const formActive = Boolean(pane && ['form', 'color', 'date', 'endDate', 'start', 'end'].includes(pane));
   const catalogScope = `${requestId}:${device.ownerKey || ''}`;
   const catalogReady = catalogFor === catalogScope;
-  const consumedReview = useRef<CalendarEditorRequest | null>(initialDocument);
+  const connected = source === 'device' ? Boolean(device.linked ?? bindings.length) : calendar.status?.status === 'connected' && Boolean(calendar.status.calendarId);
+  const reviewSourceUsable = connected && (source !== 'device' || !device.error && bindings.some(item => item.writable));
+  const consumedReview = useRef<CalendarEditorRequest | null>(null);
+  const setupReview = useRef<CalendarEditorRequest | null>(null);
+  const pausedReview = useRef<CalendarEditorRequest | null>(null);
+  const reviewOwner = useRef<string | null>(device.ownerKey || calendar.ownerKey ? noticeOwner : null);
   const switchingReview = useRef<CalendarEditorRequest | null>(null);
   useEffect(() => { if (!editorOnly) setPane(null); setCreateTargets({}); setCreateOptions([]); setCatalogFor(''); saveRef.current = null; setSave(null); deleteInput.current = null; }, [device.ownerKey, calendar.ownerKey]);
   useEffect(() => {
     if (!externalReview || externalReview === consumedReview.current || save || batchWriting) return;
+    if (reviewOwner.current !== null && reviewOwner.current !== noticeOwner) {
+      reviewOwner.current = noticeOwner;
+      if (setupReview.current === externalReview) {
+        consumedReview.current = externalReview;
+        setupReview.current = null; pausedReview.current = null; onReviewConsumed?.();
+        return;
+      }
+    }
+    if (device.ownerKey || calendar.ownerKey) reviewOwner.current = noticeOwner;
+    if (setupReview.current !== externalReview) { setupReview.current = externalReview; pausedReview.current = null; }
+    if (pausedReview.current === externalReview) return;
     if ('destination' in externalReview && externalReview.destination) {
       if (!sourceReady) return;
       if (source !== externalReview.destination) {
@@ -133,13 +149,16 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
         return;
       }
     }
+    // A restored source preference alone is not a usable calendar connection.
+    if (!sourceReady || (source === 'device' ? !device.restored : !calendar.status)) return;
+    if (!reviewSourceUsable) { if (!pane) setPane('add'); return; }
     // Apply after owner-reset effects, including first mount. Prefill only; save remains explicit.
     const request = 'source' in externalReview ? externalReview : parseCalendarDraftRequest({ version: externalReview.version, requestId: externalReview.requestId, draft: externalReview.draft });
     consumedReview.current = externalReview;
     setEditing(null); setMutationScope(undefined); setRepeatExpanded(false); setDraftCalendar(null); setCreateTargets({}); setErrors({}); setRequestId(request.requestId);
     setSelected(request.draft.date || today); setDraft({ ...request.draft }); explicitColor.current = false; setPane('form');
     onReviewConsumed?.();
-  }, [externalReview, save, batchWriting, onReviewConsumed, sourceReady, source, setSource]);
+  }, [externalReview, save, batchWriting, onReviewConsumed, sourceReady, source, setSource, device.restored, reviewSourceUsable, noticeOwner, pane]);
   useEffect(() => {
     if (!formActive || !creating || source !== 'device') return;
     let active = true; setCatalogFor(''); setCatalogLoading(true); setCatalogError(false); setCreateOptions([]);
@@ -183,7 +202,6 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
   const createColorReady = !creating || !paletteLoading && !paletteError && readyPalette === paletteScope && Boolean(draft.colorKey && colors.some(color => color.key === draft.colorKey));
   const days = weekDates(selected), agenda = (source === 'device' ? device.events : calendar.events).filter(event => event.allDay ? event.date <= selected && event.endDate > selected : event.date <= selected && (event.endDate > selected || event.endDate === selected && event.end > '00:00' || event.date === selected))
     .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start.localeCompare(b.start));
-  const connected = source === 'device' ? Boolean(device.linked ?? bindings.length) : calendar.status?.status === 'connected' && Boolean(calendar.status.calendarId);
   useEffect(() => { if (connected) void loadColors(); }, [connected, source, device.binding?.id, calendar.status?.calendarId, calendar.status?.generation]);
   const awaitingSource = !sourceReady || (source === 'device' ? !device.restored : !calendar.status);
   const loadingCalendar = awaitingSource ? !syncCode && !activeError : source === 'device' && connected && !updatedAt && !activeError;
@@ -209,9 +227,16 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
       saveRef.current = null; setSave(null); deleteInput.current = null;
     }
     Keyboard.dismiss();
-    if (editorOnly && pane && !['form', 'batch', 'batchDiscard'].includes(pane)) { setPane('form'); return; }
+    if (externalReview && externalReview !== consumedReview.current) pausedReview.current = externalReview;
+    if (editorOnly && reviewSourceUsable && pane && !['form', 'batch', 'batchDiscard'].includes(pane)) { setPane('form'); return; }
     setPane(null);
     if (editorOnly) onEditorClose?.();
+  };
+  const finishConnection = () => {
+    if (externalReview && setupReview.current === externalReview) {
+      pausedReview.current = null;
+      if (consumedReview.current !== externalReview) setPane(null);
+    } else close();
   };
   const finishSave = () => {
     const completed = saveRef.current;
@@ -295,7 +320,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
     try {
       const chosen = selection.source === 'device' ? await device.select(selection.calendar) :
         calendar.status?.status === 'connected' && calendar.status.calendarId === selection.id ? calendar.status : await calendar.select(selection.id);
-      if (chosen && await setSource(selection.source)) { setSelection(null); close(); feedback.show(t('Calendar selected.', 'Đã chọn lịch.')); }
+      if (chosen && await setSource(selection.source)) { setSelection(null); finishConnection(); feedback.show(t('Calendar selected.', 'Đã chọn lịch.')); }
     } finally { setConfirming(false); }
   };
   const openDraft = (event?: CalendarItem, scope?: 'instance' | 'series') => {
@@ -433,6 +458,9 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
     {!editorOnly && <>
     <ScreenHeader title={t('Calendar', 'Lịch')} />
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 12, paddingBottom: 16, gap: 10, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
+      {!pane && externalReview && externalReview !== consumedReview.current && <Button mode="contained-tonal" icon="calendar-outline" onPress={() => { pausedReview.current = null; setPane('add'); }}>
+        {t('Continue calendar draft', 'Tiếp tục bản nháp lịch')}
+      </Button>}
       {awaitingSource ? <View style={{ minHeight: 48, justifyContent: 'center' }}>
         {loadingCalendar && <ActivityIndicator size={20} accessibilityLabel={t('Loading calendar', 'Đang tải lịch')} />}
       </View> : linked ? <View style={{ flexDirection: 'row', gap: 8, alignItems: 'stretch' }}><Pressable accessibilityRole="button" accessibilityLabel={sourceLabel} accessibilityHint={t('Manage or change this calendar', 'Quản lý hoặc thay đổi lịch này')}
@@ -608,7 +636,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
           description={t('Add a calendar in your device Calendar app, then return to Lens.', 'Thêm lịch trong ứng dụng lịch của máy, rồi quay lại Lens.')} />}
         {(device.options.length > 0 || device.busy) && <DeviceCalendarSelection initialViewMode={device.viewMode || 'all'} options={device.options} selected={bindings} destination={device.binding?.id || null} busy={device.busy || confirming} onSave={async (items, destinationId, mode) => {
           setConfirming(true);
-          try { const saved = mode === 'all' ? await device.saveSelection(items, destinationId, 'all') : await device.saveSelection(items, destinationId); if (saved && await setSource('device')) { close(); feedback.show(t('Calendar selected.', 'Đã chọn lịch.')); } }
+          try { const saved = mode === 'all' ? await device.saveSelection(items, destinationId, 'all') : await device.saveSelection(items, destinationId); if (saved && await setSource('device')) { finishConnection(); feedback.show(t('Calendar selected.', 'Đã chọn lịch.')); } }
           finally { setConfirming(false); }
         }} />}
       </>}

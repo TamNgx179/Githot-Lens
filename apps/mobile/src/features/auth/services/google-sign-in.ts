@@ -8,7 +8,8 @@ async function nativeToken(nonce: string) {
   if (!webClientId || !webClientId.endsWith('.apps.googleusercontent.com')) throw new AuthFailure(503, 'GOOGLE_NOT_CONFIGURED');
   // Lazy load so web preview and missing native builds do not crash at app startup.
   let native: typeof import('react-native-nitro-google-signin');
-  try { native = await import('react-native-nitro-google-signin'); }
+  // Keep initialization deferred, without a development-only chunk request.
+  try { native = require('react-native-nitro-google-signin'); }
   catch { throw new AuthFailure(503, 'GOOGLE_NATIVE_UNAVAILABLE'); }
   try {
     native.GoogleOneTapSignIn.configure({ webClientId, nonce, offlineAccess: false, autoSelectOnSignIn: false });

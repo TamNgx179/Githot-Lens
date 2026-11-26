@@ -1,7 +1,7 @@
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { useState } from 'react';
 import { Pressable, Text } from 'react-native';
-import { PaperProvider } from 'react-native-paper';
+import { MD3DarkTheme, MD3LightTheme, PaperProvider } from 'react-native-paper';
 const mockRequest = jest.fn();
 const mockManager = { sessionEpoch: 1, authorized: (request: (token: string) => unknown) => request('synthetic') };
 let mockOwner = 'owner-a';
@@ -33,6 +33,24 @@ function InboxView({ open }: { open: (id: string) => void }) {
 
 const wrap = (open = jest.fn()) => <PaperProvider settings={{ icon: () => null }}><InboxView open={open} /></PaperProvider>;
 const row = (id: string, read = false) => ({ id, jobId: `job-${id}`, createdAt: '2026-11-18T01:00:00Z', read });
+it.each([MD3LightTheme, MD3DarkTheme])('distinguishes unread cards and updates their appearance only after a successful read in theme $dark', async theme => {
+  mockRequest.mockImplementation(async (_path, method) => method === 'POST' ? { unread: 0 }
+    : { items: [row('new'), row('old', true)], unread: 1, next: null });
+  const open = jest.fn();
+  await render(<PaperProvider theme={theme} settings={{ icon: () => null }}><InboxView open={open} /></PaperProvider>);
+  const unread = await screen.findByRole('button', { name: 'Document result ready, unread' });
+  const read = screen.getByRole('button', { name: 'Document result ready, read' });
+  expect(unread).toHaveStyle({ backgroundColor: '#334155' });
+  expect(read).toHaveStyle({ backgroundColor: theme.colors.surface });
+  expect(screen.getByText('Unread')).toHaveStyle({ color: '#FFDBB8' });
+  expect(screen.getByText('Read')).toBeTruthy();
+  await waitFor(() => expect(unread).toBeEnabled());
+  await fireEvent.press(unread);
+  await waitFor(() => expect(open).toHaveBeenCalledWith('job-new'));
+  expect(screen.queryByText('Unread')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Notifications, 1 unread' })).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'Document result ready, read' })).toHaveLength(2);
+});
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>(accept => { resolve = accept; });

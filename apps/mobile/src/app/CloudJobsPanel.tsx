@@ -16,7 +16,7 @@ import { CloudJobRuntime, type CloudReference } from '../features/document-jobs/
 import { usePreferences } from '../shared/preferences/PreferencesProvider';
 import { useFeedback } from '../shared/feedback/FeedbackProvider';
 import { KeyboardSafeDialog } from '../shared/components/KeyboardSafeDialog';
-import { ScreenHeader } from '../shared/components/ScreenHeader';
+import { BackHeader } from '../shared/components/BackHeader';
 import { ListLoading } from '../shared/components/ListLoading';
 import { DocumentProcessingIndicator } from '../features/documents/components/DocumentProcessingIndicator';
 import type { LocalFeatures } from './local-feature-runtime';
@@ -307,9 +307,7 @@ export function CloudJobsPanel({ features, shared, compact = false, inlineHistor
       <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }} accessibilityViewIsModal>
         <View style={{ flex: 1 }} accessibilityElementsHidden={!!review}
           importantForAccessibility={review ? 'no-hide-descendants' : 'auto'}>
-        <ScreenHeader title={historyTitle}
-          leading={<IconButton icon="arrow-left" style={{ margin: 0, width: 48, height: 48 }}
-            accessibilityLabel={t('Close', 'Đóng')} onPress={() => setOpen(false)} />}
+        <BackHeader title={historyTitle} label={t('Back', 'Quay lại')} onBack={() => setOpen(false)} safeTop={false}
           trailing={manualRefreshing
             ? <DocumentProcessingIndicator compact label={t('Refreshing history', 'Đang làm mới lịch sử')} />
             : <IconButton icon="refresh" style={{ margin: 0, width: 48, height: 48 }}
