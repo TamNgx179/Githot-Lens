@@ -1,4 +1,4 @@
-# Bàn giao phần việc Week 6 của Tâm
+# Bàn giao Week 6 và nghiệm thu Week 7 của Tâm
 
 **Ngày cập nhật:** 19/11/2026
 
@@ -134,3 +134,41 @@ Nghiệm thu trên Android Studio API36, APK `com.githotlens.app` 0.1.1/code2, S
 Để kiểm lại, chạy `node --test scripts/dev/tests/local-calendar-reminder.spec.mjs` và các task Gradle `:lens-calendar:testDebugUnitTest`, `:lens-calendar:connectedDebugAndroidTest` trong project Android đã sinh. Runner native dùng lịch LOCAL thử riêng tên `Lens Week7 QA` và dọn các sự kiện do chính nó tạo. Kiểm thông báo đến giờ cần một mẫu mới, quyền thông báo/kênh nhắc được bật và app chạy nền.
 
 Giới hạn: chưa đo máy thật/OEM, force-stop hoặc mọi biến thể lịch lặp/cả ngày. Thiết kế nhận tín hiệu Calendar Provider, không bảo đảm khi hệ thống đã chặn ứng dụng hoặc kênh thông báo. Sự kiện cũ không có metadata sở hữu được đăng ký khi người dùng lưu lại qua Lens, không tự quét nhận các sự kiện khác trên thiết bị. Lượt này chốt bản sửa nhắc LOCAL, không thay thế bộ 20 ca AI/worker hoặc 30 phiên sử dụng của Week7; chữ ký debug không phải chữ ký phát hành AAB.
+
+
+## 8. Nghiệm thu bổ sung ngày 27/11/2026
+
+Nhắc LOCAL dùng AlarmManager và danh mục sự kiện Lens đã ghi nhận, độc lập với CalendarAlerts. Bộ kiểm tra đọc lại sự kiện, instance và lời nhắc trước khi thông báo, chống trùng, cập nhật khi sửa/tắt/xóa hoặc xóa owner. Reboot, thay giờ/múi giờ và cập nhật package kích hoạt đối chiếu lại. Quyền báo thức chính xác được giải thích tại form nhắc LOCAL; thiếu quyền vẫn cho lưu nhưng hiển thị giới hạn, không hứa thông báo đúng giờ. Google tiếp tục do ứng dụng lịch phụ trách.
+
+Đã sửa lỗi danh sách lịch thay đổi nền làm mất kết quả chọn nguồn đang tải. Popup trích bản nháp bỏ tiêu đề “AI xử lý”, rút gọn giải thích và chia riêng thông tin gửi, nội dung chọn, xác nhận. Văn bản dài có mở rộng/thu gọn; chưa tick không gửi, hủy không tạo tác vụ. Hai nút nằm ngang bên phải.
+
+### Kết quả thực thi
+
+- APK debug chính `com.githotlens.app` 0.1.1/code2, SHA-256 `F216CF53DE58AACFC9F8ABBD293C5150A0DB63CF2C952D5F206D82D989DE0F05`, Android Studio API36. JavaScript phục vụ từ nhánh sửa hiện tại qua Metro; popup được chỉnh trong đợt kiểm, không phải một bundle release bất biến.
+- Ba mẫu LOCAL mới báo lúc 15:57, 15:58, 15:59 khi không có CalendarAlerts; bấm mở đúng tên, giờ và lời nhắc. Sau reboot và người dùng mở khóa, báo thức được phục hồi trước khi mở Lens; mẫu LOCAL tiếp theo báo lúc 16:59 và mở đúng sự kiện 17:04–17:34. Không thay đồng hồ để tạo bằng chứng.
+- Google Calendar hiện thông báo mẫu riêng lúc 16:43, bấm mở đúng sự kiện. Các mẫu Google ở lượt 15:57–15:59 và 16:59 không quan sát được thông báo, giữ nguyên kết quả này. Đây là nguồn Google đồng bộ qua Android CalendarProvider, không phải bằng chứng ghi Google Calendar API của backend.
+- Ba tác vụ AI thật nhận FCM khi Lens ở nền; bấm mở đúng tài liệu/kết quả. Inbox đọc làm giảm badge, mở lại mục đã đọc không giảm tiếp. Tùy chọn push trong app ban đầu tắt đã được bật bằng UI; quyền Android riêng đã bật. Không chỉnh env/VPS trong lượt này.
+- Phiếu TAM01–TAM30 có 30/30 lượt đạt, không ghi nhận crash: **20 lượt thao tác Android, 4 lượt ghi/đọc lại native, 6 lượt worker tích hợp**. Đây là 30 lượt chức năng, không phải 30 phiên mobile độc lập hay 30 thiết bị. Một số khoảng kiểm UI nằm trong cùng luồng tích hợp. Ngắt/kết nối trong ba lượt là nguồn lịch thiết bị; không gọi đó là ba lần thu hồi OAuth Google.
+- Bốn lượt native ghi dữ liệu mới, đọc lại đúng tiêu đề và retry cùng request trả cùng ID. Sáu lượt worker dùng runtime thật trên Mongo replica set/Redis riêng: SIGKILL sau checkpoint rồi resume, từ chối consumer thứ hai, hủy/expiry không phục hồi kết quả cũ. Kiểm thêm bốn owner đồng thời: ba handler chạy, tác vụ thứ tư chờ rồi hoàn tất, mỗi tác vụ thực thi một lần. Đây là tích hợp local, không phải restart/deploy VPS thật.
+- Bộ mobile cuối: TypeScript đạt, 91 suite/959 test logic và 36 suite/409 test UI đạt. Kotlin 17 test đạt; instrumentation kiểm Calendar Provider/NotificationManager thật cho mất alert, nhiều nhắc, lặp, cả ngày và từ chối quyền. Instrumentation dùng thời gian điều khiển được ghi riêng với thông báo theo đồng hồ thật.
+
+### Bộ dữ liệu và cách kiểm lại
+
+`scripts/dev/tam-calendar-acceptance.mjs` xuất 20 ca cố định (10 ảnh, 10 văn bản), phiếu kết quả và 30 lượt chức năng. Mỗi kết quả thực thi cần build, môi trường, quan sát và tệp bằng chứng riêng kèm SHA-256 trong thư mục chạy. Công cụ kiểm cấu trúc/toàn vẹn, không tự xác minh sự thật của ghi nhận. `export` từ chối ghi đè thư mục có sẵn; pending/blocked không tính thành đã chạy.
+
+```sh
+node scripts/dev/tam-calendar-acceptance.mjs export <thu-muc-moi> <build-id>
+node scripts/dev/tam-calendar-acceptance.mjs calendar <thu-muc>/calendar-results.json <build-id>
+node scripts/dev/tam-calendar-acceptance.mjs trials <thu-muc>/trials.json <build-id>
+node --test scripts/dev/tests/tam-calendar-acceptance.spec.mjs
+```
+
+Bộ AI ngày 25–26/11 giữ nguyên bằng chứng lịch sử: OCR native đủ 10 PNG, tổng 20 ca gửi qua bốn tác vụ Codex gpt-6.1-sol thật, đúng 19/20 (95%), không ghi lịch. CAL05 sai dấu tiêu đề từ OCR (“Gặp cổ vấn” thay vì “Gặp cố vấn”); không sửa điểm hay gán kết quả đó cho APK mới.
+
+Bằng chứng chi tiết lưu tại Harness `evidence/logs/tam-week7-reminder-reliability`, không đưa task/checkpoint hay dữ liệu tài khoản vào repository sản phẩm. Phiếu hiện tại ở `acceptance-current`, kết quả worker ở `run-20261127-final`; lịch sử AI ở task `tam-week7-acceptance/run-20261125`.
+
+### Phạm vi còn giới hạn
+
+Chưa chứng minh máy thật/OEM, force-stop, trước lần mở khóa đầu tiên, mọi biến thể DST/exception của lịch lặp, đổi đồng hồ trực tiếp hay thông báo khi kênh bị tắt. Lỗi Calendar Provider tạm thời trong lần đánh thức chưa có retry riêng; đối chiếu tiếp khi thay đổi dữ liệu hoặc mở app. Danh mục nhắc cũ được giới hạn số lượng nhưng chưa có pruning theo tuổi riêng, có thể giữ lượt đánh thức hằng ngày. Không dùng các kết quả trên để bảo đảm mọi tình huống nền.
+
+AAB ký khóa phát hành và nghiệm thu triển khai/restart singleton trực tiếp trên VPS chưa được thay thế bằng APK debug hay worker local. Bài rollback đã bỏ theo yêu cầu. Đợt này không triển khai lại hoặc cấu hình Firebase/IAM.
