@@ -182,7 +182,7 @@ export function CloudJobsPanel({ features, shared, compact = false, inlineHistor
         <Icon source={!inlineHistory && ref.manifest.purpose === 'calendar-draft' ? 'calendar-outline' : 'file-document-outline'} size={24} color={theme.colors.primary} />
         <View style={{ flex: 1, gap: 3 }}>
           <Text variant="titleMedium" numberOfLines={2}>{title}</Text>
-          <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>{value.purpose}</Text>
+          {(!inlineHistory || ref.manifest.purpose !== 'calendar-draft') && <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>{value.purpose}</Text>}
         </View>
         {compact && <Icon source={expanded ? 'chevron-up' : 'chevron-down'} size={18} color={theme.colors.onSurfaceVariant} />}
       </Pressable>
@@ -208,11 +208,12 @@ export function CloudJobsPanel({ features, shared, compact = false, inlineHistor
             accessibilityLabel={t('Delete server copy', 'Xóa bản trên máy chủ')} onPress={() => { setOpen(false); setDeleting(ref.requestId); }} />
           : <Button onPress={() => { setOpen(false); setDeleting(ref.requestId); }}>{t('Delete server copy', 'Xóa bản trên máy chủ')}</Button>)}
       </View>
-      {inlineHistory && grouped.get(ref.source?.documentId ?? ref.requestId)?.filter(other => other !== ref).map(other => {
+      {inlineHistory && grouped.get(ref.source?.documentId ?? ref.requestId)?.filter(other => other !== ref && !(ref.manifest.purpose === 'calendar-draft' && state === 'succeeded' && !value.deleting &&
+        other.manifest.purpose === 'calendar-draft' && other.snapshot?.state === 'succeeded' && !cloudJobPresentation(other, t).deleting)).map(other => {
         const status = cloudJobPresentation(other, t);
         return <View key={other.requestId} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           <View style={{ flex: 1 }}>
-            <Text variant="bodySmall">{status.purpose}</Text>
+            {other.manifest.purpose !== 'calendar-draft' && <Text variant="bodySmall">{status.purpose}</Text>}
             <Text variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>{status.status}</Text>
           </View>
           {status.canReview && other.snapshot && <IconButton icon="eye-outline"
@@ -222,7 +223,7 @@ export function CloudJobsPanel({ features, shared, compact = false, inlineHistor
             accessibilityLabel={t('Delete server copy', 'Xóa bản trên máy chủ')} onPress={() => setDeleting(other.requestId)} />}
         </View>;
       })}
-      {focused === ref.requestId && <Text>{t('Opened from notification', 'Mở từ thông báo')}</Text>}
+      {!inlineHistory && focused === ref.requestId && <Text>{t('Opened from notification', 'Mở từ thông báo')}</Text>}
       {!!value.detail && <Text variant="bodySmall">{value.detail}</Text>}
       {value.progress !== null && <>
         <ProgressBar progress={value.progress} accessibilityLabel={t('Processing progress', 'Tiến độ xử lý')}
