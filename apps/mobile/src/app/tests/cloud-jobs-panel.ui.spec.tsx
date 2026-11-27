@@ -170,3 +170,39 @@ it('shows inline history, hides failed entries and replaces rows with skeletons 
   await screen.findByText('Notes 0');
   expect(mockNotice).not.toHaveBeenCalled();
 });
+
+it('omits redundant calendar and notification text only on inline document cards while retaining each result action', async () => {
+  refs = [row(0, 'succeeded'), { ...row(1, 'succeeded'), source: { documentId: 'doc-0', version: 1 } }];
+  mockPush.target = { jobId: 'job-0', seq: 1 };
+  await render(<PaperProvider settings={{ icon: () => null }}><CloudJobsPanel features={features} shared={{ api, runtime }} compact inlineHistory /></PaperProvider>);
+  await waitFor(() => expect(mockPush.done).toHaveBeenCalledWith(1));
+  await screen.findByText('Notes 0');
+  expect(screen.queryByText('Calendar proposals')).toBeNull();
+  expect(screen.queryByText('Opened from notification')).toBeNull();
+  expect(screen.getAllByText('Completed')).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: 'Review extracted drafts' })).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: 'Delete server copy' })).toHaveLength(1);
+  expect(api.result).not.toHaveBeenCalled(); expect(runtime.remove).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getAllByRole('button', { name: 'Review extracted drafts' })[0]);
+  await waitFor(() => expect(api.result).toHaveBeenCalledTimes(1));
+});
+it('retains non-calendar purpose labels for mixed inline document results', async () => {
+  refs = [{ ...row(0, 'succeeded'), manifest: { ...row(0).manifest, purpose: 'rag-index' } },
+    { ...row(1, 'succeeded'), source: { documentId: 'doc-0', version: 1 } }];
+  await render(<PaperProvider settings={{ icon: () => null }}><CloudJobsPanel features={features} shared={{ api, runtime }} compact inlineHistory /></PaperProvider>);
+  await fireEvent.press(await screen.findByRole('button', { name: /Notes 0, Document questions/ }));
+  expect(screen.getByText('Document questions')).toBeTruthy();
+  expect(screen.queryByText('Calendar proposals')).toBeNull();
+  expect(screen.getAllByText('Completed')).toHaveLength(2);
+  expect(runtime.remove).not.toHaveBeenCalled(); expect(api.result).not.toHaveBeenCalled();
+});
+
+it.each(['queued', 'deletion_pending'])('retains an older %s calendar result instead of hiding actionable lifecycle state', async state => {
+  refs = [row(0, 'succeeded'), { ...row(1, state), source: { documentId: 'doc-0', version: 1 } }];
+  await render(<PaperProvider settings={{ icon: () => null }}><CloudJobsPanel features={features} shared={{ api, runtime }} compact inlineHistory /></PaperProvider>);
+  await fireEvent.press(await screen.findByRole('button', { name: /Notes 0, Calendar proposals/ }));
+  expect(screen.getByText('Completed')).toBeTruthy();
+  expect(screen.getByText(state === 'queued' ? 'Queued' : 'Deletion pending')).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: 'Review extracted drafts' })).toHaveLength(1);
+  expect(runtime.remove).not.toHaveBeenCalled(); expect(api.result).not.toHaveBeenCalled();
+});

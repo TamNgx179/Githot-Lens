@@ -44,6 +44,11 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
   const sourceKey = JSON.stringify([owner, enabled, focused, selectionKey, binding?.id, configurationVersion, catalogKey, effectiveTimezone]);
   const sourceRevision = useRef({ key: sourceKey, value: 0 });
   if (sourceRevision.current.key !== sourceKey) sourceRevision.current = { key: sourceKey, value: sourceRevision.current.value + 1 };
+  // A background catalog refresh is output, not a change of the user's discovery intent.
+  // Mutations retain the stricter sourceRevision, including the available catalog.
+  const discoveryKey = JSON.stringify([owner, enabled, focused, configurationVersion, effectiveTimezone]);
+  const discoveryRevision = useRef({ key: discoveryKey, value: 0 });
+  if (discoveryRevision.current.key !== discoveryKey) discoveryRevision.current = { key: discoveryKey, value: discoveryRevision.current.value + 1 };
   const ownerRef = useRef(owner); ownerRef.current = owner;
   useEffect(() => { alive.current = true; return () => { alive.current = false; epoch.current++; }; }, []);
   useEffect(() => {
@@ -241,13 +246,13 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
     showCalendars: async () => {
       // Discovery is also used while explicitly switching from Google to device mode.
       if (!current.current.focused || ownerRef.current !== owner || owner === 'none') return;
-      const request = ++catalogRequest.current, revision = sourceRevision.current.value;
+      const request = ++catalogRequest.current, revision = discoveryRevision.current.value;
       try {
         const items = await deviceCalendar.calendars(true);
-        if (!alive.current || request !== catalogRequest.current || revision !== sourceRevision.current.value || !current.current.focused) return;
+        if (!alive.current || request !== catalogRequest.current || revision !== discoveryRevision.current.value || !current.current.focused) return;
         setOptions(items); return items;
       } catch (cause) {
-        if (alive.current && request === catalogRequest.current && revision === sourceRevision.current.value) setError(deviceError(cause));
+        if (alive.current && request === catalogRequest.current && revision === discoveryRevision.current.value) setError(deviceError(cause));
       }
     },
     select: async (item: DeviceCalendar) => { const saved = await saveSelection([item], item.writable ? item.id : null, 'all'); return saved?.calendars[0]; },

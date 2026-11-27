@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Pressable, View } from 'react-native';
 import { Checkbox, Text, useTheme } from 'react-native-paper';
 import { Button } from '../shared/components/DepthControls';
+import { AppIcon } from '../shared/components/AppIcon';
 import { fetch as expoFetch } from 'expo/fetch';
 import { File } from 'expo-file-system';
 import { randomUUID, digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto';
@@ -38,6 +39,7 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
   const [calendarUpload, setCalendarUpload] = useState<{ owner: LocalFeatures; documentId: string } | null>(null);
   const activeCalendarUpload = useRef<typeof calendarUpload>(null);
   const [disclosure, setDisclosure] = useState<Disclosure | null>(null), [demo, setDemo] = useState(false);
+  const [showSelectedText, setShowSelectedText] = useState(false);
   const pending = useRef<Disclosure | null>(null);
   const settle = useCallback((accepted: boolean) => { const old = pending.current; pending.current = null; setDisclosure(null); old?.resolve(accepted); }, []);
   const integration = useMemo(() => {
@@ -72,7 +74,7 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
   }, [features, integration]);
   const ask = useCallback((value: Omit<Disclosure, 'resolve'>) => new Promise<boolean>(resolve => {
     if (pending.current || !features?.isCurrent() || AppState.currentState !== 'active') return resolve(false);
-    const next = { ...value, resolve }; pending.current = next; setDemo(false); setDisclosure(next);
+    const next = { ...value, resolve }; pending.current = next; setDemo(false); setShowSelectedText(false); setDisclosure(next);
   }), [features]);
   const unavailable = useCallback(() => feedback.show(t('Online feature is not configured or eligible. Local work is still available.', 'Tính năng online chưa được cấu hình hoặc chưa đủ điều kiện. Bạn vẫn dùng được local.'), 'info'), [feedback, t]);
   const requestConsent = useCallback(async (conversationId: string, turn: ChatTurn, options?: { directTextSend: true }): Promise<ChatConsent | null> => {
@@ -115,7 +117,7 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
       const text = await calendarDocumentEnvelope(content, sha256, cap.provider);
       const accepted = await ask({ title: t('Extract calendar drafts', 'Trích bản nháp lịch'), demoRequired: true,
         calendar: { provider: `${cap.provider.id} / ${cap.provider.model}`, timezone: zone, selectedText: content.text },
-        text: t('Lens sends the selected text to this AI provider to suggest up to 5 events, using one cloud job. Review the dates and times before saving. Nothing is saved automatically.', 'Lens gửi nội dung đã chọn tới AI bên dưới để đề xuất tối đa 5 sự kiện, dùng một lượt xử lý cloud. Bạn cần kiểm tra ngày giờ và xác nhận trước khi lưu.') });
+        text: t('Up to 5 events. 1 cloud job. Review before saving.', 'Tối đa 5 sự kiện. 1 lượt cloud. Kiểm tra trước khi lưu.') });
       if (!accepted || !features.isCurrent()) return;
       if (appTimezone() !== zone) throw new Error('CALENDAR_TIMEZONE_CHANGED');
       const latest = await features.documents.select(content.documentId, content.version, content.pages.map(p => p.page));
@@ -142,20 +144,32 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
     <Button onPress={() => settle(false)}>{t('Cancel', 'Hủy')}</Button>
     <Button mode="contained" accessibilityLabel={t('Agree and send', 'Đồng ý và gửi')} style={{ flexShrink: 1 }} disabled={!!disclosure?.demoRequired && !demo} onPress={() => settle(true)}>{disclosure?.calendar ? t('Send to AI', 'Gửi AI') : t('Agree and send', 'Đồng ý và gửi')}</Button>
   </>}><Text variant="titleLarge" accessibilityRole="header" style={{ fontWeight: '700' }}>{disclosure?.title}</Text>
-    {disclosure?.calendar && <View style={{ gap: 6 }}>
-      <Text style={{ fontSize: 13, color: theme.colors.onSurfaceVariant }}>{t('AI provider', 'AI xử lý')}</Text>
-      <Text style={{ fontSize: 14, fontWeight: '600' }}>{disclosure.calendar.provider}</Text>
-      <Text style={{ fontSize: 13, color: theme.colors.onSurfaceVariant }}>{t('App time zone', 'Múi giờ app')}: {disclosure.calendar.timezone}</Text>
-    </View>}
-    <Text selectable style={{ fontSize: 14, lineHeight: 21 }}>{disclosure?.text}</Text>
+    {disclosure?.calendar ? <View style={{ gap: 10, padding: 12, borderRadius: 16, backgroundColor: theme.colors.surfaceVariant }}>
+      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        <AppIcon name="shield-check-outline" size={18} color={theme.colors.primary} />
+        <Text style={{ flex: 1, fontSize: 13, lineHeight: 19 }}>{t('Send to', 'Gửi tới')} {disclosure.calendar.provider}</Text>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        <AppIcon name="clock-outline" size={18} color={theme.colors.primary} />
+        <Text style={{ flex: 1, fontSize: 13, lineHeight: 19 }}>{disclosure.calendar.timezone}</Text>
+      </View>
+      <Text style={{ fontSize: 13, lineHeight: 19, color: theme.colors.onSurfaceVariant }}>{disclosure.text}</Text>
+    </View> : <Text selectable style={{ fontSize: 14, lineHeight: 21 }}>{disclosure?.text}</Text>}
     {disclosure?.calendar && <View style={{ padding: 12, gap: 6, borderRadius: 12, borderWidth: 1, borderColor: theme.colors.outlineVariant }}>
       <Text style={{ fontSize: 13, color: theme.colors.onSurfaceVariant, fontWeight: '600' }}>{t('Selected text', 'Nội dung đã chọn')}</Text>
-      <Text selectable style={{ fontSize: 14, lineHeight: 21 }}>{disclosure.calendar.selectedText}</Text>
+      <Text selectable numberOfLines={showSelectedText ? 0 : 4} ellipsizeMode="tail" style={{ fontSize: 14, lineHeight: 21 }}>{disclosure.calendar.selectedText}</Text>
+      {disclosure.calendar.selectedText.length > 160 && <Pressable accessibilityRole="button" accessibilityState={{ expanded: showSelectedText }}
+        onPress={() => setShowSelectedText(value => !value)} style={{ minHeight: 48, justifyContent: 'center' }}>
+        <Text style={{ fontWeight: '600', color: theme.colors.primary }}>{showSelectedText ? t('Show less', 'Thu gọn') : t('Read full text', 'Xem toàn bộ')}</Text>
+      </Pressable>}
     </View>}
     {disclosure?.demoRequired && <Pressable accessibilityRole="checkbox" accessibilityLabel={t('All content/history is public or synthetic; no private data', 'Toàn bộ nội dung/lịch sử là công khai hoặc giả lập, không có dữ liệu riêng tư')}
-      accessibilityState={{ checked: demo }} onPress={() => setDemo(!demo)} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, minHeight: 48 }}>
+      accessibilityState={{ checked: demo }} onPress={() => setDemo(!demo)} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, minHeight: 48,
+        ...(disclosure.calendar ? { padding: 8, borderRadius: 12, borderWidth: 1, borderColor: demo ? theme.colors.primary : theme.colors.outlineVariant } : {}) }}>
       <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessible={false}><Checkbox status={demo ? 'checked' : 'unchecked'} /></View>
-      <Text style={{ flex: 1, paddingTop: 6, fontSize: 14, lineHeight: 21 }}>{t('All content/history is public or synthetic; no private data', 'Toàn bộ nội dung/lịch sử là công khai hoặc giả lập, không có dữ liệu riêng tư')}</Text>
+      <Text style={{ flex: 1, paddingTop: 6, fontSize: 14, lineHeight: 21 }}>{disclosure.calendar
+        ? t('Public or synthetic content, with no private data.', 'Nội dung công khai hoặc giả lập, không có dữ liệu riêng tư.')
+        : t('All content/history is public or synthetic; no private data', 'Toàn bộ nội dung/lịch sử là công khai hoặc giả lập, không có dữ liệu riêng tư')}</Text>
     </Pressable>}
   </KeyboardSafeDialog>;
   return { integration, requestConsent, requestIndexConsent, requestCalendarDocument,

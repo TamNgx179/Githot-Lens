@@ -6,6 +6,9 @@ import { appTimezone } from '../../../shared/preferences/timezone';
 
 export type DeviceCalendar = { id: string; identity: string; name: string; timezone: string; writable: boolean; localOnly: boolean; accountName?: string; accountType?: string; visible?: boolean; syncEvents?: boolean };
 type NativeCalendar = {
+  localReminderAccess?(): Promise<boolean>;
+  requestLocalReminderAccess?(): Promise<void>;
+  reconcileLocalReminders?(): Promise<void>;
   deviceCalendars(): Promise<DeviceCalendar[]>;
   deviceEvents(id: string, start: string, end: string, identity: string): Promise<{ items: CalendarItem[]; calendar: DeviceCalendar }>;
   deviceWrite(input: CalendarWrite & { owner: string }): Promise<{ state: 'done'; id: string; reminderUnconfirmed?: boolean }>;
@@ -28,6 +31,17 @@ export function deviceError(cause: unknown): string {
   return error.message?.match(/DEVICE_CALENDAR_[A-Z_]+/)?.[0] || error.code || 'DEVICE_CALENDAR_UNAVAILABLE';
 }
 export const deviceCalendar = {
+  async reminderAccess() {
+    const native = module();
+    if (!native.localReminderAccess) throw new Error('DEVICE_CALENDAR_REBUILD_REQUIRED');
+    return native.localReminderAccess();
+  },
+  async requestReminderAccess() {
+    const native = module();
+    if (!native.requestLocalReminderAccess) throw new Error('DEVICE_CALENDAR_REBUILD_REQUIRED');
+    return native.requestLocalReminderAccess();
+  },
+  async reconcileReminders() { return module().reconcileLocalReminders?.(); },
   async permission(write = false, request = false) {
     if (Platform.OS !== 'android') throw new Error('DEVICE_CALENDAR_ANDROID_REQUIRED');
     const permissions = [PermissionsAndroid.PERMISSIONS.READ_CALENDAR, ...(write ? [PermissionsAndroid.PERMISSIONS.WRITE_CALENDAR] : [])];
