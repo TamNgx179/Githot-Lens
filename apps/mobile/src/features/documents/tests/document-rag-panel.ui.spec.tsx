@@ -29,7 +29,18 @@ it('previews only checked pages before consent, then permits an explicit chat ha
   expect(setup.submit.mock.calls[0][0].chunks.map((chunk) => chunk.page)).toEqual([2]);
   expect(view.onAsk).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Ask in chat' }));
-  expect(view.onAsk).toHaveBeenCalledWith({ documentId: setup.document.id, version: 1, name: 'Lecture notes' });
+  expect(view.onAsk).toHaveBeenCalledWith({ documentId: setup.document.id, version: 1, name: 'Lecture notes', pages: [2] });
+});
+
+it('hands the exact indexed page set to chat so it can be re-checked there', async () => {
+  const setup = ragUiFixture(); const view = show(setup, jest.fn(), [2, 1]); await view.render(); await prepare();
+  await waitFor(() => expect(screen.getByText('Ready to ask.')).toBeTruthy());
+  await fireEvent.press(screen.getByRole('button', { name: 'Ask in chat' }));
+  const selection = view.onAsk.mock.calls[0][0];
+  expect(selection.pages).toEqual([1, 2]);
+  expect(await setup.tools.service.canAsk(selection.documentId, selection.version, selection.pages)).toBe(true);
+  // A different page set must not pass the chat-side check against this index.
+  expect(await setup.tools.service.canAsk(selection.documentId, selection.version, [1])).toBe(false);
 });
 
 it('keeps the document local when consent is declined', async () => {

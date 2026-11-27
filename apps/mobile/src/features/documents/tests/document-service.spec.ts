@@ -70,4 +70,21 @@ describe('local document service', () => {
     await expect(fixture.service.editPage(document.id, 1, 1, 'x'.repeat(50_001))).rejects.toThrow('TEXT_LIMIT_EXCEEDED');
     expect((await fixture.service.read(document.id)).version).toBe(1);
   });
+
+  it('cold-start recovery completes a document whose every page was saved before the interruption', async () => {
+    const pages = [1, 2].map((page) => ({ page, text: `Page ${page}`, method: 'ocr' as const }));
+    const base = { ownerId: 'owner-a', name: 'Scan', kind: 'pdf' as const, version: 3, revision: 4, status: 'processing' as const,
+      pageCount: 2, sourceChecksum: 'a'.repeat(64), createdAt: 1, updatedAt: 1 };
+    // Killed after the last page checkpoint but before the final `ready` write.
+    await fixture.store.insert({ ...base, id: 'complete', pages, nextPage: 3 });
+    // Killed between pages: still needs the original file to continue.
+    await fixture.store.insert({ ...base, id: 'halfway', pages: pages.slice(0, 1), nextPage: 2 });
+    expect(await fixture.service.recover()).toBe(2);
+    const complete = await fixture.service.read('complete');
+    expect(complete).toMatchObject({ status: 'ready', version: 3, revision: 5, pages });
+    expect(complete.errorCode).toBeUndefined();
+    expect(await fixture.service.read('halfway')).toMatchObject({ status: 'partial', errorCode: 'PROCESS_INTERRUPTED' });
+    // The recovered document is usable without re-picking the file.
+    expect((await fixture.service.select('complete', 3, [1, 2])).text).toBe('Page 1\n\nPage 2');
+  });
 });
