@@ -1,4 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.READ_CALENDAR" />
   <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <application>
+    <receiver android:name=".LocalReminderReceiver" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.EVENT_REMINDER" />
+        <data android:scheme="content" android:host="com.android.calendar" />
+      </intent-filter>
+    </receiver>
+    <activity android:name=".LocalReminderActivity" android:exported="false" android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
+  </application>
 </manifest>

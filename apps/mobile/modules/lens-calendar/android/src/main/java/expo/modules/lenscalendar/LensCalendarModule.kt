@@ -40,7 +40,7 @@ class LensCalendarModule : Module() {
     AsyncFunction("deviceInspectInZone") { id: String, identity: String, event: String, zone: String -> DeviceEventOptions(requireNotNull(appContext.reactContext)).inspect(id, identity, event, zone) }
     AsyncFunction("deviceCreatePreflight") { input: Map<String, Any?> -> DeviceEventOptions(requireNotNull(appContext.reactContext)).preflightCreate(input) }
     AsyncFunction("deviceCreateStatus") { input: Map<String, Any?> -> DeviceEventOptions(requireNotNull(appContext.reactContext)).createStatus(input) }
-    AsyncFunction("deviceWrite") { input: Map<String, Any?> -> if (listOf("allDay", "endDate", "recurrence", "colorKey", "scope").any { input.containsKey(it) }) DeviceEventOptions(requireNotNull(appContext.reactContext)).mutate(input, false) else device().write(input) }
+    AsyncFunction("deviceWrite") { input: Map<String, Any?> -> if (listOf("allDay", "endDate", "recurrence", "colorKey", "scope", "reminderMinutes").any { input.containsKey(it) }) DeviceEventOptions(requireNotNull(appContext.reactContext)).mutate(input, false) else device().write(input) }
     AsyncFunction("deviceDelete") { input: Map<String, Any?> -> DeviceEventOptions(requireNotNull(appContext.reactContext)).mutate(input, true) }
     OnStartObserving {
       stopObserver()

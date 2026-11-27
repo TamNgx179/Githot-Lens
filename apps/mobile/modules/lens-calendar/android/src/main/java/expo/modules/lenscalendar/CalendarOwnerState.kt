@@ -46,6 +46,7 @@ internal object CalendarOwnerState {
     // A synchronous, durable fence is committed before touching the journal.
     val deleted = context.getSharedPreferences("lens-calendar-deleted-owners", Context.MODE_PRIVATE)
     check(deleted.edit().putBoolean(ownerHash(owner), true).commit()) { "DEVICE_CALENDAR_STORAGE_FAILED" }
+    LocalReminders(context).clearOwner(owner)
     // The JS caller holds the owner write lane. This also removes orphan chunks never indexed by old APKs.
     eraseLegacyBatches(context, owner)
     val prefs = context.getSharedPreferences("lens-calendar-journal", Context.MODE_PRIVATE)

@@ -193,6 +193,9 @@ class DeviceEventOptions(private val context: Context) {
   private fun condition(row: Map<String, String?>): Pair<String, Array<String>> = Pair(fields.joinToString(" AND ") { "COALESCE(CAST($it AS TEXT), '') = ?" }, fields.map { row[it] ?: "" }.toTypedArray())
   private fun reminderResult(event: String, input: Map<String, Any?>): Map<String, Any> {
     val result = mutableMapOf<String, Any>("state" to "done", "id" to event)
+    if (input["title"] != null && !runCatching {
+      LocalReminders(context).changed(input["owner"] as String, event, input["calendarId"] as String, input["deviceIdentity"] as String, false)
+    }.getOrDefault(false)) result["reminderUnconfirmed"] = true
     if (input.containsKey("reminderMinutes") && !runCatching {
       val id = input["calendarId"] as String
       check(row(event, id) != null)
@@ -342,6 +345,13 @@ class DeviceEventOptions(private val context: Context) {
         resolver.applyBatch(CalendarContract.AUTHORITY, operations)
       }
     }
-    return reminderResult(saved, input)
+    runCatching {
+      val reminders = LocalReminders(context)
+      // A deleted occurrence must not disable future occurrences of its series.
+      reminders.changed(owner, if (deleting && scope == "instance") event!! else saved, id, identity, deleting,
+        if (scope == "instance") anchor?.toLongOrNull() else null, invalidate = true)
+      if (!deleting) reminders.deliver()
+    }
+    return if (deleting) mapOf("state" to "done", "id" to saved) else reminderResult(saved, input)
   }
 }
