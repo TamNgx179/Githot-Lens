@@ -13,6 +13,9 @@ import { usePreferences } from '../../../shared/preferences/PreferencesProvider'
 import type { ChatService } from '../services/chat-service';
 import { segmentAnswer } from '../services/citation-display';
 import { chatErrorLabel } from '../services/chat-error-copy';
+import { CHAT_LIMITS } from '../services/chat-policy';
+import { CALENDAR_INSTRUCTIONS, composeSubmission, displayPrompt, groupDigits } from '../services/composer-prompt';
+import { canAskAgain, canReport, proposalErrorLabel, proposalLabel, turnStatusLabel } from '../services/chat-turn-copy';
 import type { ChatConsent, ChatRagSelection, ChatSourceRef, ChatToolProposal, ChatTurn, Conversation, ConversationSummary } from '../types/chat.types';
 
 export interface ChatScreenProps {
@@ -46,15 +49,6 @@ export interface ChatScreenProps {
 
 type Snapshot = { service: ChatService; conversations: ConversationSummary[]; selected: Conversation | null };
 type Composer = { text: string; calendar?: boolean; rag?: ChatRagSelection & { name?: string } };
-const calendarInstructions = [
-  'Help me prepare a calendar draft. Ask for missing details, including whether to use Google Calendar or device calendar, and offer a draft for review.',
-  'Giúp tôi chuẩn bị bản nháp lịch. Hỏi thông tin còn thiếu, gồm chọn Google Calendar hay lịch trên máy, rồi đưa bản nháp để tôi xem lại.',
-] as const;
-
-function displayPrompt(prompt: string) {
-  const header = calendarInstructions.find(line => prompt.startsWith(`${line}\n`));
-  return header ? { text: prompt.slice(header.length + 1), calendar: true } : { text: prompt };
-}
 
 /** Integration-ready screen. It does not create a transport, credential or database. */
 export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSelection, onChooseAttachment, canPickDeviceFile = true, onOpenCitation, onReviewToolProposal, copyText, canAskDocument, onReportAnswer, renderAttachmentSetup }: ChatScreenProps) {
@@ -90,11 +84,14 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
   const selected = snapshot?.service === service && snapshot.selected?.id === selectedId ? snapshot.selected : undefined;
   const composer = drafts.service === service ? drafts.values.get(selectedId) : selectedId === null ? { text: '' } : undefined;
   const prompt = composer?.text ?? '';
-  const slash = /^\/l(?:ich|ịch)(?:\s|$)/iu;
-  const calendarMode = !!composer?.calendar || slash.test(prompt);
+  const submission = composeSubmission(prompt, composer?.calendar, t(...CALENDAR_INSTRUCTIONS));
+  const { calendar: calendarMode, message } = submission;
   const calendarBlue = theme.dark ? '#9EC5FF' : '#174F96';
-  const message = prompt.replace(slash, '').trim();
   const currentRag = composer?.rag;
+  /** True while the screen, its lifecycle generation and its service are unchanged since `generation` was read. */
+  const isCurrent = (generation: number): boolean =>
+    alive.current && lifecycle.current === generation && currentService.current === service;
+  const showCount = (value: number) => t(groupDigits(value, ','), groupDigits(value, '.'));
   const savedDraft = selected?.composerDraft;
   const draftSaved = !!savedDraft && savedDraft.text === prompt &&
     (savedDraft.rag?.documentId ?? null) === (currentRag?.documentId ?? null) && (savedDraft.rag?.version ?? null) === (currentRag?.version ?? null);
@@ -172,13 +169,13 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
     setNotice('');
     try { await operation(); }
     catch (cause) {
-      if (alive.current && lifecycle.current === generation && currentService.current === service) {
+      if (isCurrent(generation)) {
         const code = cause && typeof cause === 'object' ? (cause as { code?: unknown }).code : undefined;
         setError(chatErrorLabel(typeof code === 'string' ? code : undefined, t)
           ?? t('Not completed. Saved replies are kept.', 'Chưa hoàn tất. Phản hồi đã lưu vẫn được giữ.'));
       }
     } finally {
-      if (alive.current && lifecycle.current === generation && currentService.current === service) {
+      if (isCurrent(generation)) {
         lock.current = false;
         setBusy(false);
         await load();
@@ -186,28 +183,50 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
     }
   };
 
+  /** Rechecks the attached document version/index; shows `copy` and returns false when it is not usable. */
+  const documentReady = async (rag: ChatRagSelection | undefined, generation: number, copy: readonly [string, string]) => {
+    if (rag && canAskDocument && !await canAskDocument(rag)) {
+      if (isCurrent(generation)) setError(t(...copy));
+      return false;
+    }
+    return isCurrent(generation);
+  };
+  const beforeSending = ['Prepare the attached document before sending.', 'Hãy chuẩn bị tài liệu đính kèm trước khi gửi.'] as const;
+
+  /**
+   * Asks for consent for exactly this turn, then hands the consent to `deliver` (send now or store
+   * approval for the offline queue). The document is rechecked on both sides of the consent prompt,
+   * because the user can edit or delete it while the dialog is open.
+   */
+  const withConsent = async (turn: ChatTurn, id: string, deliver: (consent: ChatConsent) => Promise<unknown>, direct = false) => {
+    if (!requestConsent) return;
+    const generation = lifecycle.current;
+    if (!await documentReady(turn.rag, generation, beforeSending)) return;
+    const consent = direct ? await requestConsent(id, { ...turn }, { directTextSend: true }) : await requestConsent(id, { ...turn });
+    if (!isCurrent(generation) || !consent) return;
+    if (!await documentReady(turn.rag, generation, beforeSending)) return;
+    await deliver(consent);
+  };
+
   const queue = async () => {
     if (selectedId && !selected) return;
-    const submitted = calendarMode
-      ? `${t(...calendarInstructions)}\n${message}`
-      : prompt;
-    if (!message || submitted.length > 12_000) { setFieldError(true); return; }
+    if (!submission.valid) { setFieldError(true); return; }
     const generation = lifecycle.current;
     if (currentRag && canAskDocument && !await canAskDocument(currentRag)) {
       if (!renderAttachmentSetup) throw new Error('DOCUMENT_NOT_READY');
       setError(t('Prepare the attached document before saving the question.', 'Hãy chuẩn bị tài liệu đính kèm trước khi lưu câu hỏi.'));
       return;
     }
-    if (!alive.current || lifecycle.current !== generation || currentService.current !== service) return;
+    if (!isCurrent(generation)) return;
     const conversation = selected ?? await service.create();
-    if (!alive.current || lifecycle.current !== generation || currentService.current !== service) return;
+    if (!isCurrent(generation)) return;
     if (!selected) {
       updateComposer(conversation.id, { text: prompt, ...(currentRag ? { rag: currentRag } : {}) });
       updateComposer(null, { text: '' }); setSelection({ service, id: conversation.id });
     }
-    const turn = await service.queue(conversation.id, submitted, currentRag ? { documentId: currentRag.documentId, version: currentRag.version } : undefined,
+    const turn = await service.queue(conversation.id, submission.submitted, currentRag ? { documentId: currentRag.documentId, version: currentRag.version } : undefined,
       selected?.revision, calendarMode ? message : undefined);
-    if (alive.current && lifecycle.current === generation && currentService.current === service) {
+    if (isCurrent(generation)) {
       setSelection({ service, id: conversation.id });
       updateComposer(conversation.id, { text: '', calendar: calendarMode, ...(currentRag ? { rag: currentRag } : {}) });
       if (!selected) updateComposer(null, { text: '' });
@@ -216,39 +235,14 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
   };
 
   const send = async (turn: ChatTurn, id = selected?.id, direct = false) => {
-    if (!id || !requestConsent) return;
-    const generation = lifecycle.current;
-    if (turn.rag && canAskDocument && !await canAskDocument(turn.rag)) {
-      setError(t('Prepare the attached document before sending.', 'Hãy chuẩn bị tài liệu đính kèm trước khi gửi.'));
-      return;
-    }
-    if (!alive.current || lifecycle.current !== generation || currentService.current !== service) return;
-    const consent = direct ? await requestConsent(id, { ...turn }, { directTextSend: true }) : await requestConsent(id, { ...turn });
-    if (!alive.current || lifecycle.current !== generation || currentService.current !== service || !consent) return;
-    if (turn.rag && canAskDocument && !await canAskDocument(turn.rag)) {
-      setError(t('Prepare the attached document before sending.', 'Hãy chuẩn bị tài liệu đính kèm trước khi gửi.'));
-      return;
-    }
-    if (!alive.current || lifecycle.current !== generation || currentService.current !== service) return;
-    await service.send(id, turn.id, consent);
+    if (!id) return;
+    await withConsent(turn, id, consent => service.send(id, turn.id, consent), direct);
   };
 
   const approve = async (turn: ChatTurn) => {
-    if (!selected || !requestConsent) return;
-    const generation = lifecycle.current;
-    if (turn.rag && canAskDocument && !await canAskDocument(turn.rag)) {
-      setError(t('Prepare the attached document before sending.', 'Hãy chuẩn bị tài liệu đính kèm trước khi gửi.'));
-      return;
-    }
-    if (!alive.current || lifecycle.current !== generation || currentService.current !== service) return;
-    const consent = await requestConsent(selected.id, { ...turn });
-    if (!alive.current || lifecycle.current !== generation || currentService.current !== service || !consent) return;
-    if (turn.rag && canAskDocument && !await canAskDocument(turn.rag)) {
-      setError(t('Prepare the attached document before sending.', 'Hãy chuẩn bị tài liệu đính kèm trước khi gửi.'));
-      return;
-    }
-    if (!alive.current || lifecycle.current !== generation || currentService.current !== service) return;
-    await service.approve(selected.id, turn.id, consent);
+    if (!selected) return;
+    const id = selected.id;
+    await withConsent(turn, id, consent => service.approve(id, turn.id, consent));
   };
 
   const reviewProposal = (proposal: ChatToolProposal) => void run(async () => {
@@ -256,7 +250,7 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
     const generation = lifecycle.current;
     try { await onReviewToolProposal({ ...proposal, arguments: { ...proposal.arguments } }); }
     catch (cause) {
-      if (alive.current && lifecycle.current === generation && currentService.current === service) setError(proposalErrorLabel(cause, t));
+      if (isCurrent(generation)) setError(proposalErrorLabel(cause, t));
     }
   });
 
@@ -269,11 +263,11 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
       t('Removes it from this device. Cannot be undone.', 'Xóa khỏi máy này, không hoàn tác được.'), [
         { text: t('Cancel', 'Hủy'), style: 'cancel' },
         { text: t('Delete', 'Xóa'), style: 'destructive', onPress: () => {
-          if (!alive.current || lifecycle.current !== generation || currentService.current !== service ||
+          if (!isCurrent(generation) ||
             selectionGeneration.current !== selectionVersion || (wasSelected && selectedIdRef.current !== id)) return;
           void run(async () => {
             await service.delete(id);
-            if (alive.current && lifecycle.current === generation && currentService.current === service) {
+            if (isCurrent(generation)) {
               if (wasSelected) {
                 selectionGeneration.current += 1;
                 updateComposer(null, { text: prompt, ...(currentRag ? { rag: currentRag } : {}) });
@@ -303,7 +297,7 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
     behavior="padding" keyboardVerticalOffset={Platform.OS === 'android' ? insets.top : 0}>
     <ScreenHeader title={t('Chat', 'Trò chuyện')} leading={
       <IconButton icon="menu" accessibilityLabel={t('Chat history', 'Lịch sử trò chuyện')}
-        onPress={() => { Keyboard.dismiss(); setHistoryOpen(true); const generation = lifecycle.current; void service.listProjects?.().then(values => { if (alive.current && lifecycle.current === generation && currentService.current === service) setSavedProjects(values); }).catch(() => {}); }} style={{ width: 48, height: 48, margin: 0 }} />
+        onPress={() => { Keyboard.dismiss(); setHistoryOpen(true); const generation = lifecycle.current; void service.listProjects?.().then(values => { if (isCurrent(generation)) setSavedProjects(values); }).catch(() => {}); }} style={{ width: 48, height: 48, margin: 0 }} />
     } />
     <View style={{ flex: 1, overflow: 'hidden', borderBottomLeftRadius: 22, borderBottomRightRadius: 22,
       backgroundColor: theme.colors.surface, borderBottomWidth: 1, borderColor: theme.colors.outlineVariant }}>
@@ -352,12 +346,12 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
             const generation = lifecycle.current;
             try {
               await copyText(turn.answer);
-              if (alive.current && lifecycle.current === generation && currentService.current === service) setNotice(t('Copied.', 'Đã sao chép.'));
+              if (isCurrent(generation)) setNotice(t('Copied.', 'Đã sao chép.'));
             } catch {
-              if (alive.current && lifecycle.current === generation && currentService.current === service) setError(t('Could not copy. Try again.', 'Không sao chép được, hãy thử lại.'));
+              if (isCurrent(generation)) setError(t('Could not copy. Try again.', 'Không sao chép được, hãy thử lại.'));
             }
           })}>{t('Copy', 'Sao chép')}</Button>}
-          {onReportAnswer && (turn.status === 'complete' || turn.status === 'interrupted') && <Button contentStyle={{ minHeight: 48 }} disabled={busy}
+          {onReportAnswer && canReport(turn.status) && <Button contentStyle={{ minHeight: 48 }} disabled={busy}
             onPress={() => onReportAnswer({ ...turn })}>{t('Report answer', 'Báo cáo câu trả lời')}</Button>}
         </>}
         {turn.sourceStatus === 'insufficient_sources' && <Text accessibilityLiveRegion="polite">
@@ -383,10 +377,10 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
             </Button>
           </View>)}
         </View>}
-        {turn.status !== 'complete' && <Text accessibilityLiveRegion="polite">{statusLabel(turn.status, t)}</Text>}
+        {turn.status !== 'complete' && <Text accessibilityLiveRegion="polite">{turnStatusLabel(turn.status, t)}</Text>}
         {(turn.status === 'failed' || turn.status === 'interrupted') && !!chatErrorLabel(turn.errorCode, t) &&
           <Text style={{ color: theme.colors.onSurfaceVariant }}>{chatErrorLabel(turn.errorCode, t)}</Text>}
-        {(turn.status === 'failed' || turn.status === 'interrupted' || turn.status === 'cancelled') && <Button mode="outlined" contentStyle={{ minHeight: 48 }}
+        {canAskAgain(turn.status) && <Button mode="outlined" contentStyle={{ minHeight: 48 }}
           disabled={busy || !composer} accessibilityHint={t('Copies this question into the question box. Nothing is sent until you send it.', 'Chép câu hỏi này vào ô nhập. Chưa gửi cho đến khi bạn bấm gửi.')}
           onPress={() => {
             // BR-08: never resend automatically; the user reviews, consents and sends as a new turn.
@@ -415,7 +409,11 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
     </ScrollView>
     <View style={{ width: '100%', maxWidth: 720, alignSelf: 'center', gap: 6,
       paddingLeft: insets.left + 4, paddingRight: insets.right + 4, paddingTop: 8, paddingBottom: 6 }}>
-      {(fieldError || prompt.length >= 11_000) && <HelperText type={fieldError ? 'error' : 'info'} visible>{fieldError ? t('Enter 1–12,000 characters.', 'Nhập từ 1–12.000 ký tự.') : t(`${prompt.length}/12,000`, `${prompt.length}/12.000`)}</HelperText>}
+      {(fieldError || submission.nearLimit) && <HelperText type={fieldError ? 'error' : 'info'} visible>
+        {fieldError
+          ? t(`Enter 1–${showCount(submission.limit)} characters.`, `Nhập từ 1–${showCount(submission.limit)} ký tự.`)
+          : `${showCount(submission.length)}/${showCount(submission.limit)}`}
+      </HelperText>}
       {toolsOpen && <View accessibilityRole="menu" style={{ ...surfaceDepth(theme.dark, 'control'), marginBottom: 4, borderRadius: 16,
         paddingVertical: 4, backgroundColor: theme.dark ? '#523925' : '#EBC39C', borderWidth: 1, borderColor: theme.colors.outlineVariant }}>
         {onChooseAttachment && <>
@@ -470,8 +468,9 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
         <IconButton icon="close" accessibilityLabel={t('Close history', 'Đóng lịch sử')} style={{ margin: 0 }} onPress={closeHistory} />
       </View>
       <Button icon="pencil-outline" style={{ alignSelf: 'flex-start' }} contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(async () => {
+        const generation = lifecycle.current;
         const conversation = await service.create();
-        if (currentService.current === service && alive.current) {
+        if (isCurrent(generation)) {
           selectionGeneration.current += 1;
           followTranscript.current = true;
           setSelection({ service, id: conversation.id });
@@ -541,25 +540,28 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
           maxLength={historyEdit.kind === 'title' ? 80 : 60} value={historyEdit.text}
           onChangeText={value => setHistoryEdit(previous => previous ? { ...previous, text: value } : null)} />
         <Button disabled={busy || !historyEdit.text.trim()} onPress={() => void run(async () => {
+          const generation = lifecycle.current;
           await service.organize(historyEdit.id, historyEdit.kind === 'title' ? { title: historyEdit.text } : { project: historyEdit.text });
-          setHistoryEdit(null);
+          if (isCurrent(generation)) setHistoryEdit(null);
         })}>{t('Save', 'Lưu')}</Button>
         {historyEdit.kind === 'project' && <Button disabled={busy} onPress={() => void run(async () => {
-          await service.organize(historyEdit.id, { project: null }); setHistoryEdit(null);
+          const generation = lifecycle.current;
+          await service.organize(historyEdit.id, { project: null });
+          if (isCurrent(generation)) setHistoryEdit(null);
         })}>{t('Remove from project', 'Đưa ra khỏi dự án')}</Button>}
         <Button disabled={busy} onPress={() => setHistoryEdit(null)}>{t('Cancel', 'Hủy')}</Button>
       </View>}
       {!!prompt && <Button contentStyle={{ minHeight: 48 }} disabled={busy || !composer || (!!selectedId && !selected) || draftSaved || !!selected?.turns.some((turn) => turn.status === 'streaming')} onPress={() => { setHistoryOpen(false); void run(async () => {
-        if (!prompt.trim() || prompt.length > 12_000) { setFieldError(true); return; }
+        if (!prompt.trim() || prompt.length > CHAT_LIMITS.promptChars) { setFieldError(true); return; }
         const generation = lifecycle.current;
         const conversation = selected ?? await service.create();
-        if (!alive.current || lifecycle.current !== generation || currentService.current !== service) return;
+        if (!isCurrent(generation)) return;
         if (!selected) {
           updateComposer(conversation.id, { text: prompt, ...(currentRag ? { rag: currentRag } : {}) });
           updateComposer(null, { text: '' }); setSelection({ service, id: conversation.id });
         }
         await service.saveDraft(conversation.id, prompt, currentRag, selected?.revision);
-        if (alive.current && lifecycle.current === generation && currentService.current === service) {
+        if (isCurrent(generation)) {
           updateComposer(conversation.id, { text: prompt, ...(currentRag ? { rag: currentRag } : {}) });
           if (!selected) updateComposer(null, { text: '' });
           setSelection({ service, id: conversation.id });
@@ -573,7 +575,7 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
       {savedDraft && <Button contentStyle={{ minHeight: 48 }} disabled={busy || !!selected?.turns.some((turn) => turn.status === 'streaming')} onPress={() => { setHistoryOpen(false); void run(async () => {
         const generation = lifecycle.current;
         await service.discardDraft(selected.id, selected.revision);
-        if (alive.current && lifecycle.current === generation && currentService.current === service) {
+        if (isCurrent(generation)) {
           updateComposer(selected.id, { text: '' }); setNotice(t('Draft deleted.', 'Đã xóa nháp.'));
         }
       }); }}>{t('Delete draft', 'Xóa nháp')}</Button>}
@@ -588,7 +590,7 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
               const generation = lifecycle.current;
               await service.createProject(projectName);
               const values = await service.listProjects();
-              if (alive.current && lifecycle.current === generation && currentService.current === service) {
+              if (isCurrent(generation)) {
                 setSavedProjects(values);
                 setProjectName(null);
               }
@@ -603,28 +605,4 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
       </View>
     </Modal>}
   </KeyboardAvoidingView>;
-}
-
-function proposalLabel(name: string, t: (...copy: readonly string[]) => string): string {
-  if (name === 'propose_calendar_draft') return t('Review calendar draft', 'Xem bản nháp lịch');
-  return t('Review suggestion', 'Xem đề xuất');
-}
-
-function proposalErrorLabel(cause: unknown, t: (...copy: readonly string[]) => string): string {
-  const code = cause && typeof cause === 'object' ? (cause as { code?: unknown }).code : undefined;
-  if (code === 'CALENDAR_DRAFT_INVALID') return t('The event is missing a title, date or time.', 'Đề xuất lịch thiếu tiêu đề, ngày hoặc giờ.');
-  if (code === 'CALENDAR_SESSION_CHANGED') return t('Session changed. Open it again.', 'Phiên đã đổi, hãy mở lại.');
-  return t('This suggestion is not supported.', 'Chưa hỗ trợ đề xuất này.');
-}
-
-function statusLabel(status: ChatTurn['status'], t: (...copy: readonly string[]) => string): string {
-  const labels: Record<ChatTurn['status'], [string, string]> = {
-    queued: ['Waiting to send', 'Đang chờ gửi'],
-    streaming: ['Answering…', 'Đang trả lời…'],
-    complete: ['Done', 'Hoàn tất'],
-    interrupted: ['Partial reply', 'Câu trả lời bị gián đoạn'],
-    cancelled: ['Cancelled', 'Đã hủy'],
-    failed: ['Failed', 'Lỗi'],
-  };
-  return t(...labels[status]);
 }
