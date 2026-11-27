@@ -108,6 +108,28 @@ describe('RAG index coordination on mobile', () => {
     expect((await service.state(document.id)).phase).toBe('cleanup_pending');
   });
 
+  it('an attempt that failed before upload needs no remote cleanup, so an offline delete is not blocked', async () => {
+    const remove = jest.fn(async () => { throw new Error('offline'); });
+    const indexClient = client({ remove });
+    const { service, document, consent } = await setup(indexClient);
+    // Page 2 does not exist: selection fails locally before any text is chunked or submitted.
+    await expect(service.index({ ...consent, pages: [2] })).rejects.toThrow('PAGE_NOT_READY');
+    expect(await service.state(document.id)).toMatchObject({ phase: 'failed', errorCode: 'PAGE_NOT_READY' });
+    expect(indexClient.submitted).toHaveLength(0);
+    expect(await service.forget(document.id)).toBe('nothing_to_remove');
+    expect(remove).not.toHaveBeenCalled();
+    expect((await service.state(document.id)).phase).toBe('not_indexed');
+  });
+
+  it('a failed submit may have reached the server and still requires acknowledged removal', async () => {
+    const remove = jest.fn(async () => { throw new Error('offline'); });
+    const { service, document, consent } = await setup(client({ submit: async () => { throw new Error('timeout'); }, remove }));
+    await expect(service.index(consent)).rejects.toThrow('INDEX_FAILED');
+    expect(await service.forget(document.id)).toBe('cleanup_pending');
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect((await service.state(document.id)).phase).toBe('cleanup_pending');
+  });
+
   it('forget removes remotely when possible; never-indexed documents need no call', async () => {
     const indexClient = client();
     const { service, document, consent } = await setup(indexClient);

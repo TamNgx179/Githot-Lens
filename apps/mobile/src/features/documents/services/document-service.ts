@@ -142,9 +142,13 @@ export class DocumentService {
     for (const document of documents) {
       if (document.status !== 'processing') continue;
       this.check();
+      // Interrupted between the last page checkpoint and the final status write: every page is
+      // already saved, so the document is complete. Marking it partial would hide it from the
+      // library and demand the original file only to flip the status.
+      const complete = document.pages.length === document.pageCount && document.nextPage === document.pageCount + 1;
       const next: LocalDocument = {
-        ...document, status: document.pages.length ? 'partial' : 'paused',
-        errorCode: 'PROCESS_INTERRUPTED', revision: document.revision + 1, updatedAt: this.options.now(),
+        ...document, status: complete ? 'ready' : document.pages.length ? 'partial' : 'paused',
+        errorCode: complete ? undefined : 'PROCESS_INTERRUPTED', revision: document.revision + 1, updatedAt: this.options.now(),
       };
       if (await this.options.store.replace(next, document.revision)) recovered += 1;
       this.check();

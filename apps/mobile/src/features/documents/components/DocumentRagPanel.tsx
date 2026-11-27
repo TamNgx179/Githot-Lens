@@ -141,7 +141,8 @@ export function DocumentRagPanel({ documents, tools, documentId, version, name, 
     }}>{t('Cancel', 'Hủy')}</Button>}
     {(!compact || ready) && <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={disabled || busy || !ready || !onAsk} onPress={() => void run(async (isCurrent) => {
       if (!await tools.service.canAsk(documentId, version, pages)) throw new Error('INDEX_NOT_READY');
-      if (isCurrent()) onAsk?.({ documentId, version, name });
+      // Hand off the exact page set so chat can re-check it (canAsk) and offer re-preparation.
+      if (isCurrent()) onAsk?.({ documentId, version, name, pages: [...pages].sort((a, b) => a - b) });
     })}>{t('Ask in chat', 'Hỏi trong chat')}</Button>}
   </View>;
 }

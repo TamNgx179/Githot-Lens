@@ -6,7 +6,7 @@ import { validateToolCall } from '../ai/tool-calls.js';
 import type { Principal } from '../auth/security/session.service.js';
 import { RagError } from '../rag/rag-index.js';
 import type { RagRetrieval } from '../rag/rag.types.js';
-import { ChatAdmission, type AttemptOutcome } from './chat-admission.js';
+import { ChatAdmission, type AttemptOutcome, type AttemptRelease } from './chat-admission.js';
 import { CHAT_CONFIG, type ChatConfig } from './chat.config.js';
 import { CHAT_LIMITS, type ChatEnvelope, type ChatSourceRef } from './chat.contract.js';
 import { CHAT_RAG_RETRIEVER, CHAT_TOOLS, type ChatRagRetriever, type ChatToolRegistry } from './chat.ports.js';
@@ -100,7 +100,7 @@ export class ChatService {
     ownerId: string,
     dto: ChatStreamDto,
     retrieval: RagRetrieval | undefined,
-    release: (outcome: AttemptOutcome) => void,
+    release: AttemptRelease,
     signal: AbortSignal,
   ): AsyncGenerator<ChatEnvelope> {
     let seq = 0;
@@ -156,7 +156,10 @@ export class ChatService {
     } catch (error) {
       outcome = partial ? 'failed_after_data' : 'failed_before_data';
       if (signal.aborted) return;
-      yield frame({ type: 'error', ...describeError(error, partial) });
+      const described = describeError(error, partial);
+      // The last admitted attempt of this requestId cannot be retried, whatever the cause.
+      if (!release.retriesLeft) described.retryable = false;
+      yield frame({ type: 'error', ...described });
     } finally {
       release(outcome ?? (partial ? 'failed_after_data' : 'failed_before_data'));
     }

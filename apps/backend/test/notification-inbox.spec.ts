@@ -34,3 +34,35 @@ it('paginates owner history and persists idempotent reads without touching forei
   expect((await new NotificationInbox(connection).list('owner')).items[0].read).toBe(true);
   expect((await inbox.list('other')).unread).toBe(1);
 });
+
+it('reads every generation of a job from its push and keeps the first read time', async () => {
+  const completions = connection.db!.collection('document_job_completions');
+  const now = Date.now();
+  const earlier = new Date(now - 60_000);
+  await completions.insertMany([
+    { ownerId: 'retry-owner', jobId: 'job-retry', generation: 1, createdAt: new Date(now - 2_000), readAt: earlier },
+    { ownerId: 'retry-owner', jobId: 'job-retry', generation: 2, createdAt: new Date(now - 1_000) },
+    { ownerId: 'retry-owner', jobId: 'job-retry', generation: 3, createdAt: new Date(now) },
+    { ownerId: 'retry-owner', jobId: 'job-unrelated', generation: 1, createdAt: new Date(now) },
+    { ownerId: 'retry-owner', jobId: 'job-retry', generation: 0, createdAt: new Date(now - 31 * 86_400_000) },
+    { ownerId: 'retry-other', jobId: 'job-retry', generation: 1, createdAt: new Date(now) },
+  ]);
+  expect((await inbox.list('retry-owner')).unread).toBe(3);
+  await expect(inbox.readJob('retry-owner', 'job-retry')).resolves.toEqual({ unread: 1 });
+  const rows = await completions.find({ ownerId: 'retry-owner', jobId: 'job-retry' }).sort({ generation: 1 }).toArray();
+  // The expired row is outside the inbox and is left alone.
+  expect(rows.map(row => row.readAt !== undefined)).toEqual([false, true, true, true]);
+  expect(rows[1].readAt).toEqual(earlier);
+  expect((await inbox.list('retry-other')).unread).toBe(1);
+  // Reading again is idempotent and never moves the first read time.
+  await expect(inbox.readJob('retry-owner', 'job-retry')).resolves.toEqual({ unread: 1 });
+  expect((await completions.findOne({ ownerId: 'retry-owner', jobId: 'job-retry', generation: 1 }))?.readAt).toEqual(earlier);
+});
+
+it('rejects malformed IDs before touching storage', async () => {
+  await expect(inbox.readJob('owner', 'job with spaces')).rejects.toMatchObject({ status: 400 });
+  await expect(inbox.readJob('owner', 'x'.repeat(81))).rejects.toMatchObject({ status: 400 });
+  await expect(inbox.read('owner', 'not-an-object-id')).rejects.toMatchObject({ status: 400 });
+  await expect(inbox.list('owner', 'zz')).rejects.toMatchObject({ status: 400 });
+  await expect(inbox.readJob('owner', 'missing-job')).rejects.toMatchObject({ status: 404 });
+});

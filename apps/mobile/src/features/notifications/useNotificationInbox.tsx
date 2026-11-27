@@ -26,6 +26,8 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
   const [busy, setBusy] = useState(false);
   const sequence = useRef(0);
   const pending = useRef<string | null>(null);
+  /** A push-tap read that arrived while another read was in flight; sent once that read settles. */
+  const deferredPush = useRef<{ identity: string; path: string } | null>(null);
   const current = page?.owner === identity ? page : null;
 
   const load = useCallback(async (before?: string) => {
@@ -56,8 +58,13 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
     return () => { sub.remove(); sequence.current++; owner.current = null; };
   }, [load]);
 
-  const mark = async (path: string, item?: Item) => {
-    if (!identity || !call || owner.current !== identity || pending.current === identity) return;
+  const mark = async (path: string, item?: Item): Promise<void> => {
+    if (!identity || !call || owner.current !== identity) return;
+    if (pending.current === identity) {
+      // A card tap while busy is ignored (the card is disabled), but a push tap must not be lost.
+      if (!item) deferredPush.current = { identity, path };
+      return;
+    }
     if (item?.read) { openJob(item.jobId); return; }
     pending.current = identity;
     sequence.current++;
@@ -74,9 +81,13 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
       if (owner.current === identity) setFailed(true);
     } finally {
       if (pending.current === identity) pending.current = null;
+      const next = deferredPush.current;
+      deferredPush.current = null;
       if (owner.current === identity) {
         setBusy(false);
-        if (!item) void load();
+        // The deferred push read reloads the page itself when it finishes.
+        if (next?.identity === identity) void mark(next.path);
+        else if (!item) void load();
       }
     }
   };

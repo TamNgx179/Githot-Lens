@@ -22,13 +22,21 @@ export function escapeSourceText(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+/**
+ * chunkId reaches the server from the client's chunk upload and is not constrained to the citation
+ * alphabet there, so a quote or angle bracket in it must not end the attribute or the fence either.
+ */
+function escapeSourceAttribute(value: string | number): string {
+  return escapeSourceText(String(value)).replace(/"/g, '&quot;');
+}
+
 export function buildChatMessages(prompt: string): AiMessage[] {
   return [{ role: 'user', text: prompt }];
 }
 
 export function buildRagMessages(prompt: string, contexts: RagContext[]): AiMessage[] {
   const sources = contexts
-    .map((context) => `<source id="${context.chunkId}" page="${context.page}">\n${escapeSourceText(context.text)}\n</source>`)
+    .map((context) => `<source id="${escapeSourceAttribute(context.chunkId)}" page="${escapeSourceAttribute(context.page)}">\n${escapeSourceText(context.text)}\n</source>`)
     .join('\n');
   return [{ role: 'user', text: `${sources}\n\nCâu hỏi: ${prompt}` }];
 }

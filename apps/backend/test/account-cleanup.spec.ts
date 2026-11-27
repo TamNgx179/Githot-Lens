@@ -6,6 +6,7 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { mongo as mongodb } from 'mongoose';
 import request from 'supertest';
+import { Queue, Worker } from 'bullmq';
 import { AppModule } from '../src/app.module.js';
 import { Configuration } from '../src/infrastructure/config/configuration.module.js';
 import { configureApp } from '../src/configure-app.js';
@@ -202,6 +203,27 @@ describe('Part5 account cleanup HTTP and worker with real Mongo replica set and 
     await cleanup.receipts.updateOne({ _id: id }, { $set: { leaseUntil: new Date(0), dueAt: new Date(0) } });
     hold = undefined; await start(); await waitFor(async () => (await cleanup.receipts.findOne({ _id: id }))?.state === 'complete');
     expect(revokes).toBe(2);
+  });
+
+  it('re-dispatches a cleanup whose queued run failed before taking the lease', async () => {
+    const a = await account(); const id = (await remove(a).expect(200)).body.cleanup.id;
+    const url = new URL(process.env.CALENDAR_TEST_REDIS_URL!), connection = { host: url.hostname, port: Number(url.port) };
+    const queue = new Queue('account-cleanup-redispatch', { connection });
+    // Fails like the shared worker does on WORKER_UNHEALTHY / WORKER_LEASE_LOST: before process() leases.
+    const failing = new Worker(queue.name, async () => { throw new Error('WORKER_LEASE_LOST'); }, { connection });
+    try {
+      await cleanup.dispatch(queue);
+      await waitFor(async () => await queue.getFailedCount() === 1);
+      await failing.close();
+      expect(await cleanup.receipts.findOne({ _id: id })).toMatchObject({ state: 'pending', runCount: 0 });
+      await cleanup.dispatch(queue);
+      const counts = await queue.getJobCounts('waiting', 'prioritized', 'failed');
+      expect(counts.waiting + counts.prioritized).toBe(1);
+      // Still deduplicated while that run is queued.
+      await cleanup.dispatch(queue);
+      const again = await queue.getJobCounts('waiting', 'prioritized');
+      expect(again.waiting + again.prioritized).toBe(1);
+    } finally { await failing.close(); await queue.obliterate({ force: true }); await queue.close(); }
   });
 
   it('processes physical-only account cleanup when Calendar admission is disabled', async () => {

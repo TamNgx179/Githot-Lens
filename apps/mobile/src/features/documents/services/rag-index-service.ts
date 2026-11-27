@@ -172,9 +172,11 @@ export class RagIndexService {
     this.active.delete(documentId);
     const saved = this.states.get(documentId);
     this.states.delete(documentId);
-    // A re-index overwrites a ready/stale state with `preparing`, so the phase alone cannot tell
-    // whether an older index still exists remotely.
-    const mayExist = this.remote.delete(documentId) || (!!saved && saved.phase !== 'not_indexed' && saved.phase !== 'preparing');
+    // Only a submit attempt can leave chunks on the server; `remote` records exactly that and
+    // survives re-index overwrites. The phase cannot be used: `failed` also covers attempts that
+    // stopped before upload (cancel, consent expiry, chunking), and treating those as remote would
+    // make an offline delete report cleanup_pending for text that never left the device.
+    const mayExist = this.remote.delete(documentId);
     this.emit();
     if (!mayExist) return 'nothing_to_remove';
     try {

@@ -7,6 +7,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** How an admitted attempt ended; decides whether the same requestId may be tried again. */
 export type AttemptOutcome = 'completed' | 'failed_before_data' | 'failed_after_data';
 
+/**
+ * Settles one admitted attempt (idempotent). `retriesLeft` is how many more times this requestId
+ * would be admitted if this attempt fails before data, so an error frame never advertises a retry
+ * that admit() will refuse with RETRY_LIMIT.
+ */
+export type AttemptRelease = ((outcome: AttemptOutcome) => void) & { readonly retriesLeft: number };
+
 interface RequestRecord {
   ownerId: string;
   attempts: number;
@@ -40,7 +47,7 @@ export class ChatAdmission {
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  admit(ownerId: string, requestId: string): (outcome: AttemptOutcome) => void {
+  admit(ownerId: string, requestId: string): AttemptRelease {
     const now = this.now();
     this.prune(now);
     const key = `${ownerId}\u0000${requestId}`;
@@ -68,13 +75,15 @@ export class ChatAdmission {
     };
     this.requests.set(key, next);
     let released = false;
-    return (outcome) => {
+    const release = (outcome: AttemptOutcome) => {
       if (released) return;
       released = true;
       window.active = Math.max(0, window.active - 1);
       // A retryable record past the attempt budget is refused at admit() with RETRY_LIMIT.
       next.state = outcome === 'failed_before_data' ? 'retryable' : 'closed';
     };
+    // Mirrors the RETRY_LIMIT check above: attempts 1..retriesBeforeData+1 are admitted.
+    return Object.assign(release, { retriesLeft: Math.max(0, CHAT_LIMITS.retriesBeforeData + 1 - next.attempts) });
   }
 
   /** Account deletion/logout-all: forget windows and replay records of one owner. */

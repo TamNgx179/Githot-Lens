@@ -97,10 +97,17 @@ export class AccountCleanupService implements OnModuleInit {
     const now = new Date();
     const rows = await this.receipts.find({ state: 'pending', dueAt: { $lte: now },
       $or: [{ leaseUntil: { $exists: false } }, { leaseUntil: { $lte: now } }] }).sort({ dueAt: 1 }).limit(limit).toArray();
-    for (const row of rows) await queue.add('account.cleanup', { id: row._id }, {
-      priority: 1, jobId: 'account-' + row._id + '-' + row.runCount,
-      attempts: 1, removeOnComplete: { count: 100 }, removeOnFail: { count: 100 },
-    });
+    for (const row of rows) {
+      const jobId = 'account-' + row._id + '-' + row.runCount;
+      // A run that ended before taking the lease (lost singleton, unhealthy worker, storage error)
+      // leaves runCount unchanged. Its retained finished job would make add() a silent no-op, so the
+      // still-due receipt would never run again; waiting/active jobs keep deduplicating as before.
+      const state = await queue.getJobState(jobId);
+      if (state === 'failed' || state === 'completed') await queue.remove(jobId);
+      await queue.add('account.cleanup', { id: row._id }, {
+        priority: 1, jobId, attempts: 1, removeOnComplete: { count: 100 }, removeOnFail: { count: 100 },
+      });
+    }
   }
   async process(id: string, provider: CleanupProvider, assertOwner: () => Promise<void>) {
     await assertOwner();
