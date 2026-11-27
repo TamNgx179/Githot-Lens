@@ -163,3 +163,61 @@ it('deduplicates overlapping pages and keeps the first page on a load-more failu
   expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   expect(mockRequest.mock.calls[2][4]).toEqual({ before: 'cursor' });
 });
+
+function PushView({ open, onReady }: { open: (id: string) => void; onReady: (markPush: (jobId: string) => Promise<void>) => void }) {
+  const inbox = useNotificationInbox(open, () => {});
+  onReady(inbox.markPush);
+  return <>{inbox.bell}{inbox.screen}</>;
+}
+
+it('sends a push-tap read that arrives while a card read is still in flight', async () => {
+  const cardRead = deferred<{ unread: number }>();
+  const posts: string[] = [];
+  let unread = 2;
+  mockRequest.mockImplementation((path: string, method: string) => {
+    if (method === 'POST') {
+      posts.push(path);
+      if (posts.length === 1) return cardRead.promise;
+      unread = 0;
+      return Promise.resolve({ unread });
+    }
+    return Promise.resolve({ items: [row('one'), row('two', unread === 0)], unread, next: null });
+  });
+  let markPush!: (jobId: string) => Promise<void>;
+  const open = jest.fn();
+  await render(<PaperProvider settings={{ icon: () => null }}><PushView open={open} onReady={value => { markPush = value; }} /></PaperProvider>);
+  const [first] = await screen.findAllByRole('button', { name: 'Document result ready, unread' });
+  await waitFor(() => expect(first).toBeEnabled());
+  await fireEvent.press(first);
+  await act(async () => { await markPush('job-two'); });
+  expect(posts).toEqual(['notifications/inbox/one/read']);
+  await act(async () => cardRead.resolve({ unread: 1 }));
+  await waitFor(() => expect(posts).toEqual(['notifications/inbox/one/read', 'notifications/inbox/jobs/job-two/read']));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Notifications' })).toBeTruthy());
+  expect(open).toHaveBeenCalledWith('job-one');
+  expect(open).toHaveBeenCalledTimes(1);
+});
+
+it('drops a deferred push read when the account changes before it can be sent', async () => {
+  const cardRead = deferred<{ unread: number }>();
+  const posts: string[] = [];
+  mockRequest.mockImplementation((path: string, method: string) => {
+    if (method === 'POST') { posts.push(path); return cardRead.promise; }
+    return Promise.resolve({ items: [row('one')], unread: 1, next: null });
+  });
+  let markPush!: (jobId: string) => Promise<void>;
+  const open = jest.fn();
+  const view = () => <PaperProvider settings={{ icon: () => null }}><PushView open={open} onReady={value => { markPush = value; }} /></PaperProvider>;
+  const mounted = await render(view());
+  const item = await screen.findByRole('button', { name: 'Document result ready, unread' });
+  await waitFor(() => expect(item).toBeEnabled());
+  await fireEvent.press(item);
+  await act(async () => { await markPush('job-other'); });
+  expect(posts).toEqual(['notifications/inbox/one/read']);
+  mockOwner = 'owner-b';
+  mockManager.sessionEpoch = 2;
+  await mounted.rerender(view());
+  await act(async () => cardRead.resolve({ unread: 0 }));
+  expect(posts).toEqual(['notifications/inbox/one/read']);
+  expect(open).not.toHaveBeenCalled();
+});

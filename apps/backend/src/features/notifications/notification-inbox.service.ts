@@ -36,7 +36,7 @@ export class NotificationInbox implements OnModuleInit {
     const [rows, unread] = await Promise.all([
       this.completions.find({ ...scope, ...cursor }, { projection: { jobId: 1, readAt: 1, createdAt: 1 } })
         .sort({ _id: -1 }).limit(pageSize + 1).toArray(),
-      this.completions.countDocuments({ ...scope, readAt: { $exists: false } }),
+      this.unread(scope),
     ]);
     const page = rows.slice(0, pageSize);
     return {
@@ -52,18 +52,31 @@ export class NotificationInbox implements OnModuleInit {
     return this.mark(this.scope(ownerId), { _id: this.id(id) });
   }
 
+  /**
+   * A push names the job, not one inbox row. Completions are stored per (jobId, generation), so a
+   * job that ran again has several rows; opening its push reads all of them.
+   */
   async readJob(ownerId: string, jobId: string) {
     if (!/^[a-zA-Z0-9-]{1,80}$/.test(jobId)) throw new BadRequestException();
-    return this.mark(this.scope(ownerId), { jobId });
+    const scope = this.scope(ownerId);
+    const result = await this.completions.updateMany({ ...scope, jobId }, [
+      { $set: { readAt: { $ifNull: ['$readAt', '$$NOW'] } } },
+    ]);
+    if (!result.matchedCount) throw new NotFoundException();
+    return { unread: await this.unread(scope) };
   }
 
-  private async mark(scope: ReturnType<NotificationInbox['scope']>, key: { _id: mongo.ObjectId } | { jobId: string }) {
-    const match = { ...scope, ...key };
-    const row = await this.completions.findOneAndUpdate(match, [
+  private async mark(scope: ReturnType<NotificationInbox['scope']>, key: { _id: mongo.ObjectId }) {
+    const row = await this.completions.findOneAndUpdate({ ...scope, ...key }, [
+      // Pipeline update keeps the first read time when the same row is read twice.
       { $set: { readAt: { $ifNull: ['$readAt', '$$NOW'] } } },
     ], { projection: { _id: 1 } });
     if (!row) throw new NotFoundException();
-    return { unread: await this.completions.countDocuments({ ...scope, readAt: { $exists: false } }) };
+    return { unread: await this.unread(scope) };
+  }
+
+  private unread(scope: ReturnType<NotificationInbox['scope']>) {
+    return this.completions.countDocuments({ ...scope, readAt: { $exists: false } });
   }
 
   private id(value: string) {
