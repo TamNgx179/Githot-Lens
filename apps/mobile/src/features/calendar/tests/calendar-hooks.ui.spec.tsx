@@ -250,6 +250,22 @@ it.each(['owner', 'focus', 'disabled'])('discards catalog completion after %s sc
   expect(hook.result.current.options).toEqual(kind === 'owner' ? [] : [binding]); expect(deviceCalendar.write).not.toHaveBeenCalled();
   await hook.unmount();
 });
+it('keeps explicit destination discovery when a same-scope background read refreshes the catalog', async () => {
+  const other = { ...binding, id: '43', identity: 'b'.repeat(64) };
+  const hook = await renderHook(() => useDeviceCalendar('2026-10-17', true));
+  await waitFor(() => expect(hook.result.current.restored && !hook.result.current.busy && hook.result.current.options.length === 1).toBe(true));
+  let complete!: (items: any[]) => void;
+  (deviceCalendar.calendars as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; })).mockResolvedValue([binding, other]);
+  let pending!: Promise<unknown>;
+  await act(async () => { pending = hook.result.current.showCalendars(); });
+  await act(async () => { await hook.result.current.refresh(); });
+  await waitFor(() => expect(hook.result.current.options).toHaveLength(2));
+  let result: unknown;
+  await act(async () => { complete([binding, other]); result = await pending; });
+  expect(result).toEqual([binding, other]);
+  expect(deviceCalendar.write).not.toHaveBeenCalled();
+  await hook.unmount();
+});
 it('rejects rapid manual refresh and foreground provider calls while authoritative cooldown is active', async () => {
   const paused = { ...status, serverNow: '2026-10-18T10:00:00Z', retryAt: '2026-10-18T10:01:00Z' };
   (calendarApi.events as jest.Mock).mockResolvedValue({ ...paused, items: [] }); (calendarApi.status as jest.Mock).mockResolvedValue(paused);
