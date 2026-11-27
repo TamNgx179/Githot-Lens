@@ -110,6 +110,7 @@ class DeviceCalendars(private val context: Context) {
     }
     record.put("id", eventId)
     check(prefs.edit().putString(key, record.toString()).commit()) { "DEVICE_CALENDAR_UNKNOWN_RESULT" }
+    LocalReminders(context).forget(eventId)
     return mapOf("state" to "done", "id" to eventId)
   }
   fun write(input: Map<String, Any?>): Map<String, Any> = synchronized(CalendarOwnerState.lock) { writeLocked(input) }
@@ -161,6 +162,9 @@ class DeviceCalendars(private val context: Context) {
     }
     record.put("id", saved)
     check(prefs.edit().putString(key, record.toString()).commit()) { "DEVICE_CALENDAR_UNKNOWN_RESULT" }
-    return mapOf("state" to "done", "id" to saved)
+    val reminders = LocalReminders(context)
+    val tracked = runCatching { reminders.changed(owner, saved, id, selected["identity"] as String, false, invalidate = true) }.getOrDefault(false)
+    runCatching { reminders.deliver() }
+    return if (tracked) mapOf("state" to "done", "id" to saved) else mapOf("state" to "done", "id" to saved, "reminderUnconfirmed" to true)
   }
 }

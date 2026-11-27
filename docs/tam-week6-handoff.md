@@ -117,3 +117,20 @@ Thiết bị: `Lens_Week6_API_36`, 720 × 1280, density 320. App QA có package/
 Đợt kiểm này xác nhận hành vi local và dữ liệu tổng hợp; worker/provider bị tắt trong môi trường QA. Các kết quả trên không được dùng làm bằng chứng FCM, Google revoke hoặc triển khai VPS thật.
 
 Sau nghiệm thu đã gỡ package QA, dọn project build và Mongo tạm, dừng các tiến trình thử, khôi phục font/bàn phím máy ảo. Bundle app chính được mở lại bằng tiếng Việt ở màn hình đăng nhập; diff Part6 chưa thay APK của package chính.
+
+## 7. Bổ sung nhắc lịch thiết bị ngày 27/11/2026
+
+Đã sửa trường hợp Calendar Provider lưu đúng lời nhắc cho lịch `LOCAL` nhưng không có ứng dụng hiện thông báo. Module Android của Lens nhận tín hiệu nhắc, kiểm tra lại sự kiện/lời nhắc/instance còn hiệu lực và chỉ thông báo cho sự kiện cục bộ đã được Lens ghi nhận. Metadata chống trùng tách khỏi journal khôi phục bảy ngày; sửa, tắt nhắc, xóa sự kiện và xóa owner cập nhật hoặc dọn metadata/thông báo tương ứng. Nội dung sự kiện không được lưu trong kho metadata này.
+
+Thông báo dùng kênh riêng, ẩn nội dung trên màn hình khóa theo mức PRIVATE và mở sự kiện qua ứng dụng lịch trên máy. Tín hiệu broadcast chỉ đánh thức bộ kiểm tra; payload không được dùng làm quyền truy cập hoặc nội dung thông báo. Lịch thuộc tài khoản Google tiếp tục dùng thông báo của ứng dụng lịch, không có bản Lens trùng. FCM và backend không thay đổi.
+
+Nghiệm thu trên Android Studio API36, APK `com.githotlens.app` 0.1.1/code2, SHA-256 `1B6CFED31FF86BEA4B1504E5B7297E637B4EFB8859B81A76F06CF9DE24633564`, cập nhật tại chỗ bằng cùng khóa debug:
+
+- Hai mẫu tổng hợp qua native writer thật bắt đầu ngày 27/11 lúc 09:22, kết thúc 09:52, nhắc trước năm phút. Tiến trình Lens đã đóng trước mốc nhắc; không chỉnh đồng hồ.
+- Lúc 09:17, thanh thông báo có đúng một mục Lens cho mẫu LOCAL và một mục Google Calendar cho mẫu Google. Bấm từng mục mở đúng tên, giờ và lời nhắc của sự kiện tương ứng. Mục LOCAL không xuất hiện lại sau khi đã bấm đọc.
+- Kiểm thử hồi quy manifest đã chạy thất bại trước sửa rồi đạt sau sửa. Kotlin đạt 17/17; kiểm thử công cụ phát triển đạt 50/50.
+- Instrumentation riêng dùng Calendar Provider và NotificationManager thật đạt bảy kiểm tra nghiệp vụ. Hai kiểm tra khi từ chối POST_NOTIFICATIONS và một ca từ chối READ_CALENDAR cũng đạt; quyền bị thay đổi chỉ ở APK test, sau đó được khôi phục. Các ca instrumentation dùng thời gian điều khiển, không thay thế hai quan sát theo đồng hồ thật nêu trên.
+
+Để kiểm lại, chạy `node --test scripts/dev/tests/local-calendar-reminder.spec.mjs` và các task Gradle `:lens-calendar:testDebugUnitTest`, `:lens-calendar:connectedDebugAndroidTest` trong project Android đã sinh. Runner native dùng lịch LOCAL thử riêng tên `Lens Week7 QA` và dọn các sự kiện do chính nó tạo. Kiểm thông báo đến giờ cần một mẫu mới, quyền thông báo/kênh nhắc được bật và app chạy nền.
+
+Giới hạn: chưa đo máy thật/OEM, force-stop hoặc mọi biến thể lịch lặp/cả ngày. Thiết kế nhận tín hiệu Calendar Provider, không bảo đảm khi hệ thống đã chặn ứng dụng hoặc kênh thông báo. Sự kiện cũ không có metadata sở hữu được đăng ký khi người dùng lưu lại qua Lens, không tự quét nhận các sự kiện khác trên thiết bị. Lượt này chốt bản sửa nhắc LOCAL, không thay thế bộ 20 ca AI/worker hoặc 30 phiên sử dụng của Week7; chữ ký debug không phải chữ ký phát hành AAB.
