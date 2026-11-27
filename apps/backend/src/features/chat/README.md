@@ -36,7 +36,7 @@ Each frame: `event: <type>`, `id: <seq>`, `data: <JSON>`; `seq` starts at 0 with
 - `sources.status = insufficient_sources` is followed directly by `complete` with `finishReason: insufficient_sources`; the provider is not called (BR-26).
 - Tool calls are re-validated against `CHAT_TOOLS` and released only right before `complete`; a failing stream drops them. RAG requests get no tools.
 - `complete.citations` contains only `[[chunkId]]` markers that belong to the retrieved sources; `invalidCitations` counts the rest.
-- `error` carries `code`, `retryable`, `partial` and optional `retryAfterMs`; no provider text or stack.
+- `error` carries `code`, `retryable`, `partial` and optional `retryAfterMs`; no provider text or stack. `retryable` is false on the last attempt the requestId may use (a retry would get `RETRY_LIMIT`).
 - Client disconnect aborts the provider request.
 
 ## Wiring (not done here)
