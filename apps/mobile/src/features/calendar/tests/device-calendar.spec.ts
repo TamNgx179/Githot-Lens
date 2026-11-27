@@ -43,6 +43,19 @@ it('normalizes static native failures', () => {
   expect(deviceError({ code: 'ERR_UNEXPECTED', message: 'Call failed: DEVICE_CALENDAR_CONFLICT' })).toBe('DEVICE_CALENDAR_CONFLICT');
   expect(deviceError({})).toBe('DEVICE_CALENDAR_UNAVAILABLE');
 });
+it('does not fake exact reminder access for an older native APK', async () => {
+  await expect(deviceCalendar.reminderAccess()).rejects.toThrow('DEVICE_CALENDAR_REBUILD_REQUIRED');
+  await expect(deviceCalendar.requestReminderAccess()).rejects.toThrow('DEVICE_CALENDAR_REBUILD_REQUIRED');
+});
+it('opens special reminder settings only when explicitly requested, and supports denied access', async () => {
+  const localReminderAccess = jest.fn().mockResolvedValue(false), requestLocalReminderAccess = jest.fn().mockResolvedValue(undefined), reconcileLocalReminders = jest.fn().mockResolvedValue(undefined);
+  (requireOptionalNativeModule as jest.Mock).mockReturnValue({ ...native, localReminderAccess, requestLocalReminderAccess, reconcileLocalReminders });
+  await expect(deviceCalendar.reminderAccess()).resolves.toBe(false);
+  expect(requestLocalReminderAccess).not.toHaveBeenCalled();
+  await deviceCalendar.requestReminderAccess(); expect(requestLocalReminderAccess).toHaveBeenCalledTimes(1);
+  await deviceCalendar.reconcileReminders(); expect(reconcileLocalReminders).toHaveBeenCalledTimes(1);
+  expect(native.deviceWrite).not.toHaveBeenCalled();
+});
 it('requires rebuilt preflight/status bridges and never falls back to a write', async () => {
   const input = { confirmed: true, calendarId: '42' } as any;
   await expect(deviceCalendar.preflightCreate('owner-a', input)).rejects.toThrow('REBUILD_REQUIRED');

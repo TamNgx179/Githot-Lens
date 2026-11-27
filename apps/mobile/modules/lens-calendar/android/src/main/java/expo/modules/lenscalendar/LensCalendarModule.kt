@@ -4,6 +4,7 @@ import android.app.Activity
 import android.accounts.Account
 import android.database.ContentObserver
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.provider.CalendarContract
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -16,6 +17,9 @@ import expo.modules.kotlin.modules.ModuleDefinition
 
 /** Calendar consent only. Never calls Credential Manager or changes Lens identity. */
 class LensCalendarModule : Module() {
+  private val reminderThread = HandlerThread("LensCalendarReminders").apply { start() }
+  private val reminderHandler = Handler(reminderThread.looper)
+  private val reminderRefresh = Runnable { appContext.reactContext?.let { context -> runCatching { LocalReminders(context).deliver() } } }
   private var observer: ContentObserver? = null
   private fun device() = DeviceCalendars(requireNotNull(appContext.reactContext))
   private fun stopObserver() { observer?.let { appContext.reactContext?.contentResolver?.unregisterContentObserver(it) }; observer = null }
@@ -28,7 +32,10 @@ class LensCalendarModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("LensCalendar")
     // Disk failure must not crash unrelated screens. Erasure itself still fails and remains retryable.
-    OnCreate { runCatching { CalendarOwnerState.pruneExpired(requireNotNull(appContext.reactContext)) } }
+    OnCreate { runCatching { CalendarOwnerState.pruneExpired(requireNotNull(appContext.reactContext)) }; reminderHandler.post(reminderRefresh) }
+    AsyncFunction("localReminderAccess") { LocalReminderScheduler(requireNotNull(appContext.reactContext)).exactAllowed() }
+    AsyncFunction("requestLocalReminderAccess") { LocalReminderScheduler(requireNotNull(appContext.reactContext)).requestAccess() }
+    AsyncFunction("reconcileLocalReminders") { LocalReminders(requireNotNull(appContext.reactContext)).deliver() }
     Events("onDeviceCalendarChanged")
     AsyncFunction("timezoneIds") { java.util.TimeZone.getAvailableIDs().filter { it == "UTC" || it.contains('/') } }
     AsyncFunction("deviceCalendars") { device().calendars() }
@@ -47,7 +54,11 @@ class LensCalendarModule : Module() {
       val context = appContext.reactContext
       if (context?.checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
         observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-          override fun onChange(selfChange: Boolean) { sendEvent("onDeviceCalendarChanged", emptyMap<String, Any>()) }
+          override fun onChange(selfChange: Boolean) {
+            sendEvent("onDeviceCalendarChanged", emptyMap<String, Any>())
+            // Debounce provider bursts and keep scanning off the main thread.
+            reminderHandler.removeCallbacks(reminderRefresh); reminderHandler.postDelayed(reminderRefresh, 500)
+          }
         }
         context.contentResolver.registerContentObserver(CalendarContract.CONTENT_URI, true, observer!!)
       }
@@ -65,7 +76,7 @@ class LensCalendarModule : Module() {
         catch (_: Exception) { reject("CALENDAR_AUTH_FAILED") }
       }
     }
-    OnDestroy { stopObserver(); reject("CALENDAR_CANCELLED") }
+    OnDestroy { stopObserver(); reminderHandler.removeCallbacks(reminderRefresh); reminderThread.quitSafely(); reject("CALENDAR_CANCELLED") }
   }
   private fun authorize(serverClientId: String, email: String?, promise: Promise) {
       val activity = appContext.currentActivity

@@ -28,7 +28,7 @@ import { calendarColorAffordance } from '../../../shared/preferences/palette';
 import { useCalendar } from '../hooks/useCalendar';
 import { useDeviceCalendar } from '../hooks/useDeviceCalendar';
 import { useCalendarSource } from '../hooks/useCalendarSource';
-import type { DeviceCalendar } from '../services/device-calendar';
+import { deviceCalendar, type DeviceCalendar } from '../services/device-calendar';
 import { calendarRange, dateKey, navigateWeek, parseDate, validateDraft, weekColumns, weekDates, type CalendarDraft, type DraftErrors } from '../model/calendar-model';
 import type { CalendarDelete, CalendarItem } from '../services/calendar-api';
 import { parseCalendarDraftRequest, type CalendarEditorRequest } from '../contracts';
@@ -280,6 +280,25 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
     }
   }, [source, calendar.refreshReceipt]);
   const reminderMinutes = draft.reminderMinutes === undefined ? editing?.reminderMinutes : draft.reminderMinutes;
+  const needsLocalReminder = formActive && source === 'device' && typeof reminderMinutes === 'number' &&
+    (editing ? formCalendar?.localOnly === true : targets.some(item => item.localOnly));
+  const [exactReminderAccess, setExactReminderAccess] = useState<boolean | null>(null);
+  const [reminderAccessError, setReminderAccessError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setExactReminderAccess(null); setReminderAccessError(false);
+    if (!needsLocalReminder) return () => { active = false; };
+    const refresh = async () => {
+      try {
+        const allowed = await deviceCalendar.reminderAccess();
+        if (active) { setExactReminderAccess(allowed); setReminderAccessError(false); }
+        await deviceCalendar.reconcileReminders();
+      } catch { if (active) setReminderAccessError(true); }
+    };
+    void refresh();
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') void refresh(); });
+    return () => { active = false; subscription.remove(); };
+  }, [needsLocalReminder]);
   const reminderWarning = t("Event saved, but the reminder could not be confirmed.", "Đã lưu sự kiện, nhưng chưa xác nhận được lời nhắc.");
   const batchNotice = (result: typeof device.createBatch, before = 0) => {
     if (!result?.children.length) return;
@@ -776,6 +795,14 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
               onPress={() => setDraft(previous => ({ ...previous, reminderMinutes: minutes }))}>
               {t(minutes + ' min before', minutes + ' phút trước')}
             </Button>)}
+          </View>}
+          {needsLocalReminder && (exactReminderAccess === false || reminderAccessError) && <View style={{ gap: 6, paddingVertical: 8 }}>
+            <Text style={{ color: muted }} accessibilityLiveRegion="polite">{reminderAccessError
+              ? t('Could not check reminder access. The event can still be saved, but delivery is not confirmed.', 'Chưa kiểm tra được quyền nhắc lịch. Bạn vẫn có thể lưu sự kiện, nhưng lời nhắc chưa được xác nhận.')
+              : t('Allow alarms and reminders so Lens can remind you on time. Without this access, reminders may arrive late.', 'Cho phép báo thức và lời nhắc để Lens nhắc đúng giờ. Nếu chưa cho phép, thông báo có thể đến trễ.')}</Text>
+            <Button mode="outlined" icon="cog-outline" disabled={Boolean(save)} onPress={() => {
+              void deviceCalendar.requestReminderAccess().catch(() => setReminderAccessError(true));
+            }}>{t('Reminder settings', 'Cài đặt nhắc lịch')}</Button>
           </View>}
         </View>
         {mutationScope !== 'instance' && parseDate(ruleDraft.date) && <RepeatDropdown date={ruleDraft.date} value={draft.recurrence} disabled={Boolean(save)} onExpandedChange={setRepeatExpanded} onConfirm={(recurrence, date) => {

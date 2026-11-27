@@ -6,6 +6,7 @@ import { CalendarScreen } from '../screens/CalendarScreen';
 import { DeviceCalendarSelection } from '../components/DeviceCalendarSelection';
 import { CreateDestinations } from '../components/CreateDestinations';
 import { accountKey } from '../model/device-selection';
+import { deviceCalendar } from '../services/device-calendar';
 jest.mock('../hooks/useCalendar', () => ({ useCalendar: () => mockGoogle }));
 jest.mock('../hooks/useDeviceCalendar', () => ({ useDeviceCalendar: () => mockDevice }));
 jest.mock('../hooks/useCalendarSource', () => ({ useCalendarSource: () => {
@@ -417,6 +418,26 @@ it('blocks saving when device accounts fail to load without offering an account 
   expect(screen.getByText(/Could not load device calendars/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Confirm and create' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Reload accounts' })).toBeNull();
+  expect(mockDevice.createCopies).not.toHaveBeenCalled();
+});
+it('explains exact alarm access only for an enabled LOCAL reminder and never opens settings automatically', async () => {
+  const local = { ...accountOne, localOnly: true, accountType: 'LOCAL' };
+  mockInitialSource = 'device'; mockDevice.binding = local; mockDevice.bindings = [local]; mockDevice.options = [local];
+  const access = jest.spyOn(deviceCalendar, 'reminderAccess').mockResolvedValue(false);
+  const settings = jest.spyOn(deviceCalendar, 'requestReminderAccess').mockResolvedValue(undefined);
+  jest.spyOn(deviceCalendar, 'reconcileReminders').mockResolvedValue(undefined);
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Save to calendars' }));
+  expect(screen.getByRole('checkbox', { name: 'Create in account Only on this device', checked: true })).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Save to calendars' }));
+  expect(screen.queryByRole('button', { name: 'Reminder settings' })).toBeNull();
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Set a reminder' }));
+  await act(async () => {});
+  expect(access).toHaveBeenCalled();
+  expect(screen.getByText(/Without this access, reminders may arrive late/)).toBeTruthy();
+  expect(settings).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Reminder settings' }));
+  expect(settings).toHaveBeenCalledTimes(1);
   expect(mockDevice.createCopies).not.toHaveBeenCalled();
 });
 it('keeps device refresh available when only the independent Google source is quota paused', async () => {

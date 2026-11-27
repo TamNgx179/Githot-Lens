@@ -29,7 +29,7 @@ internal class LocalReminders(private val context: Context) {
   private fun tag(event: String, begin: Long) = "lens-calendar:${LocalReminderPolicy.occurrence(event, begin)}"
   private fun posted(record: JSONObject): List<Long> = record.optJSONArray("posted")?.let { list -> (0 until list.length()).map { list.getLong(it) } } ?: emptyList()
   private fun cancel(event: String, record: JSONObject) { posted(record).forEach { manager.cancel(tag(event, it), 1) } }
-  fun forget(event: String) { record(event)?.let { cancel(event, it) }; prefs.edit().remove(event).commit() }
+  fun forget(event: String) { record(event)?.let { cancel(event, it) }; prefs.edit().remove(event).commit(); reconcile() }
   fun clearOwner(owner: String) = synchronized(CalendarOwnerState.lock) {
     val hash = CalendarOwnerState.ownerHash(owner)
     prefs.all.keys.toList().forEach { event -> record(event)?.takeIf { it.optString("owner") == hash }?.let { forget(event) } }
@@ -44,7 +44,7 @@ internal class LocalReminders(private val context: Context) {
   /** Called only after an explicitly confirmed write; never enrolls arbitrary provider events. */
   fun changed(owner: String, event: String, calendar: String, identity: String, deleting: Boolean, instance: Long? = null, invalidate: Boolean = false): Boolean = synchronized(CalendarOwnerState.lock) {
     if (deleting) {
-      if (instance == null) forget(event) else manager.cancel(tag(event, instance), 1)
+      if (instance == null) forget(event) else { manager.cancel(tag(event, instance), 1); reconcile() }
       return true
     }
     val source = DeviceCalendars(context).calendars().find { it["id"] == calendar && it["identity"] == identity }
@@ -58,7 +58,8 @@ internal class LocalReminders(private val context: Context) {
     // A denied permission does not undo a successfully saved event/reminder.
     val hasReminder = resolver.query(CalendarContract.Reminders.CONTENT_URI, arrayOf("_id"), "event_id = ? AND method = ?",
       arrayOf(event, CalendarContract.Reminders.METHOD_ALERT.toString()), null)?.use { it.moveToFirst() } == true
-    !hasReminder || canNotify()
+    reconcile()
+    !hasReminder || canNotify() && LocalReminderScheduler(context).exactAllowed()
   }
   data class Target(val event: String, val tracked: String, val begin: Long, val end: Long, val title: String)
   fun target(event: String, begin: Long, end: Long): Target? {
@@ -79,21 +80,56 @@ internal class LocalReminders(private val context: Context) {
     } == true
     return if (matches) Target(event, tracked, begin, end, row[1]!!.take(120)) else null
   }
+  internal data class Occurrence(val target: Target, val alarm: Long, val minutes: Int)
+  /** Only enrolled IDs (including series exceptions), never CalendarAlerts or broadcast payloads. */
+  internal fun occurrences(now: Long): List<Occurrence> {
+    if (!readAllowed()) return emptyList()
+    val ids = prefs.all.keys.filter { it.matches(Regex("[0-9]{1,18}")) }
+    val result = mutableListOf<Occurrence>()
+    val minutesByEvent = mutableMapOf<String, List<Int>>()
+    val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().apply {
+      ContentUris.appendId(this, now - LocalReminderPolicy.grace)
+      ContentUris.appendId(this, now + 32 * 86400000L)
+    }.build()
+    for (batch in ids.chunked(128)) {
+      val placeholders = batch.joinToString(",") { "?" }
+      resolver.query(uri, arrayOf("event_id", "begin", "end"),
+        "(event_id IN ($placeholders) OR original_id IN ($placeholders))", (batch + batch).toTypedArray(), "begin ASC")?.use { rows ->
+        while (rows.moveToNext()) {
+          check(result.size < 4096) { "DEVICE_CALENDAR_RANGE_TOO_LARGE" }
+          val event = rows.getLong(0).toString(); val begin = rows.getLong(1); val end = rows.getLong(2)
+          if (end <= now) continue
+          val recordTarget = target(event, begin, end) ?: continue
+          if (begin in posted(record(recordTarget.tracked) ?: continue)) continue
+          val minutes = minutesByEvent.getOrPut(event) {
+            resolver.query(CalendarContract.Reminders.CONTENT_URI, arrayOf("minutes"), "event_id = ? AND method = ?",
+              arrayOf(event, CalendarContract.Reminders.METHOD_ALERT.toString()), null)?.use { reminders ->
+              val values = mutableListOf<Int>(); while (reminders.moveToNext()) if (reminders.getInt(0) in 0..40320) values.add(reminders.getInt(0)); values
+            } ?: emptyList()
+          }
+          // Lens currently creates one reminder. With externally added reminders, use the next due one.
+          val minute = minutes.filter { begin - it * 60000L >= now - LocalReminderPolicy.grace }.maxOrNull() ?: continue
+          result.add(Occurrence(recordTarget, begin - minute * 60000L, minute))
+        }
+      }
+    }
+    return result.distinctBy { LocalReminderPolicy.occurrence(it.target.event, it.target.begin) }
+  }
+  fun reconcile(now: Long = System.currentTimeMillis()) = synchronized(CalendarOwnerState.lock) {
+    val scheduler = LocalReminderScheduler(context)
+    if (!readAllowed() || !canNotify()) { scheduler.cancel(); return }
+    val pending = occurrences(now)
+    // Daily reconciliation covers long-future and unbounded recurring series without periodic polling.
+    val next = pending.filter { it.alarm > now }.minOfOrNull { it.alarm }
+    scheduler.schedule(if (prefs.all.isEmpty()) null else minOf(next ?: Long.MAX_VALUE, now + 86400000L))
+  }
   fun deliver(now: Long = System.currentTimeMillis()) = synchronized(CalendarOwnerState.lock) {
-    if (!readAllowed() || !canNotify()) return
-    val cursor = resolver.query(CalendarContract.CalendarAlerts.CONTENT_URI, arrayOf("event_id", "begin", "end", "alarmTime", "minutes"),
-      "alarmTime >= ? AND alarmTime <= ?", arrayOf((now - LocalReminderPolicy.grace).toString(), now.toString()), "alarmTime DESC") ?: return
-    cursor.use {
-      var checked = 0
-      while (it.moveToNext() && checked++ < 256) {
-        val event = it.getLong(0).toString(); val begin = it.getLong(1); val end = it.getLong(2); val minutes = it.getInt(4)
-        if (!LocalReminderPolicy.due(now, it.getLong(3), begin, end, minutes)) continue
-        val target = target(event, begin, end) ?: continue
+    if (!readAllowed() || !canNotify()) { LocalReminderScheduler(context).cancel(); return }
+    try {
+      for (occurrence in occurrences(now)) {
+        val target = occurrence.target; val event = target.event; val begin = target.begin; val end = target.end
+        if (!LocalReminderPolicy.due(now, occurrence.alarm, begin, end, occurrence.minutes)) continue
         val record = record(target.tracked) ?: continue
-        // Verify the live reminder too: stale provider alerts must not revive disabled/edited reminders.
-        val reminder = resolver.query(CalendarContract.Reminders.CONTENT_URI, arrayOf("minutes"), "event_id = ? AND method = ? AND minutes = ?",
-          arrayOf(event, CalendarContract.Reminders.METHOD_ALERT.toString(), minutes.toString()), null)?.use { c -> c.moveToFirst() } == true
-        if (!reminder || begin in posted(record)) continue
         val intent = Intent(context, LocalReminderActivity::class.java).setData(android.net.Uri.parse("lens-local-reminder://event/$event/$begin"))
           .putExtra("event", event).putExtra("begin", begin).putExtra("end", end)
         val tap = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -107,6 +143,6 @@ internal class LocalReminders(private val context: Context) {
         val seen = (posted(record) + begin).distinct().takeLast(64)
         check(prefs.edit().putString(target.tracked, record.put("posted", JSONArray(seen)).toString()).commit()) { "DEVICE_CALENDAR_STORAGE_FAILED" }
       }
-    }
+    } finally { reconcile(now) }
   }
 }
