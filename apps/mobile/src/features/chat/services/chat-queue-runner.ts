@@ -53,19 +53,13 @@ export class ChatQueueRunner {
     let summaries;
     try { summaries = await this.options.service.list(); }
     catch { return results; }
-    // Oldest first, so the queue drains in the order questions were asked.
-    const pending = summaries.filter((summary) => summary.latestStatus === 'queued').sort((a, b) => a.updatedAt - b.updatedAt);
-    for (const summary of pending) {
+    const pending = await this.approvedTurns(summaries.filter((summary) => summary.latestStatus === 'queued').map((summary) => summary.id));
+    for (const { conversationId, turn } of pending) {
       if (!this.ready()) break;
-      let turn: ChatTurn | undefined;
-      try {
-        const conversation = await this.options.service.read(summary.id);
-        turn = conversation.turns.find((candidate) => candidate.status === 'queued' && candidate.approval);
-      } catch { break; }
-      if (!turn?.approval) continue;
-      const base = { turnId: turn.id, conversationId: summary.id };
+      if (!turn.approval) continue;
+      const base = { turnId: turn.id, conversationId };
       if (turn.approval.expiresAt <= this.options.now()) {
-        try { await this.options.service.revokeApproval(summary.id, turn.id); } catch { break; }
+        try { await this.options.service.revokeApproval(conversationId, turn.id); } catch { break; }
         this.report(results, { ...base, outcome: 'approval_expired' });
         continue;
       }
@@ -78,10 +72,10 @@ export class ChatQueueRunner {
       try {
         if (!this.ready()) break;
         // Approval may be withdrawn while eligibility/network checks are in flight.
-        const latest = (await this.options.service.read(summary.id)).turns.find(candidate => candidate.id === turn!.id);
+        const latest = (await this.options.service.read(conversationId)).turns.find(candidate => candidate.id === turn.id);
         if (!this.ready()) break;
         if (latest?.status !== 'queued' || latest.approval?.id !== turn.approval.id) continue;
-        await this.options.service.send(summary.id, turn.id, turn.approval);
+        await this.options.service.send(conversationId, turn.id, turn.approval);
         this.report(results, { ...base, outcome: 'sent' });
       } catch (error) {
         const code = error instanceof ChatError ? error.code : 'STREAM_FAILED';
@@ -91,6 +85,23 @@ export class ChatQueueRunner {
       }
     }
     return results;
+  }
+
+  /**
+   * Approved queued turns, oldest question first. Conversation `updatedAt` moves whenever a turn is
+   * approved or renamed, so it cannot stand in for the order questions were asked. A read failure
+   * ends collection early (storage or session trouble), keeping the turns found so far.
+   */
+  private async approvedTurns(ids: readonly string[]): Promise<{ conversationId: string; turn: ChatTurn }[]> {
+    const found: { conversationId: string; turn: ChatTurn }[] = [];
+    for (const id of ids) {
+      if (!this.ready()) break;
+      try {
+        const turn = (await this.options.service.read(id)).turns.find((candidate) => candidate.status === 'queued' && candidate.approval);
+        if (turn) found.push({ conversationId: id, turn });
+      } catch { break; }
+    }
+    return found.sort((a, b) => a.turn.createdAt - b.turn.createdAt || a.conversationId.localeCompare(b.conversationId));
   }
 
   private report(results: QueueResult[], result: QueueResult): void {

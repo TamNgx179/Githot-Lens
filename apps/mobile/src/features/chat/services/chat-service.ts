@@ -50,7 +50,7 @@ export interface ChatServiceOptions {
 
 /** Persist before send. Partial or unknown sends are never automatically replayed. */
 export class ChatService {
-  private active: AbortController | null = null;
+  private active: { controller: AbortController; conversationId: string } | null = null;
   private listeners = new Set<() => void>();
 
   constructor(private readonly options: ChatServiceOptions) {}
@@ -60,8 +60,18 @@ export class ChatService {
     return () => { this.listeners.delete(listener); };
   };
 
-  cancel(): void {
-    this.active?.abort();
+  /**
+   * Stops the in-flight answer. With a conversation ID, only a stream for that conversation is
+   * stopped, so deleting one chat cannot cut off a queued send running for another.
+   */
+  cancel(conversationId?: string): void {
+    if (conversationId !== undefined && this.active?.conversationId !== conversationId) return;
+    this.active?.controller.abort();
+  }
+
+  /** Conversation whose answer is streaming now, if any. */
+  get activeConversationId(): string | null {
+    return this.active?.conversationId ?? null;
   }
 
   async list(): Promise<ConversationSummary[]> {
@@ -137,7 +147,7 @@ export class ChatService {
     if (this.active) throw new ChatError('CHAT_BUSY');
     const release = this.options.gate.acquire();
     const controller = new AbortController();
-    this.active = controller;
+    this.active = { controller, conversationId };
     let conversation: Conversation | undefined;
     let turn: ChatTurn | undefined;
     let timeoutCode: string | undefined;
@@ -306,7 +316,7 @@ export class ChatService {
 
   async delete(id: string): Promise<void> {
     this.check();
-    this.cancel();
+    this.cancel(id);
     await this.options.store.delete(this.options.session.ownerId, id);
     this.check();
     this.emit();
