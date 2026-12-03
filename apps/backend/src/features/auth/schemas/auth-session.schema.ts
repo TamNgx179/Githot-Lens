@@ -9,6 +9,8 @@ export class AuthSession {
   @Prop({ type: [String], select: false, default: [] }) usedHashes!: string[];
   @Prop({ default: 0 }) version!: number;
   @Prop() revokedAt?: Date;
+  /** Admin TOTP verified for this session (platform-admin/mfa). Revoking the session drops it. */
+  @Prop() adminMfaAt?: Date;
   @Prop({ required: true }) expiresAt!: Date;
 }
 export const AuthSessionSchema = SchemaFactory.createForClass(AuthSession);

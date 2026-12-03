@@ -214,6 +214,8 @@ export class AuthService {
       // AI reports and job-ready push outbox are owner data too (Phát, week 4).
       await this.connection.collection('ai_reports').deleteMany({ ownerId: principal.userId }, { session: transaction });
       await this.connection.collection('document_job_completions').deleteMany({ ownerId: principal.userId }, { session: transaction });
+      // Admin TOTP secret (Phát, week 6). Audit rows stay: metadata only, 400-day retention.
+      await this.connection.collection('admin_mfa').deleteOne({ _id: principal.userId } as never, { session: transaction });
       await this.connection.collection('calendar_connections').deleteMany({ userId: principal.userId }, { session: transaction });
       await this.connection.collection('calendar_jobs').deleteMany({ userId: principal.userId }, { session: transaction });
       await this.connection.collection('calendar_cache').deleteMany({ userId: principal.userId }, { session: transaction });

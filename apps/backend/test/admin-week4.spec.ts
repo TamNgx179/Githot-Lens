@@ -14,6 +14,7 @@ import { PUSH_DELIVERY } from '../src/features/notifications/adapters/push-deliv
 import { JobReadyPushDispatcher, PUSH_CLAIM_MS, PUSH_FRESH_MS } from '../src/features/notifications/job-ready-push.dispatcher.js';
 import { FeatureFlagsService, FLAG_FRESH_MS, FLAG_STALE_MS } from '../src/features/feature-flags/services/feature-flags.service.js';
 import { REPORT_LIMITS } from '../src/features/reports/dto/create-report.dto.js';
+import { markAdminMfaVerified } from './support/admin-mfa.js';
 
 const password = 'Synthetic-admin-week4-password!';
 describe('Phát week 4: admin RBAC/flags/audit, AI reports and job-ready push (real Mongo replica set)', () => {
@@ -22,7 +23,10 @@ describe('Phát week 4: admin RBAC/flags/audit, AI reports and job-ready push (r
   const http = () => request(app.getHttpServer());
   const account = async () => (await http().post('/v1/auth/register').set('X-Lens-Client', 'mobile')
     .send({ email: `week4-${randomUUID()}@example.invalid`, password }).expect(201)).body as { accessToken: string; user: { id: string } };
-  const grant = (userId: string, roles: string[]) => db.collection('users').updateOne({ _id: new Types.ObjectId(userId) }, { $set: { roles } });
+  const grant = async (userId: string, roles: string[]) => {
+    await db.collection('users').updateOne({ _id: new Types.ObjectId(userId) }, { $set: { roles } });
+    await markAdminMfaVerified(db, userId); // admin routes need TOTP (week 6); the factor itself: admin-mfa.spec.ts
+  };
   const flags = () => app.get(FeatureFlagsService);
   const report = (extra: Record<string, unknown> = {}) => ({ clientReportId: randomUUID(), kind: 'ai-answer', reason: 'incorrect',
     excerpt: 'Synthetic answer: phòng thi là A1.', consentVersion: 'report-v1', ...extra });

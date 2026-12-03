@@ -26,7 +26,7 @@ COPY --from=build --chown=node:node /app/apps/backend/package.json ./apps/backen
 COPY --from=build --chown=node:node /app/apps/backend/dist ./apps/backend/dist
 COPY --from=admin --chown=node:node /app/apps/admin/dist ./apps/admin/dist
 COPY --chown=node:node deploy/seed.mjs ./deploy/seed.mjs
-COPY --chown=node:node scripts/admin/grant-role.mjs ./scripts/admin/grant-role.mjs
+COPY --chown=node:node scripts/admin/grant-role.mjs scripts/admin/reset-mfa.mjs ./scripts/admin/
 COPY --chown=node:node apps/worker ./apps/worker
 USER node
 CMD ["node", "apps/backend/dist/src/main.js"]

@@ -1,7 +1,8 @@
 /**
  * Admin API client. Uses the existing Lens web session (no second password system): login/refresh
  * with `X-Lens-Client: web`; the refresh token lives only in the httpOnly `__Secure-` cookie and the
- * access token only in memory. A 401 triggers one refresh, then one retry.
+ * access token only in memory. A 401 triggers one refresh, then one retry. A 403 asking for the admin
+ * second factor (MFA_REQUIRED / MFA_STEP_UP_REQUIRED) calls `onMfaRequired` once, then retries once.
  */
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, readonly body: Record<string, unknown> = {}) { super(code); }
@@ -11,6 +12,8 @@ export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 export class AdminClient {
   private accessToken: string | null = null;
   private refreshing: Promise<boolean> | null = null;
+  /** Set by the UI: asks the operator for a TOTP code; resolves true once /v1/admin/mfa/verify succeeded. */
+  onMfaRequired: (() => Promise<boolean>) | null = null;
   constructor(private readonly fetchImpl: Fetch = (input, init) => fetch(input, init), private readonly base = '') {}
 
   get signedIn() { return this.accessToken !== null; }
@@ -38,6 +41,14 @@ export class AdminClient {
   post<T>(path: string, body: unknown) { return this.call<T>(path, { method: 'POST', body: JSON.stringify(body) }); }
 
   private async call<T>(path: string, init: RequestInit): Promise<T> {
+    try { return await this.authorized<T>(path, init); }
+    catch (error) {
+      if (!isMfaPrompt(error) || !this.onMfaRequired || !await this.onMfaRequired()) throw error;
+      return await this.authorized<T>(path, init);
+    }
+  }
+
+  private async authorized<T>(path: string, init: RequestInit): Promise<T> {
     if (!this.accessToken && !await this.refresh()) throw new ApiError(401, 'SESSION_INVALID');
     try { return await this.raw(path, init, true) as T; }
     catch (error) {
@@ -60,7 +71,10 @@ export class AdminClient {
   }
 }
 
-export type AdminMe = { userId: string; roles: string[]; canWrite: boolean; mfa: string };
+export const isMfaPrompt = (error: unknown) => error instanceof ApiError && error.status === 403 && (error.code === 'MFA_REQUIRED' || error.code === 'MFA_STEP_UP_REQUIRED');
+export type MfaState = 'setup-required' | 'required' | 'verified';
+export type AdminMe = { userId: string; roles: string[]; canWrite: boolean; mfa: MfaState; mfaFreshUntil: string | null };
+export type MfaSetup = { secret: string; otpauthUri: string; expiresInSeconds: number };
 export type Flag = { key: string; label: string; description: string; enabled: boolean; revision: number; updatedAt: string | null; updatedBy: string | null; reason: string | null };
 export type AuditItem = { id: string; at: string; actorId: string; action: string; target: string; before: Record<string, unknown>; after: Record<string, unknown>; reason: string };
 export type ReportItem = { id: string; createdAt: string; reason: string; excerpt: string; note: string; model: string | null; status: string; ownerRef: string; triagedAt: string | null };
@@ -96,6 +110,13 @@ export function errorMessage(error: unknown): string {
     case 'PROVIDER_UNKNOWN': return 'Provider này không được cấu hình.';
     case 'AUTH_RATE_LIMIT': return 'Quá nhiều lần thử. Hãy đợi rồi thử lại.';
     case 'ORIGIN_FORBIDDEN': return 'Origin trang quản trị chưa nằm trong WEB_ORIGINS của API.';
+    case 'MFA_CODE_INVALID': return 'Mã xác thực không đúng. Kiểm tra giờ trên điện thoại rồi nhập mã mới.';
+    case 'MFA_CODE_REUSED': return 'Mã này đã được dùng. Đợi mã kế tiếp (30 giây) rồi nhập lại.';
+    case 'MFA_LOCKED': return 'Sai mã quá 5 lần. Xác thực bị khóa 15 phút; thao tác này đã được ghi audit.';
+    case 'MFA_SETUP_EXPIRED': return 'Phiên đăng ký đã hết hạn (10 phút). Hãy tạo khóa mới.';
+    case 'MFA_ALREADY_ENABLED': return 'Tài khoản đã bật MFA. Mất thiết bị thì nhờ chủ dự án reset trên máy chủ.';
+    case 'MFA_REQUIRED': case 'MFA_STEP_UP_REQUIRED': return 'Cần nhập mã xác thực để tiếp tục.';
+    case 'MFA_SETUP_REQUIRED': return 'Cần bật xác thực hai bước trước khi dùng trang quản trị.';
     default: return error.status === 400 ? 'Dữ liệu chưa hợp lệ (lý do cần 5–300 ký tự).' : error.status === 401 ? 'Email hoặc mật khẩu không đúng.' : 'Đã có lỗi. Hãy thử lại.';
   }
 }
