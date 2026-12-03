@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AdminClient, ApiError, errorMessage, type AdminMe } from './api/client';
+import { MfaGate, StepUpDialog } from './features/mfa/MfaViews';
 import { StatusView } from './features/releases/StatusView';
 import { FlagsView } from './features/flags/FlagsView';
 import { ReportsView } from './features/reports/ReportsView';
@@ -24,6 +25,14 @@ export function App() {
   };
   useEffect(() => { void client.refresh().then(ok => ok ? enter() : setSession({ state: 'login' })); }, []);
   const logout = async () => { await client.logout(); setSession({ state: 'login' }); };
+  // Step-up: a write refused for a stale code opens the dialog; the request is retried once after verify.
+  const [stepUp, setStepUp] = useState(false);
+  const pending = useRef<((ok: boolean) => void) | null>(null);
+  useEffect(() => {
+    client.onMfaRequired = () => new Promise<boolean>(resolve => { pending.current?.(false); pending.current = resolve; setStepUp(true); });
+    return () => { client.onMfaRequired = null; };
+  }, [client]);
+  const closeStepUp = (ok: boolean) => { setStepUp(false); pending.current?.(ok); pending.current = null; };
 
   if (session.state === 'checking') return <main className="center"><p>Đang kiểm tra phiên…</p></main>;
   if (session.state === 'login') return <Login client={client} message={session.message} onSignedIn={enter} />;
@@ -33,6 +42,7 @@ export function App() {
     <button type="button" onClick={() => void logout()}>Đăng xuất</button>
   </main>;
   const { me } = session;
+  if (me.mfa !== 'verified') return <MfaGate client={client} state={me.mfa} onVerified={enter} onLogout={() => void logout()} />;
   return <div className="shell">
     <header className="topbar">
       <strong>Lens Admin</strong>
@@ -41,7 +51,7 @@ export function App() {
       <span className="muted small">{me.roles.join(', ')}{me.canWrite ? '' : ' · chỉ đọc'}</span>
       <button type="button" className="secondary" onClick={() => void logout()}>Đăng xuất</button>
     </header>
-    {me.mfa !== 'enabled' && <p className="banner">MFA cho quản trị chưa được triển khai (AC-12 chưa đạt). Chỉ dùng tài khoản riêng, mật khẩu mạnh; mọi thay đổi đều được ghi audit.</p>}
+    {stepUp && <StepUpDialog client={client} onDone={closeStepUp} />}
     <main>
       {view === 'status' && <StatusView client={client} canWrite={me.canWrite} />}
       {view === 'flags' && <FlagsView client={client} canWrite={me.canWrite} />}

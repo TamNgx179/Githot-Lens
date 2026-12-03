@@ -5,6 +5,7 @@ import { Roles, RolesGuard } from '../../rbac/guards/roles.guard.js';
 import { Role } from '../../rbac/enums/role.enum.js';
 import { CreateReportDto, TriageReportDto } from '../dto/create-report.dto.js';
 import { ReportsService } from '../services/reports.service.js';
+import { AdminMfaGuard } from '../../platform-admin/mfa/admin-mfa.guard.js';
 
 /** POST /v1/reports: receipt for the excerpt the user chose. Not behind a feature flag: reporting must stay available. */
 @Controller('reports')
@@ -15,7 +16,7 @@ export class ReportsController {
 }
 
 @Controller('admin/reports')
-@UseGuards(AccessTokenGuard, RolesGuard)
+@UseGuards(AccessTokenGuard, RolesGuard, AdminMfaGuard)
 export class AdminReportsController {
   constructor(private readonly reports: ReportsService) {}
   @Get() @Roles(Role.Viewer, Role.Operator, Role.Owner)

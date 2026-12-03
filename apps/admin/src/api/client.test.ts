@@ -54,4 +54,27 @@ describe('AdminClient', () => {
     expect(network).toMatchObject({ code: 'NETWORK' });
     expect(errorMessage(new Error('stack trace'))).toBe('Đã có lỗi. Hãy thử lại.');
   });
+  it('asks for the second factor once on MFA_STEP_UP_REQUIRED, then retries the write once', async () => {
+    const { calls, client } = fake(json(201, { accessToken: 'a' }), json(403, { code: 'MFA_STEP_UP_REQUIRED' }), json(200, { ok: true }));
+    await client.login('ops@example.invalid', 'secret');
+    const prompt = vi.fn(async () => true);
+    client.onMfaRequired = prompt;
+    expect(await client.patch('/v1/admin/flags/chat', { enabled: false })).toEqual({ ok: true });
+    expect(prompt).toHaveBeenCalledTimes(1);
+    expect(calls.map(call => call.init.method)).toEqual(['POST', 'PATCH', 'PATCH']);
+  });
+  it('a cancelled or absent MFA prompt surfaces the original error without retrying', async () => {
+    const { calls, client } = fake(json(201, { accessToken: 'a' }), json(403, { code: 'MFA_REQUIRED' }), json(403, { code: 'MFA_STEP_UP_REQUIRED' }), json(403, { code: 'ROLE_FORBIDDEN' }));
+    await client.login('ops@example.invalid', 'secret');
+    client.onMfaRequired = async () => false;
+    expect(await client.get('/v1/admin/status').catch(error => error)).toMatchObject({ code: 'MFA_REQUIRED' });
+    client.onMfaRequired = null;
+    expect(await client.post('/v1/admin/ai/providers/codex/resume', {}).catch(error => error)).toMatchObject({ code: 'MFA_STEP_UP_REQUIRED' });
+    const prompt = vi.fn(async () => true);
+    client.onMfaRequired = prompt;
+    expect(await client.get('/v1/admin/status').catch(error => error)).toMatchObject({ code: 'ROLE_FORBIDDEN' });
+    expect(prompt).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(4);
+    expect(errorMessage(new ApiError(429, 'MFA_LOCKED'))).toMatch(/15 phút/);
+  });
 });

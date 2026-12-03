@@ -18,6 +18,7 @@ import { ProviderGate, RedisGateStore, UNKNOWN_RESET_MS, type ProviderGateStore 
 import type { AiEvent, AiProvider, AiRequest } from '../src/features/ai/ai.types.js';
 import { MemoryRagIndexStore, MongoRagIndexStore, type StoredRagIndex } from '../src/features/rag/rag-index.store.js';
 import { sweepRagIndexes } from '../src/features/rag/rag-retriever.js';
+import { markAdminMfaVerified } from './support/admin-mfa.js';
 
 // AI is an optional module chosen at import time; this suite needs it for the admin gate endpoints.
 process.env.LENS_CHAT_ENABLED = 'true';
@@ -321,7 +322,10 @@ describe('week 5 with a real Mongo replica set: push retry/dedupe, sign-out, RAG
   });
 
   describe('admin: provider pause and cleanup evidence', () => {
-    const grant = (userId: string, roles: string[]) => db.collection('users').updateOne({ _id: new Types.ObjectId(userId) }, { $set: { roles } });
+    const grant = async (userId: string, roles: string[]) => {
+      await db.collection('users').updateOne({ _id: new Types.ObjectId(userId) }, { $set: { roles } });
+      await markAdminMfaVerified(db, userId); // admin routes need TOTP (week 6); the factor itself: admin-mfa.spec.ts
+    };
     it('status shows the gate and RAG counts; only an operator resumes, with a reason and an audit row', async () => {
       const operator = await account(), viewer = await account(), user = await account();
       await grant(operator.user.id, ['operator']); await grant(viewer.user.id, ['viewer']);
