@@ -42,6 +42,19 @@ describe('calendar CSV cells', () => {
 });
 
 describe('calendar CSV rows', () => {
+  it('exports only events overlapping the advertised exclusive-end window', () => {
+    const items = [event('Before', '2026-12-06'), event('First day', '2026-12-07'),
+      event('Last day', '2026-12-13'), event('After', '2026-12-14'),
+      { ...event('Ongoing timed', '2026-12-06'), endDate: '2026-12-07', end: '01:00' },
+      { ...event('Ends at midnight', '2026-12-06'), endDate: '2026-12-07', end: '00:00' },
+      { ...event('Ongoing all day', '2026-12-06', '', true), endDate: '2026-12-08' },
+      { ...event('All day ended', '2026-12-06', '', true), endDate: '2026-12-07' }];
+    const csv = calendarCsv({ ...base, startDate: '2026-12-07', endDate: '2026-12-14', items });
+    expect(lines(csv).slice(1).map(line => line.split(',')[0])).toEqual([
+      '"Ongoing all day"', '"Ongoing timed"', '"First day"', '"Last day"',
+    ]);
+    expect(items).toHaveLength(8);
+  });
   it('writes one header row and a trailing CRLF even with no events', () => {
     const csv = calendarCsv({ ...base, items: [] });
     expect(lines(csv)).toHaveLength(1);
