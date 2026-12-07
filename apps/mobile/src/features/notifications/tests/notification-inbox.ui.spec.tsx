@@ -33,6 +33,32 @@ function InboxView({ open }: { open: (id: string) => void }) {
 
 const wrap = (open = jest.fn()) => <PaperProvider settings={{ icon: () => null }}><InboxView open={open} /></PaperProvider>;
 const row = (id: string, read = false) => ({ id, jobId: `job-${id}`, createdAt: '2026-11-18T01:00:00Z', read });
+it('exposes the counted bell but excludes its decorative number from accessibility queries', async () => {
+  mockRequest.mockResolvedValue({ items: [], unread: 7, next: null });
+  await render(wrap());
+  expect(await screen.findByRole('button', { name: 'Notifications, 7 unread' })).toBeTruthy();
+  expect(screen.getByText('7', { includeHiddenElements: true })).toBeTruthy();
+  expect(screen.queryByText('7')).toBeNull();
+});
+it.each([0, 1, 105])('keeps the bell count accurate with %i unread while hiding its visible badge', async unread => {
+  mockRequest.mockResolvedValue({ items: [], unread, next: null });
+  await render(wrap());
+  expect(await screen.findByRole('button', { name: unread ? `Notifications, ${unread} unread` : 'Notifications' })).toBeTruthy();
+  if (unread) {
+    const visual = unread > 99 ? '99+' : String(unread);
+    expect(screen.getByText(visual, { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByText(visual)).toBeNull();
+  }
+});
+it('groups compact notification rows by date without repeating read labels', async () => {
+  mockRequest.mockResolvedValue({ items: [row('one'), row('two', true), { ...row('older', true), createdAt: '2026-11-17T01:00:00Z' }], unread: 1, next: null });
+  await render(wrap());
+  expect(await screen.findByRole('button', { name: 'Document result ready, unread' })).toBeTruthy();
+  expect(screen.getAllByText('November 18, 2026')).toHaveLength(1);
+  expect(screen.getAllByText('November 17, 2026')).toHaveLength(1);
+  expect(screen.queryByText('Read')).toBeNull();
+  expect(screen.queryByText('Unread')).toBeNull();
+});
 it.each([MD3LightTheme, MD3DarkTheme])('distinguishes unread cards and updates their appearance only after a successful read in theme $dark', async theme => {
   mockRequest.mockImplementation(async (_path, method) => method === 'POST' ? { unread: 0 }
     : { items: [row('new'), row('old', true)], unread: 1, next: null });
@@ -42,8 +68,9 @@ it.each([MD3LightTheme, MD3DarkTheme])('distinguishes unread cards and updates t
   const read = screen.getByRole('button', { name: 'Document result ready, read' });
   expect(unread).toHaveStyle({ backgroundColor: '#334155' });
   expect(read).toHaveStyle({ backgroundColor: theme.colors.surface });
-  expect(screen.getByText('Unread')).toHaveStyle({ color: '#FFDBB8' });
-  expect(screen.getByText('Read')).toBeTruthy();
+  expect(screen.getByText('1 unread')).toBeTruthy();
+  expect(screen.queryByText('Read')).toBeNull();
+  expect(screen.queryByText('Unread')).toBeNull();
   await waitFor(() => expect(unread).toBeEnabled());
   await fireEvent.press(unread);
   await waitFor(() => expect(open).toHaveBeenCalledWith('job-new'));

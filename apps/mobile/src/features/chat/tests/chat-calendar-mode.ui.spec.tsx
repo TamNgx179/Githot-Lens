@@ -1,5 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { BackHandler } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { PaperProvider } from 'react-native-paper';
 import { ChatScreen, type ChatScreenProps } from '../screens/ChatScreen';
 import { ChatService } from '../services/chat-service';
@@ -34,6 +35,78 @@ function fixture() {
 
 const show = (props: ChatScreenProps) => render(<PaperProvider settings={{ icon: () => null }}><ChatScreen {...props} /></PaperProvider>);
 const storedTurns = (records: Map<string, Conversation>) => [...records.values()].flatMap((conversation) => conversation.turns);
+
+it('consumes Android Back to close the tools menu without losing the unsent question', async () => {
+  const handlers = new Set<() => boolean | null | undefined>();
+  const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+    const invoke = () => handler({ type: 'hardwareBackPress', timeStamp: Date.now() });
+    handlers.add(invoke);
+    return { remove: () => { handlers.delete(invoke); } };
+  });
+  try {
+    const setup = fixture();
+    await show({ service: setup.service });
+    await fireEvent.changeText(screen.getByLabelText('Question'), '/lich Họp nhóm 9 giờ');
+    await fireEvent.press(screen.getByRole('button', { name: 'Chat tools' }));
+    let consumed = false;
+    await act(async () => { consumed = [...handlers].reverse().some(handler => handler() === true); });
+    expect(consumed).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Create calendar event' })).toBeNull();
+    expect(screen.getByLabelText('Question')).toHaveDisplayValue('/lich Họp nhóm 9 giờ');
+    expect(screen.getByText('Create event')).toBeTruthy();
+    expect(setup.transport.stream).not.toHaveBeenCalled();
+  } finally { spy.mockRestore(); }
+});
+
+it('does not consume Back from a hidden Chat tab and removes menu listeners on close and unmount', async () => {
+  const handlers = new Set<() => boolean | null | undefined>();
+  const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+    const invoke = () => handler({ type: 'hardwareBackPress', timeStamp: Date.now() });
+    handlers.add(invoke);
+    return { remove: () => { handlers.delete(invoke); } };
+  });
+  let focused = false;
+  try {
+    const setup = fixture();
+    const view = await show({ service: setup.service, isFocused: () => focused });
+    expect(handlers.size).toBe(0);
+    await fireEvent.press(screen.getByRole('button', { name: 'Chat tools' }));
+    expect(handlers.size).toBe(1);
+    let consumed = true;
+    await act(async () => { consumed = [...handlers].some(handler => handler() === true); });
+    expect(consumed).toBe(false);
+    expect(screen.getByRole('button', { name: 'Create calendar event' })).toBeTruthy();
+    focused = true;
+    await act(async () => { consumed = [...handlers].some(handler => handler() === true); });
+    expect(consumed).toBe(true);
+    expect(handlers.size).toBe(0);
+    await fireEvent.press(screen.getByRole('button', { name: 'Chat tools' }));
+    expect(handlers.size).toBe(1);
+    await view.unmount();
+    expect(handlers.size).toBe(0);
+  } finally { spy.mockRestore(); }
+});
+
+it('removes an open tools menu and its Back listener when the chat service changes', async () => {
+  const handlers = new Set<() => boolean | null | undefined>();
+  const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+    const invoke = () => handler({ type: 'hardwareBackPress', timeStamp: Date.now() });
+    handlers.add(invoke);
+    return { remove: () => { handlers.delete(invoke); } };
+  });
+  try {
+    const first = fixture();
+    const second = fixture();
+    const view = await show({ service: first.service });
+    await fireEvent.press(screen.getByRole('button', { name: 'Chat tools' }));
+    expect(handlers.size).toBe(1);
+    await view.rerender(<PaperProvider settings={{ icon: () => null }}><ChatScreen service={second.service} /></PaperProvider>);
+    expect(screen.queryByRole('button', { name: 'Create calendar event' })).toBeNull();
+    expect(handlers.size).toBe(0);
+    expect(first.transport.stream).not.toHaveBeenCalled();
+    expect(second.transport.stream).not.toHaveBeenCalled();
+  } finally { spy.mockRestore(); }
+});
 
 it('turns on calendar mode from the tools menu and stores the instruction with the question', async () => {
   const setup = fixture();
