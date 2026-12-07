@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
-import { checkArchive, elfLoadAlignment, nativeLibPath, parseBadging, zipEntries, PAGE_16K } from '../android-artifact-check.mjs';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { checkArtifact, checkArchive, elfLoadAlignment, nativeLibPath, parseBadging, zipEntries, PAGE_16K } from '../android-artifact-check.mjs';
 
 /** Minimal little-endian ELF with the given PT_LOAD alignments (one non-LOAD header too). */
 function elf(bits, aligns) {
@@ -89,4 +92,18 @@ test('parses aapt2 badging without inventing values', () => {
     permissions: ['android.permission.INTERNET', 'android.permission.POST_NOTIFICATIONS'] });
   assert.equal(parseBadging(badging + 'application-debuggable\n').debuggable, true);
   assert.ok(Number.isNaN(parseBadging('').targetSdk));
+});
+test('APK cannot pass manifest validation when aapt2 is unavailable; AAB ELF result has no manifest proof', () => {
+  const root = mkdtempSync(join(tmpdir(), 'lens-artifact-proof-'));
+  try {
+    const apk = join(root, 'fixture.apk'), aab = join(root, 'fixture.aab');
+    writeFileSync(apk, zip([{ name: 'lib/x86_64/libok.so', data: elf(64, [PAGE_16K]), alignTo: PAGE_16K }]));
+    writeFileSync(aab, zip([{ name: 'base/lib/x86_64/libok.so', data: elf(64, [PAGE_16K]) }]));
+    const apkReport = checkArtifact(apk, { aapt2: null });
+    assert.equal(apkReport.manifest, null);
+    assert(apkReport.issues.some(issue => issue.includes('aapt2')));
+    const aabReport = checkArtifact(aab, { aapt2: null });
+    assert.equal(aabReport.manifest, null);
+    assert.deepEqual(aabReport.issues, []);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
