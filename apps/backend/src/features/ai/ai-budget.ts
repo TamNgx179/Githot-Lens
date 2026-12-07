@@ -3,6 +3,7 @@ import { Redis } from 'ioredis';
 import { AiProviderError } from './ai-provider.error.js';
 import type { AiProviderId, AiRequest, EmbeddingProvider } from './ai.types.js';
 import type { ProviderGate } from './provider-gate.js';
+import type { AiUsageMeter } from './ai-usage.js';
 
 /**
  * Lens-side AI budget (BR-43, E-16): request size caps plus daily call counters shared by
@@ -175,7 +176,7 @@ export class BudgetedEmbeddingProvider implements EmbeddingProvider {
   readonly id: AiProviderId;
   readonly model: string;
   constructor(private readonly inner: EmbeddingProvider, private readonly budget: AiBudget, private readonly batchSize = 100,
-    private readonly gate?: ProviderGate) {
+    private readonly gate?: ProviderGate, private readonly usage?: AiUsageMeter) {
     this.id = inner.id;
     this.model = inner.model;
   }
@@ -185,10 +186,15 @@ export class BudgetedEmbeddingProvider implements EmbeddingProvider {
       await this.gate.sync(this.id, this.model);
       this.gate.check(this.id, this.model);
     }
-    await this.budget.consume(this.id, this.model, undefined, Math.max(1, Math.ceil(texts.length / this.batchSize)));
+    const batches = Math.max(1, Math.ceil(texts.length / this.batchSize));
+    await this.budget.consume(this.id, this.model, undefined, batches);
+    const started = performance.now();
     try {
-      return await this.inner.embed(texts, purpose, signal);
+      const vectors = await this.inner.embed(texts, purpose, signal);
+      void this.usage?.record(this.id, this.model, { embedBatches: batches, embedTexts: texts.length, latencyMs: performance.now() - started });
+      return vectors;
     } catch (error) {
+      void this.usage?.record(this.id, this.model, { embedBatches: batches, error: error instanceof AiProviderError ? error.code : 'OTHER' });
       if (this.gate && error instanceof AiProviderError) await this.gate.record(error, this.model);
       throw error;
     }

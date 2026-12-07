@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { errorMessage, type AdminClient, type AdminStatus, type ProviderGateStatus } from '../../api/client';
+import { errorMessage, type AdminClient, type AdminStatus, type AiUsageDay, type ProviderGateStatus } from '../../api/client';
 
 const JOB_LABELS: Record<string, string> = { uploading: 'Đang tải lên', waiting_handler: 'Chờ bộ xử lý', dispatch_pending: 'Chờ gửi', queued: 'Trong hàng đợi',
   processing: 'Đang xử lý', succeeded: 'Thành công', failed: 'Lỗi', cancelled: 'Đã hủy', deletion_pending: 'Chờ xóa', deleted: 'Đã xóa', expired: 'Hết hạn' };
@@ -11,6 +11,17 @@ export function gateLabel(gate: ProviderGateStatus): string {
   if (!gate.blocked) return 'Đang mở';
   const until = gate.retryAt ? ` đến ${new Date(gate.retryAt).toLocaleString('vi-VN')}` : ', chưa biết giờ mở lại';
   return (gate.reason === 'QUOTA_EXHAUSTED' ? 'Hết quota' : 'Tạm dừng do 429') + until;
+}
+
+/** "TIMEOUT 2 · RATE_LIMITED 1"; empty when no call failed. */
+export function usageErrors(row: AiUsageDay): string {
+  return Object.entries(row.errors).filter(([, count]) => count > 0).sort(([a], [b]) => a.localeCompare(b)).map(([code, count]) => `${code} ${count}`).join(' · ');
+}
+
+/** Mean latency of calls that reached the provider; '—' when none did. */
+export function usageLatency(row: AiUsageDay): string {
+  const sent = row.calls + row.embedBatches;
+  return sent ? `${Math.round(row.latencyMsSum / sent).toLocaleString('vi-VN')} ms` : '—';
 }
 
 /** Releases/rollback are CD jobs on the host, never buttons here (BR-23). The only action is resuming a paused AI provider. */
@@ -44,6 +55,14 @@ export function StatusView({ client, canWrite = false }: { client: AdminClient; 
       <article><h3>Chỉ mục tài liệu (RAG)</h3><p className="big">{status.rag?.live ?? '—'}</p>
         <p className="small">Hết hạn chờ dọn: {status.rag?.expiredPendingCleanup ?? '—'}</p></article>
     </div>
+    <h3>Sử dụng AI 7 ngày (UTC, chỉ số đếm)</h3>
+    {status.ai.usage === undefined || status.ai.usage === null ? <p className="muted">Không đọc được hoặc AI chưa cấu hình.</p>
+      : status.ai.usage.length ? <table className="small"><thead><tr><th>Ngày</th><th>Provider/model</th><th>Lượt gọi</th><th>Token vào/ra</th>
+        <th>Thiếu số token</th><th>Embedding (lô/đoạn)</th><th>TB thời gian</th><th>Lỗi</th></tr></thead>
+        <tbody>{status.ai.usage.map(row => <tr key={`${row.date}:${row.provider}:${row.model}`}><td>{row.date}</td><td className="mono">{row.provider}/{row.model}</td>
+          <td>{row.completed}/{row.calls}</td><td>{row.inputTokens.toLocaleString('vi-VN')} / {row.outputTokens.toLocaleString('vi-VN')}</td>
+          <td>{row.usageMissing}</td><td>{row.embedBatches}/{row.embedTexts}</td><td>{usageLatency(row)}</td><td>{usageErrors(row) || '—'}</td></tr>)}</tbody></table>
+      : <p className="muted">Chưa có lượt gọi AI.</p>}
     <h3>Tác vụ cloud theo trạng thái (bản ghi còn giữ)</h3>
     {status.jobs.byState ? <dl className="counts">{Object.entries(status.jobs.byState).map(([state, count]) =>
       <div key={state}><dt>{JOB_LABELS[state] ?? state}</dt><dd>{count}</dd></div>)}</dl> : <p className="error">Không đọc được.</p>}
