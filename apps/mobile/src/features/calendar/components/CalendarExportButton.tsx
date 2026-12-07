@@ -53,7 +53,9 @@ export function CalendarExportButton({ generation, deviceSnapshot }: {
         setScope({ name: data.calendarName, start: data.startDate, end: data.endDate, truncated: data.truncated });
         return;
       }
-      const { StorageAccessFramework: storage } = await import('expo-file-system/legacy');
+      // Defer native initialization while keeping SAF in the native bundle.
+      // A development-only async chunk must not block opening Android's picker.
+      const { StorageAccessFramework: storage } = require('expo-file-system/legacy') as typeof import('expo-file-system/legacy');
       const target = await storage.requestDirectoryPermissionsAsync();
       if (!target.granted) return;
       if (!current()) throw new Error('CALENDAR_CONNECTION_CHANGED');

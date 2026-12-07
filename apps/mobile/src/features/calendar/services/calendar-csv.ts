@@ -30,7 +30,12 @@ function compareItems(a: ExportItem, b: ExportItem): number {
 }
 
 export function calendarCsv(snapshot: CalendarExport): string {
-  const rows = [...snapshot.items].sort(compareItems).map(item => [
+  // Native/provider reads may contain timezone boundary padding. The exported scope
+  // has an exclusive end date; retain overlapping events, not unrelated padded rows.
+  const rows = snapshot.items.filter(item => item.date < snapshot.endDate &&
+    (item.date >= snapshot.startDate || item.endDate > snapshot.startDate ||
+      item.endDate === snapshot.startDate && !item.allDay && item.end > '00:00'))
+    .sort(compareItems).map(item => [
     item.title, item.date, item.start, item.endDate, item.end, item.timezone, item.allDay,
     // All-day end dates follow the exclusive convention, so the two flags always match.
     item.allDay, item.calendarName ?? snapshot.calendarName, item.location, item.note, item.startInstant, item.endInstant,

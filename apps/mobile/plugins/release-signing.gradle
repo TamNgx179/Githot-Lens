@@ -27,6 +27,8 @@ android {
 
 gradle.taskGraph.whenReady { graph ->
     if (graph.allTasks.any { it.project == project && it.name.toLowerCase(java.util.Locale.ROOT).contains('release') }) {
+        if (providers.gradleProperty('expo.devlauncher.configureInRelease').orNull == 'true')
+            throw new GradleException('Lens release cannot enable the development launcher.')
         if (!lensStore || !lensStorePassword || !lensAlias || !lensKeyPassword)
             throw new GradleException('Lens release signing inputs are missing. Configure the four LENS_UPLOAD inputs privately.')
         if (lensAlias.equalsIgnoreCase('androiddebugkey') || new File(lensStore).name.equalsIgnoreCase('debug.keystore'))

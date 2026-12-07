@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, View, ScrollView, Pressable, RefreshControl } from 'react-native';
 import { Badge, Icon, IconButton, Text, useTheme } from 'react-native-paper';
 import { createHttpClient } from '../../shared/api/http-client';
@@ -93,16 +93,19 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
   };
 
   const count = current?.unread ?? 0;
+  const locale = t('en-US', 'vi-VN');
+  const dateLabel = (value: string) => new Date(value).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' });
   const bell = user && <View>
     <IconButton icon="bell-outline" size={24} accessibilityLabel={count
       ? t(`Notifications, ${count} unread`, `Thông báo, ${count} chưa đọc`) : t('Notifications', 'Thông báo')}
       onPress={() => { openInbox(); void load(); }} />
-    {count > 0 && <Badge accessible={false} pointerEvents="none" style={{ position: 'absolute', top: 1, right: 1 }}>{count > 99 ? '99+' : count}</Badge>}
+    {count > 0 && <Badge accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
+      pointerEvents="none" style={{ position: 'absolute', top: 1, right: 1 }}>{count > 99 ? '99+' : count}</Badge>}
   </View>;
   const screen = <ScrollView style={{ flex: 1, backgroundColor: colors.background }}
     refreshControl={<RefreshControl refreshing={busy && !!current} onRefresh={() => void load()}
       tintColor={colors.primary} colors={[colors.primary]} />}
-    contentContainerStyle={{ flexGrow: 1, padding: 20, paddingBottom: 32, gap: 14, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
+    contentContainerStyle={{ flexGrow: 1, padding: 16, paddingBottom: 32, gap: 10, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
     {failed && <View style={{ ...surfaceDepth(dark, 'card'), backgroundColor: colors.surface, borderRadius: 24, padding: 20, gap: 8 }}>
       {!current?.items.length && <View style={{ alignItems: 'center', paddingVertical: 8 }}>
         <ClayIllustration kind="notifications" size={96} />
@@ -117,31 +120,35 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
         <Text variant="bodyMedium" style={{ textAlign: 'center', color: colors.onSurfaceVariant, maxWidth: 280 }}>
           {t('Your document results will appear here.', 'Kết quả xử lý tài liệu sẽ hiện ở đây.')}</Text>
       </View>)}
-    {!!current?.items.length && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 4 }}>
-      <ClayIllustration kind="notifications" size={72} />
-      <Text variant="titleMedium" accessibilityLiveRegion="polite" style={{ flex: 1, color: colors.onSurfaceVariant }}>
-        {count ? t(`${count} unread`, `${count} thông báo chưa đọc`) : t('You’re all caught up', 'Bạn đã đọc hết thông báo')}</Text>
+    {!!current?.items.length && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 }}>
+      <Text variant="titleSmall" style={{ flex: 1, color: colors.onSurface }}>{t('Your updates', 'Cập nhật của bạn')}</Text>
+      <Text variant="labelMedium" accessibilityLiveRegion="polite" style={{ color: colors.primary,
+        backgroundColor: colors.surfaceVariant, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5 }}>
+        {count ? t(`${count} unread`, `${count} chưa đọc`) : t('All read', 'Đã đọc hết')}</Text>
     </View>}
-      {current?.items.map(item => <Pressable key={item.id} accessibilityRole="button" disabled={busy}
+      {current?.items.map((item, index, items) => <Fragment key={item.id}>
+        {(!index || dateLabel(items[index - 1].createdAt) !== dateLabel(item.createdAt)) &&
+          <Text accessibilityRole="header" variant="labelLarge" style={{ color: colors.onSurfaceVariant, paddingTop: index ? 14 : 8, paddingBottom: 2 }}>
+            {dateLabel(item.createdAt)}</Text>}
+        <Pressable accessibilityRole="button" disabled={busy}
         accessibilityState={{ disabled: busy }}
         accessibilityLabel={item.read ? t('Document result ready, read', 'Kết quả tài liệu đã sẵn sàng, đã đọc')
           : t('Document result ready, unread', 'Kết quả tài liệu đã sẵn sàng, chưa đọc')}
         onPress={() => void mark(`notifications/inbox/${encodeURIComponent(item.id)}/read`, item)}
         style={({ pressed }) => ({ ...surfaceDepth(dark, pressed ? 'field' : 'card'),
-          minHeight: 88, padding: 16, borderRadius: 24, flexDirection: 'row', alignItems: 'center', gap: 12,
+          minHeight: 76, padding: 12, borderRadius: 16, flexDirection: 'row', alignItems: 'center', gap: 12,
           opacity: pressed ? .85 : 1, backgroundColor: item.read ? colors.surface : '#334155' })}>
-        <View style={{ ...surfaceDepth(dark, 'control'), width: 44, height: 44, borderRadius: 16,
+        <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ ...surfaceDepth(dark, 'control'), width: 36, height: 36, borderRadius: 12,
           backgroundColor: item.read ? colors.surfaceVariant : colors.primaryContainer, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon source="file-document-outline" size={23} color={item.read ? colors.onSurfaceVariant : colors.primary} />
+          <Icon source="file-document-outline" size={20} color={item.read ? colors.onSurfaceVariant : colors.primary} />
         </View>
-        <View style={{ flex: 1, gap: 6 }}>
+        <View style={{ flex: 1, gap: 4 }}>
           <Text variant="titleSmall" style={{ fontWeight: item.read ? '400' : '700', color: item.read ? colors.onSurface : '#FFFFFF' }}>{t('Document result ready', 'Kết quả tài liệu đã sẵn sàng')}</Text>
-          <Text variant="bodySmall" style={{ color: item.read ? colors.onSurfaceVariant : '#E2E8F0' }}>{new Date(item.createdAt).toLocaleString(t('en-US', 'vi-VN'), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</Text>
-          <Text variant="labelSmall" style={{ color: item.read ? colors.onSurfaceVariant : '#FFDBB8' }}>{item.read ? t('Read', 'Đã đọc') : t('Unread', 'Chưa đọc')}</Text>
+          <Text variant="bodySmall" style={{ color: item.read ? colors.onSurfaceVariant : '#E2E8F0' }}>{new Date(item.createdAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</Text>
         </View>
-        {!item.read && <View accessible={false} style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#FFDBB8' }} />}
+        {!item.read && <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#FFDBB8' }} />}
         <Icon source="chevron-right" size={18} color={item.read ? colors.onSurfaceVariant : '#E2E8F0'} />
-      </Pressable>)}
+      </Pressable></Fragment>)}
       {current?.next && <Button mode="outlined" disabled={busy} onPress={() => void load(current.next!)}>{t('Load more', 'Xem thêm')}</Button>}
   </ScrollView>;
   return { bell, screen, refresh: load, markPush: (jobId: string) => mark(`notifications/inbox/jobs/${encodeURIComponent(jobId)}/read`) };

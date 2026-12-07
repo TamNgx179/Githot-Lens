@@ -3,7 +3,7 @@ import { ClayEmptyState } from '../../../shared/components/ClayEmptyState';
 import { surfaceDepth } from '../../../shared/components/surface-depth';
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, TextInput as NativeTextInput, View } from 'react-native';
+import { Alert, BackHandler, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, TextInput as NativeTextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HelperText, Icon, IconButton, List, ProgressBar, Text, useTheme } from 'react-native-paper';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
@@ -20,6 +20,8 @@ import type { ChatConsent, ChatRagSelection, ChatSourceRef, ChatToolProposal, Ch
 
 export interface ChatScreenProps {
   service: ChatService;
+  /** A mounted tab must not intercept Back while another screen is focused. */
+  isFocused?: () => boolean;
   /** Root presents disclosure/provider eligibility; null means declined. */
   requestConsent?: (conversationId: string, turn: ChatTurn, options?: { directTextSend: true }) => Promise<ChatConsent | null>;
   /**
@@ -51,7 +53,7 @@ type Snapshot = { service: ChatService; conversations: ConversationSummary[]; se
 type Composer = { text: string; calendar?: boolean; rag?: ChatRagSelection & { name?: string } };
 
 /** Integration-ready screen. It does not create a transport, credential or database. */
-export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSelection, onChooseAttachment, canPickDeviceFile = true, onOpenCitation, onReviewToolProposal, copyText, canAskDocument, onReportAnswer, renderAttachmentSetup }: ChatScreenProps) {
+export function ChatScreen({ service, isFocused, requestConsent, ragSelection, onClearRagSelection, onChooseAttachment, canPickDeviceFile = true, onOpenCitation, onReviewToolProposal, copyText, canAskDocument, onReportAnswer, renderAttachmentSetup }: ChatScreenProps) {
   const theme = useTheme();
   const { t } = usePreferences();
   const insets = useSafeAreaInsets();
@@ -65,6 +67,15 @@ export function ChatScreen({ service, requestConsent, ragSelection, onClearRagSe
   const [rowMenu, setRowMenu] = useState<string | null>(null);
   const [historyEdit, setHistoryEdit] = useState<{ id: string; kind: 'title' | 'project'; text: string } | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (isFocused && !isFocused()) return false;
+      setToolsOpen(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [toolsOpen, isFocused]);
   const transcript = useRef<ScrollView>(null);
   const followTranscript = useRef(true);
   const [error, setError] = useState('');

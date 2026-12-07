@@ -66,6 +66,7 @@ export function ConnectedChatScreen() {
     openReview: setPendingCalendar,
   }) }), [root.features, navigation]);
   return <LocalFeatureBoundary title={t('Chat', 'Trò chuyện')}>{root.features && <ChatScreen service={root.features.chat} requestConsent={root.requestConsent}
+    isFocused={navigation.isFocused}
     canPickDeviceFile={!!importTools}
     onChooseAttachment={source => { if (source === 'device') picker.current?.open(); else void openLibrary(); }}
     ragSelection={root.ragSelection ? { documentId: root.ragSelection.documentId, version: root.ragSelection.version, name: root.ragSelection.name } : null}

@@ -33,6 +33,12 @@ class LensCalendarModule : Module() {
     Name("LensCalendar")
     // Disk failure must not crash unrelated screens. Erasure itself still fails and remains retryable.
     OnCreate { runCatching { CalendarOwnerState.pruneExpired(requireNotNull(appContext.reactContext)) }; reminderHandler.post(reminderRefresh) }
+    // A Settings round-trip can grant notifications without changing any calendar data.
+    // Revalidate the durable inventory on every resume, even outside the Calendar tab.
+    OnActivityEntersForeground {
+      reminderHandler.removeCallbacks(reminderRefresh)
+      reminderHandler.post(reminderRefresh)
+    }
     AsyncFunction("localReminderAccess") { LocalReminderScheduler(requireNotNull(appContext.reactContext)).exactAllowed() }
     AsyncFunction("requestLocalReminderAccess") { LocalReminderScheduler(requireNotNull(appContext.reactContext)).requestAccess() }
     AsyncFunction("reconcileLocalReminders") { LocalReminders(requireNotNull(appContext.reactContext)).deliver() }

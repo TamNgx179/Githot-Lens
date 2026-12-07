@@ -1,16 +1,16 @@
 import React from 'react';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react-native';
 import { PaperProvider } from 'react-native-paper';
 import { IntegratedChatScreen, IntegratedDocumentsScreen, NativeImport } from '../IntegratedFeatureScreens';
 import { documentFixture, chatFixture } from '../../features/documents/tests/fixtures';
-import { AppState } from 'react-native';
+import { AppState, BackHandler } from 'react-native';
 import { getDocumentAsync } from 'expo-document-picker';
 import { DocumentsScreen } from '../../features/documents/screens/DocumentsScreen';
 import type { RagIndexService } from '../../features/documents/services/rag-index-service';
 jest.mock('../FeatureRuntimeProvider', () => ({ useLocalFeatures: () => mockContext,
   LocalFeatureBoundary: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock('../CloudJobsPanel', () => ({ CloudJobsPanel: () => null }));
-jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }), useRoute: () => ({ params: undefined }) }));
+jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate, isFocused: () => mockChatFocused }), useRoute: () => ({ params: undefined }) }));
 jest.mock('../../../modules/documents', () => ({ get LensDocuments() { return mockNative; } }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
 jest.mock('expo-file-system/legacy', () => ({ deleteAsync: jest.fn(async () => {}) }));
@@ -22,10 +22,12 @@ jest.mock('../../shared/feedback/FeedbackProvider', () => ({
 }));
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 const mockNavigate = jest.fn(), mockNotice = jest.fn();
+let mockChatFocused = true;
 let mockContext: any;
 let mockNative: any = null;
 let documents: ReturnType<typeof documentFixture>, chat: ReturnType<typeof chatFixture>;
 beforeEach(() => {
+  mockChatFocused = true;
   documents = documentFixture(); chat = chatFixture();
   mockNative = null; AppState.currentState = 'active';
   mockContext = { features: { ...documents.identity, epoch: 1, chat: chat.service, documents: documents.service, documentStore: documents.store, onStop: () => () => {} }, requestConsent: jest.fn(async () => null),
@@ -50,6 +52,26 @@ it('connects picker inspection to local native processing and exposes saved prog
 });
 afterEach(() => { cleanup(); documents.close(); chat.close(); jest.clearAllMocks(); });
 const show = (component: React.ReactNode) => render(<PaperProvider settings={{ icon: () => null }}>{component}</PaperProvider>);
+it('uses the real tab focus boundary before consuming Back for the Chat tools menu', async () => {
+  const handlers = new Set<() => boolean | null | undefined>();
+  const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+    const invoke = () => handler({ type: 'hardwareBackPress', timeStamp: Date.now() });
+    handlers.add(invoke);
+    return { remove: () => { handlers.delete(invoke); } };
+  });
+  try {
+    await show(<IntegratedChatScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Chat tools' }));
+    mockChatFocused = false;
+    expect([...handlers].some(handler => handler() === true)).toBe(false);
+    expect(screen.getByRole('button', { name: 'Create calendar event' })).toBeTruthy();
+    mockChatFocused = true;
+    await act(async () => { expect([...handlers].some(handler => handler() === true)).toBe(true); });
+    expect(screen.queryByRole('button', { name: 'Create calendar event' })).toBeNull();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockContext.requestConsent).not.toHaveBeenCalled();
+  } finally { spy.mockRestore(); }
+});
 it('records the message and keeps it pending when send consent is declined', async () => {
   await show(<IntegratedChatScreen />);
   await fireEvent.changeText(screen.getByPlaceholderText('Message Lens'), 'Synthetic question');

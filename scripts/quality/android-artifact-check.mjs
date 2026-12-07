@@ -4,7 +4,8 @@
  *     (Google Play requirement for targetSdk 35+ updates since 1 Nov 2025);
  *   - in an APK, uncompressed .so entries start on a 16 KB boundary (zipalign -P 16), otherwise the
  *     library cannot be mapped directly from the APK on 16 KB-page devices;
- *   - optional, when aapt2 is available: targetSdk ≥ 35, not debuggable, and the permission list.
+ *   - APK requires aapt2 for manifest proof: targetSdk ≥ 35, not debuggable, and the permission list.
+ *     An AAB result covers ELF alignment only, not its manifest, signer or release acceptance.
  * No dependency: a minimal ZIP central-directory reader and ELF program-header reader.
  *
  *   node scripts/quality/android-artifact-check.mjs app-release.apk [app-release.aab ...] [--json]
@@ -122,6 +123,7 @@ export function checkArtifact(path, { aapt2 = findAapt2() } = {}) {
   const buffer = readFileSync(path);
   const { libs, issues } = checkArchive(buffer, kind);
   let manifest = null;
+  if (kind === 'apk' && !aapt2) issues.push('Thiếu aapt2: chưa kiểm manifest APK');
   if (kind === 'apk' && aapt2) {
     const result = spawnSync(aapt2, ['dump', 'badging', path], { encoding: 'utf8', windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
     if (result.status === 0) {
@@ -150,7 +152,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (report.abis) console.log(`  ABI: ${report.abis.join(', ') || '(không có .so)'}; ${report.libCount} thư viện native`);
     const low = (report.libs ?? []).filter(lib => lib.loadAlign < PAGE_16K);
     if (low.length) console.log(`  Thông tin: ${low.length} thư viện 32-bit (${[...new Set(low.map(lib => lib.abi))].join(', ')}) căn ${Math.min(...low.map(lib => lib.loadAlign))} byte — không thuộc yêu cầu 16 KB`);
-    console.log(report.issues.length ? report.issues.map(issue => `  FAIL ${issue}`).join('\n') : '  PASS 16 KB (64-bit) và manifest');
+    console.log(report.issues.length ? report.issues.map(issue => `  FAIL ${issue}`).join('\n') :
+      report.manifest ? '  PASS 16 KB (64-bit) và manifest APK' : '  PASS căn chỉnh ELF 16 KB (64-bit); chưa kiểm manifest/chữ ký AAB');
   }
   if (json) console.log(JSON.stringify(reports, null, 2));
   if (failed) process.exitCode = 1;
