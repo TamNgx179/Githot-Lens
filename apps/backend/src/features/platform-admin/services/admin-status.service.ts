@@ -23,8 +23,8 @@ export class AdminStatusService implements OnModuleDestroy {
   onModuleDestroy() { this.redis?.disconnect(); }
 
   async status() {
-    const [database, worker, jobs, push, reports, flags, rag, gate, accountCleanup] = await Promise.all([
-      this.database(), this.worker(), this.jobs(), this.push(), this.reports(), this.flags.snapshot(), this.rag(), this.gate(), this.accountCleanup(),
+    const [database, worker, jobs, push, reports, flags, rag, gate, accountCleanup, usage] = await Promise.all([
+      this.database(), this.worker(), this.jobs(), this.push(), this.reports(), this.flags.snapshot(), this.rag(), this.gate(), this.accountCleanup(), this.usage(),
     ]);
     const env = process.env;
     return {
@@ -41,7 +41,8 @@ export class AdminStatusService implements OnModuleDestroy {
         jobReadyPush: { configured: env.FCM_ENABLED === 'true', flag: flags.jobReadyPush },
       },
       // `gate`: shared cooldown/quota pause per provider (null when AI is not configured in this deployment).
-      ai: { provider: env.AI_PROVIDER || null, fallback: env.AI_FALLBACK_PROVIDER || null, gate },
+      // `usage`: last 7 UTC days of counts per provider/model (no user or content); null = no AI module or store down.
+      ai: { provider: env.AI_PROVIDER || null, fallback: env.AI_FALLBACK_PROVIDER || null, gate, usage },
     };
   }
 
@@ -104,6 +105,10 @@ export class AdminStatusService implements OnModuleDestroy {
   /** AI is an optional module: resolve it lazily instead of forcing AiModule into every deployment. */
   private gateway(): AiGateway | null {
     try { return this.modules.get(AiGateway, { strict: false }); } catch { return null; }
+  }
+
+  private async usage() {
+    try { return await this.gateway()?.usageSummary(7) ?? null; } catch { return null; }
   }
 
   private async gate() {

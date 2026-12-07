@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AiProviderError, type AiErrorCode } from './ai-provider.error.js';
 import { AiBudget } from './ai-budget.js';
+import { AiUsageMeter } from './ai-usage.js';
 import { AI_PROVIDER, type AiEvent, type AiProvider, type AiRequest } from './ai.types.js';
 import { AI_CONFIG, AI_FALLBACK_PROVIDER } from './ai.tokens.js';
 import type { AiConfig } from './ai.config.js';
@@ -24,7 +25,13 @@ export class AiGateway {
     private readonly gate: ProviderGate,
     private readonly budget: AiBudget = new AiBudget(config.budget),
     @Optional() @Inject(AI_FALLBACK_PROVIDER) private readonly fallback: AiProvider | null = null,
+    @Optional() private readonly usage: AiUsageMeter | null = null,
   ) {}
+
+  /** Admin view: daily counters (calls, tokens, errors) for cost/quota measurement; null without a meter. */
+  async usageSummary(days = 7) {
+    return this.usage ? this.usage.summary(days) : null;
+  }
 
   get providerInfo() {
     return { id: this.provider.id, model: this.provider.model, ...this.gate.status(this.provider.id, this.provider.model) };
@@ -75,23 +82,36 @@ export class AiGateway {
   }
 
   private async *run(provider: AiProvider, request: AiRequest, signal: AbortSignal): AsyncGenerator<AiEvent> {
-    const maxOutputTokens = this.budget.limitRequest(provider.id, request);
-    // Shared with the worker/API: a 429 or exhausted quota seen by the other process stops this call too.
-    await this.gate.sync(provider.id, provider.model);
-    this.gate.check(provider.id, provider.model);
-    // Counted before the call: a timeout after the provider accepted the request still cost a call.
-    await this.budget.consume(provider.id, provider.model, request.ownerId);
-    const bounded: AiRequest = { ...request, maxOutputTokens };
-    let completed = false;
+    let sentAt: number | null = null;
+    let counted = false;
     try {
+      const maxOutputTokens = this.budget.limitRequest(provider.id, request);
+      // Shared with the worker/API: a 429 or exhausted quota seen by the other process stops this call too.
+      await this.gate.sync(provider.id, provider.model);
+      this.gate.check(provider.id, provider.model);
+      // Counted before the call: a timeout after the provider accepted the request still cost a call.
+      await this.budget.consume(provider.id, provider.model, request.ownerId);
+      const bounded: AiRequest = { ...request, maxOutputTokens };
+      sentAt = performance.now();
+      let completed = false;
       for await (const event of withTimeouts(provider.id, (s) => provider.stream(bounded, s), this.config.timeouts, signal)) {
         if (completed) throw new AiProviderError('INVALID_OUTPUT', provider.id, 'Event after complete.');
-        if (event.type === 'complete') completed = true;
+        if (event.type === 'complete') {
+          completed = true;
+          counted = true;
+          // Fire and forget: the counter never delays or fails the answer.
+          void this.usage?.recordCompletion(provider.id, provider.model, event.usage, performance.now() - sentAt);
+        }
         yield event;
       }
       if (!completed) throw new AiProviderError('INVALID_OUTPUT', provider.id, 'Stream ended without complete.');
     } catch (error) {
-      if (error instanceof AiProviderError) await this.gate.record(error, provider.model);
+      // `calls` counts only requests that reached the provider; refusals by budget/gate count as errors only.
+      const code = error instanceof AiProviderError ? error.code : 'OTHER';
+      void this.usage?.record(provider.id, provider.model, {
+        calls: sentAt === null || counted ? 0 : 1, error: code, latencyMs: sentAt === null || counted ? 0 : performance.now() - sentAt,
+      });
+      if (error instanceof AiProviderError && sentAt !== null) await this.gate.record(error, provider.model);
       throw error;
     }
   }

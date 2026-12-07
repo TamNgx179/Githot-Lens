@@ -5,6 +5,7 @@ import { type AiConfig, readAiConfig } from './ai.config.js';
 import { AiGateway } from './ai-gateway.service.js';
 import { AiBudget, BudgetedEmbeddingProvider, MemoryBudgetStore, RedisBudgetStore } from './ai-budget.js';
 import { ProviderGate, RedisGateStore } from './provider-gate.js';
+import { AiUsageMeter, MemoryUsageStore, RedisUsageStore } from './ai-usage.js';
 import { FakeAiAdapter } from './adapters/fake.adapter.js';
 import { GeminiAdapter } from './adapters/gemini.adapter.js';
 import { GroqAdapter } from './adapters/groq.adapter.js';
@@ -35,11 +36,12 @@ export function createFallbackProvider(config: AiConfig): AiProvider | null {
  * Embeddings stay on Gemini (synthetic/demo data) or fake even when chat uses Codex: the Codex
  * backend has no confirmed embedding endpoint, and the index model must not change silently.
  */
-export function createEmbeddingProvider(config: AiConfig, budget: AiBudget = new AiBudget(config.budget), gate?: ProviderGate): EmbeddingProvider | null {
-  if (config.provider === 'fake') return new BudgetedEmbeddingProvider(new FakeAiAdapter(), budget, 100, gate);
+export function createEmbeddingProvider(config: AiConfig, budget: AiBudget = new AiBudget(config.budget), gate?: ProviderGate,
+  usage?: AiUsageMeter): EmbeddingProvider | null {
+  if (config.provider === 'fake') return new BudgetedEmbeddingProvider(new FakeAiAdapter(), budget, 100, gate, usage);
   // `model` must name the embedding model: it is stored with every index and checked on retrieval.
   if (config.gemini.apiKey && config.gemini.embeddingModel) {
-    return new BudgetedEmbeddingProvider(new GeminiAdapter({ ...config.gemini, model: config.gemini.embeddingModel }), budget, 100, gate);
+    return new BudgetedEmbeddingProvider(new GeminiAdapter({ ...config.gemini, model: config.gemini.embeddingModel }), budget, 100, gate, usage);
   }
   return null;
 }
@@ -47,6 +49,11 @@ export function createEmbeddingProvider(config: AiConfig, budget: AiBudget = new
 /** Redis when configured (shared by API + worker); in-memory only for local/test. */
 export function createAiBudget(config: AiConfig): AiBudget {
   return new AiBudget(config.budget, config.redisUrl ? new RedisBudgetStore(config.redisUrl) : new MemoryBudgetStore());
+}
+
+/** Usage counters shared by API + worker through Redis; in-memory only for local/test. */
+export function createUsageMeter(config: AiConfig): AiUsageMeter {
+  return new AiUsageMeter(config.redisUrl ? new RedisUsageStore(config.redisUrl) : new MemoryUsageStore());
 }
 
 /** Redis when configured so API and worker share one cooldown/quota state; in-memory only for local/test. */
@@ -67,7 +74,8 @@ class ProviderGateLifecycle implements OnModuleDestroy {
     { provide: AI_FALLBACK_PROVIDER, useFactory: createFallbackProvider, inject: [AI_CONFIG] },
     { provide: AiBudget, useFactory: createAiBudget, inject: [AI_CONFIG] },
     { provide: ProviderGate, useFactory: createProviderGate, inject: [AI_CONFIG] },
-    { provide: EMBEDDING_PROVIDER, useFactory: createEmbeddingProvider, inject: [AI_CONFIG, AiBudget, ProviderGate] },
+    { provide: AiUsageMeter, useFactory: createUsageMeter, inject: [AI_CONFIG] },
+    { provide: EMBEDDING_PROVIDER, useFactory: createEmbeddingProvider, inject: [AI_CONFIG, AiBudget, ProviderGate, AiUsageMeter] },
     ProviderGateLifecycle,
     AiGateway,
   ],

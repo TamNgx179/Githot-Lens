@@ -82,6 +82,8 @@ export type Page<T> = { items: T[]; next: string | null };
 export type FeatureGate = { configured: boolean; flag: boolean };
 export type ProviderGateStatus = { id: string; model: string; role: 'primary' | 'fallback'; shared: boolean; blocked: boolean;
   reason: 'RATE_LIMITED' | 'QUOTA_EXHAUSTED' | null; retryAt: string | null };
+export type AiUsageDay = { date: string; provider: string; model: string; calls: number; completed: number; usageMissing: number;
+  inputTokens: number; outputTokens: number; latencyMsSum: number; embedBatches: number; embedTexts: number; errors: Record<string, number> };
 export type AdminStatus = {
   generatedAt: string;
   release: { image: string | null; apiStartedAt: string; node: string };
@@ -92,7 +94,7 @@ export type AdminStatus = {
   reports: { ok: boolean; open: number | null };
   features: Record<string, FeatureGate>;
   rag?: { ok: boolean; live: number | null; expiredPendingCleanup: number | null };
-  ai: { provider: string | null; fallback?: string | null; gate?: ProviderGateStatus[] | null };
+  ai: { provider: string | null; fallback?: string | null; gate?: ProviderGateStatus[] | null; usage?: AiUsageDay[] | null };
 };
 
 /** Short Vietnamese message for an API error; never echoes server internals. */
