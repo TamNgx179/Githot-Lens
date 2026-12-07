@@ -4,7 +4,7 @@
     {
       "id": "UI-01-04",
       "status": "blocked",
-      "evidence": "Tuần8: TypeScript,960logic/421UI tests đạt. AndroidStudio APK releaseQA khôngMetro đã kiểm đăng nhập thủ công, kết nốiGoogle, SAFCSV, workerAI, FCMnền/tap và badge1->2->1. Video86giây Chat/Documents/inbox/drafts đã ghi và xem, mở lại thông báo đã đọc giữ badge1. TalkBack/thiết bị thật chưa nghiệm thu; xem docs/tam-week8-handoff.md."
+      "evidence": "Tuần8 bổ sung: TypeScript,960logic/429UI tests đạt; thêm edge thay service suite Chat11test đạt. Sửa badge loại nhánh số trang trí khỏi accessibility và Back menu Chat chỉ chặn khi focus. APKQA mới kiểm trên Week6: Back đóng menu/giữ draft, inbox chia ngày, đã đọc trắng/chưa đọc slate, mở lại đúng mẫu và badge giữ1. TalkBack native sau sửa không chạy theo yêu cầu dùng Week6 bình thường; AVD16KB đã dọn, bằng chứng16KB cũ chỉ thuộc artifact trước sửa. Public store chưa mở; xem handoff."
     },
     {
       "id": "DATA-01",
@@ -29,7 +29,7 @@
     {
       "id": "REL-01",
       "status": "blocked",
-      "evidence": "Tuần8: AAB/APK ký khóa upload riêng0.1.1/code2 đạt bundletoolvalidate, chữ ký/fingerprint/package/SDK36/debugfalse,ELF/ZIP16KB bốnABI. Bản QA cùng payload đã kiểm đăng nhập, GoogleCSV, AIworker và FCM nền khôngMetro; LOCAL alarm đúng giờ đã đo riêng. Chưa có runtime16KB/thiết bị thật/crash evidence; không tự mở gate public store. Hash trong docs/tam-week8-handoff.md."
+      "evidence": "Tuần8: AAB/APK upload0.1.1/code2 đạt chữ ký/package/SDK36/debugfalse,bundletool,ELF/ZIP16KB4ABI. APK upload trước bổ sung UI đã chạy PAGE_SIZE16384,Google login,SQLite,form lịch/cancel,TalkBack focus/thao tác. Quan sát18:38–20:19 có cả idle/nền, không thêm exit/crash/ANR; giữ3LOW_MEMORY trước mốc. QA kiểm GoogleCSV/AI/FCM, LOCAL nhắc đúng giờ đo riêng. Thiết bị thật được bỏ qua; không mở gate public store. Xem handoff."
     },
     {
       "id": "REL-02",
