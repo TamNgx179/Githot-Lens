@@ -11,6 +11,8 @@ import { randomUUID } from 'expo-crypto';
 import { AppIcon } from '../../../shared/components/AppIcon';
 import { CalendarAgendaControls } from '../components/CalendarAgendaControls';
 import { CalendarOverlapNotice } from '../components/CalendarOverlapNotice';
+import { CalendarBatchResult, CalendarRecoveryNotice } from '../components/CalendarRecoveryNotice';
+import { batchRecovery } from '../model/calendar-recovery';
 import { queryAgenda, searchTitle } from '../model/agenda-query';
 import { draftOverlaps } from '../model/event-overlap';
 import { CalendarDialog } from '../components/CalendarDialog';
@@ -569,12 +571,9 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
         </View>
         {quotaPaused && <Text style={{ color: muted, fontSize: 12 }}>{retryAt > 0 ? `${t('Next check after', 'Có thể thử lại sau')} ${new Date(retryAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : t('Waiting for the service limit to reset.', 'Đang chờ hạn mức dịch vụ được khôi phục.')}</Text>}
       </View>}
-      {source === 'google' && calendar.operation && calendar.operation.state !== 'done' && !saving && <View style={{ ...surfaceDepth(theme.dark, 'card'), padding: 12, gap: 4, borderRadius: 12, backgroundColor: theme.colors.primaryContainer }}>
-        <Text accessibilityLiveRegion="polite">{calendar.operation.state === 'done' ? t('Saved to Google Calendar.', 'Đã lưu vào Google Calendar.') :
-          calendar.operation.state === 'cancelled' ? t('The change was cancelled. Review your calendar before trying again.', 'Thay đổi đã được hủy. Kiểm tra lịch trước khi thử lại.') :
-          ['failed', 'paused'].includes(calendar.operation.state) ? message(calendar.operation.error || 'CALENDAR_UNAVAILABLE') : t('Checking your confirmed change…', 'Đang kiểm tra thay đổi đã xác nhận…')}</Text>
-        {calendar.operation.state !== 'done' && <Button compact onPress={() => void calendar.retryOperation()}>{t('Check status', 'Kiểm tra trạng thái')}</Button>}
-      </View>}
+      {source === 'google' && calendar.operation && !saving && pane === null && <CalendarRecoveryNotice key={calendar.operation.clientRequestId}
+        operation={calendar.operation} busy={busy} detail={calendar.operation.error ? message(calendar.operation.error) : undefined}
+        onCheck={() => calendar.retryOperation()} onReconnect={() => setPane('sources')} />}
       <View style={{ ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.surface, borderRadius: 26, paddingVertical: 10, gap: 6 }}>
         <View style={{ marginHorizontal: 8, flexDirection: 'row', alignItems: 'center' }}>
           <Pressable accessibilityRole="button" accessibilityLabel={t('Jump to date', 'Chọn ngày để xem lịch')} accessibilityHint={t('Open month and year picker', 'Mở lịch để chọn ngày, tháng và năm')}
@@ -675,11 +674,13 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
         <Text>{detail?.title}</Text>
         {mutationScope && <Text style={{ fontWeight: '700' }}>{mutationScope === 'series' ? t('Delete the entire series', 'Xóa toàn bộ chuỗi lặp') : t('Delete only this occurrence', 'Chỉ xóa lần xuất hiện này')}</Text>}
         <Text style={{ color: muted }}>{t('This event will also be deleted from', 'Sự kiện cũng sẽ bị xóa khỏi')} {source === 'device' ? `${t('Device calendar', 'Lịch trên máy')} - ${originCalendar(detail) ? calendarLabel(originCalendar(detail)!, bindings) : ''}` : `Google Calendar · ${googleLabel}`}.</Text>
-        {save?.phase === 'recover' && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{message(save.error || 'CALENDAR_UNKNOWN_RESULT')}</Text>}
+        {save?.phase === 'recover' && <CalendarRecoveryNotice key={save.id}
+          operation={source === 'google' && calendar.operation?.clientRequestId === save.id ? calendar.operation : { state: 'unknown', error: save.error || null, retryAt: null }}
+          busy={busy} detail={message(save.error || 'CALENDAR_UNKNOWN_RESULT')}
+          onCheck={source === 'google' ? () => calendar.retryOperation() : () => removeEvent()} onReconnect={source === 'google' ? () => setPane('sources') : undefined} /> }
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
           <Button mode="contained-tonal" onPress={close}>{t('Cancel', 'Hủy')}</Button>
           {!save && <Button mode="contained" buttonColor={theme.colors.error} disabled={busy} onPress={() => void removeEvent()}>{t('Confirm delete', 'Xác nhận xóa')}</Button>}
-          {save?.phase === 'recover' && <Button disabled={busy} mode="contained" onPress={() => { if (source === 'google') void calendar.retryOperation(); else void removeEvent(); }}>{t('Check status', 'Kiểm tra trạng thái')}</Button>}
         </View>
       </>}
       {pane === 'add' && <>
@@ -780,14 +781,16 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
       {pane === 'batch' && <>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Text variant="titleLarge" accessibilityRole="header" style={{ flex: 1, fontWeight: '700' }}>{t('Creation results', 'Kết quả tạo lịch')}</Text>{iconButton('close', t('Close', 'Đóng'), close, batchWriting)}</View>
         <Text>{device.createBatch?.children[0]?.input.title || draft.title}</Text>
-        {device.createBatch?.children.map(child => <View key={child.input.clientRequestId} style={{ ...surfaceDepth(theme.dark, 'card'), padding: 12, gap: 4, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>
-          <Text style={{ fontWeight: '600' }}>{calendarLabel(child.calendar, bindings)}</Text>
-          <Text>{child.input.date} · {child.input.allDay ? t('All day', 'Cả ngày') : `${child.input.start} – ${child.input.end}`} · {child.input.timezone}</Text>
-          <Text accessibilityLiveRegion="polite" style={{ color: child.state === 'failed' || child.state === 'unknown' || child.state === 'sending' && !batchWriting ? theme.colors.error : muted }}>{child.state === 'done' ? (child.reminderUnconfirmed ? reminderWarning : t('Saved', 'Đã lưu')) : child.state === 'sending' && batchWriting ? t('Saving…', 'Đang lưu…') : child.state === 'unknown' || child.state === 'sending' ? t('Not confirmed. Check the source calendar; this copy will not be created again automatically.', 'Chưa xác nhận. Kiểm tra lịch nguồn; bản này sẽ không tự tạo lại.') : child.state === 'failed' ? message(child.error || 'DEVICE_CALENDAR_UNAVAILABLE') : t('Not sent yet', 'Chưa gửi')}</Text>
-        </View>)}
+        {device.createBatch?.children[0] && <Text variant="bodySmall" style={{ color: muted }}>{device.createBatch.children[0].input.date}{'  '}
+          {device.createBatch.children[0].input.allDay ? t('All day', 'Cả ngày') : `${device.createBatch.children[0].input.start} – ${device.createBatch.children[0].input.end}`}</Text>}
+        {!!device.createBatch?.children.length && <Text accessibilityLiveRegion="polite" variant="labelLarge">{t(
+          `${batchRecovery(device.createBatch).saved}/${batchRecovery(device.createBatch).total} saved`,
+          `Đã lưu ${batchRecovery(device.createBatch).saved}/${batchRecovery(device.createBatch).total}`)}</Text>}
+        {device.createBatch?.children.map(child => <CalendarBatchResult key={child.input.clientRequestId} child={child}
+          destination={calendarLabel(child.calendar, bindings)} writing={batchWriting} error={child.error ? message(child.error) : undefined} />)}
         {device.error && <Text style={{ color: theme.colors.error }}>{message(device.error)}</Text>}
-        {!batchWriting && device.createBatch && !batchComplete(device.createBatch) && <>
-          <Button mode="contained" disabled={busy} onPress={async () => { if (batchWritingRef.current) return; const before = device.createBatch?.children.filter(item => item.state === 'done').length || 0, ticket = flowEpoch.current.value; batchWritingRef.current = true; setBatchWriting(true); try { const result = await device.createCopies(); if (screenAlive.current && ticket === flowEpoch.current.value && result) batchNotice(result, before); } finally { batchWritingRef.current = false; if (screenAlive.current) setBatchWriting(false); } }}>{t('Continue / check results', 'Tiếp tục / kiểm tra kết quả')}</Button>
+        {!batchWriting && device.createBatch && !!batchRecovery(device.createBatch).action && <>
+          <Button mode="contained" disabled={busy} onPress={async () => { if (batchWritingRef.current) return; const before = device.createBatch?.children.filter(item => item.state === 'done').length || 0, ticket = flowEpoch.current.value; batchWritingRef.current = true; setBatchWriting(true); try { const result = await device.createCopies(); if (screenAlive.current && ticket === flowEpoch.current.value && result) batchNotice(result, before); } finally { batchWritingRef.current = false; if (screenAlive.current) setBatchWriting(false); } }}>{batchRecovery(device.createBatch).action === 'continue' ? t('Continue saving', 'Tiếp tục lưu') : t('Check results', 'Kiểm tra kết quả')}</Button>
           <Button disabled={busy} onPress={() => setPane('batchDiscard')}>{t('Finish after reviewing source calendars', 'Kết thúc sau khi kiểm tra lịch nguồn')}</Button>
         </>}
         {!batchWriting && (!device.createBatch || batchComplete(device.createBatch)) && <Button mode="contained" onPress={() => device.createBatch ? close() : setPane('form')}>{device.createBatch ? t('Done', 'Hoàn tất') : t('Back to form', 'Quay lại form')}</Button>}
@@ -886,10 +889,10 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
         }} />}
         {errors.recurrence && <Text style={{ color: theme.colors.error }}>{t('Review the repeat settings after changing the start date.', 'Kiểm tra lại quy tắc lặp sau khi đổi ngày bắt đầu.')}</Text>}
         </CalendarFormSection>
-        {save?.phase === 'recover' && <View style={{ ...surfaceDepth(theme.dark, 'card'), gap: 8, padding: 12, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>
-          <Text accessibilityLiveRegion="polite">{save.error === 'CALENDAR_SAVE_WAITING' ? t('Still waiting for confirmation. Closing does not cancel the request. Do not create it again.', 'Vẫn đang chờ xác nhận. Đóng cửa sổ không hủy yêu cầu. Đừng tạo lại để tránh trùng lịch.') : message(save.error || 'CALENDAR_UNKNOWN_RESULT')}</Text>
-          {save.source === 'google' && <Button disabled={busy} onPress={async () => { await calendar.retryOperation(); }}>{t('Check status', 'Kiểm tra trạng thái')}</Button>}
-        </View>}
+        {save?.phase === 'recover' && <CalendarRecoveryNotice key={save.id}
+          operation={save.source === 'google' && calendar.operation?.clientRequestId === save.id ? calendar.operation : { state: 'unknown', error: save.error || null, retryAt: null }}
+          busy={busy} detail={message(save.error || 'CALENDAR_UNKNOWN_RESULT')}
+          onCheck={save.source === 'google' ? () => calendar.retryOperation() : undefined} onReconnect={save.source === 'google' ? () => setPane('sources') : undefined} />}
         {!editing && canChooseEventColor && !createColorReady && <View style={{ gap: 4 }}>
           <Text accessibilityLiveRegion="polite" style={{ color: muted, fontSize: 12 }}>{paletteLoading ? t('Loading supported colors…', 'Đang tải màu được hỗ trợ…') : paletteError ? t('Could not load colors. Try again before creating.', 'Chưa tải được màu. Thử lại trước khi tạo.') : !colors.length ? t('Selected calendars have no shared event colors. Choose compatible calendars to create with a saved color.', 'Các lịch đã chọn không có màu sự kiện chung. Chọn lịch tương thích để lưu được màu.') : t('No shared blue is available. Choose a supported event color before creating.', 'Không có màu xanh chung. Chọn một màu được hỗ trợ trước khi tạo.')}</Text>
           <Button onPress={() => { Keyboard.dismiss(); setPane('color'); }}>{t('Choose event color', 'Chọn màu sự kiện')}</Button>

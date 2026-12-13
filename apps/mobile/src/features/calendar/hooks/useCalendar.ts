@@ -242,18 +242,22 @@ export function useCalendar(selected: string, enabled = true) {
     return result;
   });
   const retryOperation = async () => run(async () => {
-    if (!pending.current) return;
+    if (!pending.current || !visible.current.enabled || !visible.current.focused) return;
     const input = pending.current, owner = activeActionScope.current;
+    const current = () => alive.current && owner === activeActionScope.current && pending.current === input &&
+      visible.current.enabled && visible.current.focused && latestStatus.current?.generation === input.generation && latestStatus.current?.calendarId === input.calendarId;
     try {
       let result = await manager.authorized(token => api.operation(token, input.clientRequestId));
-      if ('kind' in input && result.state === 'unknown' && owner === activeActionScope.current)
+      if (!current()) return;
+      if ('kind' in input && result.state === 'unknown')
         result = await manager.authorized(token => api.retryDelete(token, input.clientRequestId));
+      if (!current()) return;
       await acceptOperation(result, input, owner);
       if (result.state === 'done') { return result; }
       else void poll();
     } catch (cause) {
       if ((cause as { code?: string }).code === 'CALENDAR_OPERATION_NOT_FOUND') {
-        if (owner !== activeActionScope.current) return;
+        if (!current()) return;
         const result = await manager.authorized(token => sendMutation(token, input)); await acceptOperation(result, input, owner); void poll();
       } else throw cause;
     }

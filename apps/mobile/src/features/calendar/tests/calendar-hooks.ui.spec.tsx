@@ -882,3 +882,54 @@ it('does not let a delayed restore replace the newly confirmed source', async ()
   await act(async () => { await hook.result.current.setSource('device'); restore('google'); });
   expect(hook.result.current.source).toBe('device'); await hook.unmount();
 });
+
+it.each(['owner', 'source', 'focus', 'generation'])('Part3 refuses a late delete retry after %s changes', async change => {
+  let enabled = true;
+  const hook = await renderHook(() => useCalendar('2026-10-17', enabled));
+  await waitFor(() => expect(hook.result.current.status?.calendarId).toBe('google-1'));
+  const input = { kind: 'delete' as const, clientRequestId: 'recovery-delete', confirmed: true as const, calendarId: 'google-1', generation: change === 'generation' ? 3 : 2, eventId: 'saved-event', etag: 'v1' };
+  (calendarApi.remove as jest.Mock).mockResolvedValueOnce({ clientRequestId: input.clientRequestId, state: 'unknown', event: null });
+  await act(async () => { await hook.result.current.submit(input); });
+  let finish!: (value: any) => void;
+  (calendarApi.operation as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  let checking!: Promise<unknown>;
+  await act(async () => { checking = hook.result.current.retryOperation(); });
+  if (change === 'owner') mockOwner = 'owner-b';
+  if (change === 'source') enabled = false;
+  if (change === 'focus') mockFocused = false;
+  await hook.rerender(undefined);
+  await act(async () => { finish({ clientRequestId: input.clientRequestId, state: 'unknown', event: null }); await checking; });
+  expect(calendarApi.retryDelete).not.toHaveBeenCalled(); expect(calendarApi.remove).toHaveBeenCalledTimes(1);
+  await hook.unmount();
+});
+it('Part3 checks a lost response and accepts a done receipt without another write', async () => {
+  const hook = await renderHook(() => useCalendar('2026-10-17'));
+  await waitFor(() => expect(hook.result.current.status?.calendarId).toBe('google-1'));
+  const input = { clientRequestId: 'same-confirmed-id', confirmed: true as const, calendarId: 'google-1', generation: 2, title: 'Synthetic recovery', date: '2026-10-17', start: '09:00', end: '10:00', timezone: 'UTC' };
+  (calendarApi.write as jest.Mock).mockRejectedValueOnce({ code: 'NETWORK' });
+  await act(async () => { await hook.result.current.submit(input); });
+  (calendarApi.operation as jest.Mock).mockResolvedValueOnce({ clientRequestId: input.clientRequestId, state: 'done', event: { id: 'saved-once', ...input } });
+  await act(async () => { await hook.result.current.retryOperation(); });
+  expect(calendarApi.operation).toHaveBeenCalledWith('synthetic-token', input.clientRequestId);
+  expect(calendarApi.write).toHaveBeenCalledTimes(1); expect(hook.result.current.events.some(item => item.id === 'saved-once')).toBe(true);
+  await hook.unmount();
+});
+it('Part3 reuses the confirmed request only when lookup says not found in the current source', async () => {
+  const hook = await renderHook(() => useCalendar('2026-10-17'));
+  await waitFor(() => expect(hook.result.current.status?.calendarId).toBe('google-1'));
+  const input = { clientRequestId: 'same-not-found-id', confirmed: true as const, calendarId: 'google-1', generation: 2, title: 'Synthetic', date: '2026-10-17', start: '09:00', end: '10:00', timezone: 'UTC' };
+  (calendarApi.write as jest.Mock).mockRejectedValueOnce({ code: 'NETWORK' }).mockResolvedValueOnce({ clientRequestId: input.clientRequestId, state: 'done', event: { id: 'saved', ...input } });
+  await act(async () => { await hook.result.current.submit(input); });
+  (calendarApi.operation as jest.Mock).mockRejectedValueOnce({ code: 'CALENDAR_OPERATION_NOT_FOUND' });
+  await act(async () => { await hook.result.current.retryOperation(); });
+  expect((calendarApi.write as jest.Mock).mock.calls.map(call => call[1])).toEqual([input, input]);
+  await hook.unmount();
+});
+it.each(['expired', 'corrupt'])('Part3 does not replay an %s recovery record', async kind => {
+  const input = { clientRequestId: 'expired-id', confirmed: true, calendarId: 'google-1', generation: 2, title: 'Synthetic' };
+  (SecureStore.getItemAsync as jest.Mock).mockImplementation(async key => key === 'lens-calendar-operation-owner-a' ? kind === 'expired' ? JSON.stringify({ input, confirmedAt: Date.now() - 25 * 3600000 }) : '{bad-json' : null);
+  const hook = await renderHook(() => useCalendar('2026-10-17'));
+  await waitFor(() => expect(hook.result.current.actionError).toBe(kind === 'expired' ? 'CALENDAR_OPERATION_EXPIRED' : 'CALENDAR_OPERATION_RECOVERY_FAILED'));
+  expect(calendarApi.write).not.toHaveBeenCalled(); expect(calendarApi.remove).not.toHaveBeenCalled(); expect(calendarApi.retryDelete).not.toHaveBeenCalled();
+  await hook.unmount();
+});

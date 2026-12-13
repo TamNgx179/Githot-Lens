@@ -2,6 +2,7 @@ import React from 'react';
 import * as Native from 'react-native';
 import { act, render, screen, fireEvent, within } from '@testing-library/react-native';
 import { MD3DarkTheme, MD3LightTheme, PaperProvider } from 'react-native-paper';
+import { CalendarRecoveryNotice } from '../components/CalendarRecoveryNotice';
 import { CalendarScreen } from '../screens/CalendarScreen';
 import { DeviceCalendarSelection } from '../components/DeviceCalendarSelection';
 import { CreateDestinations } from '../components/CreateDestinations';
@@ -796,11 +797,11 @@ it('offers manual recovery with per-email results without dispatching on restore
   mockDevice.createBatch = { children: [accountOne, accountTwo].map((calendar, index) => ({ calendar, state: index ? 'unknown' : 'done', input: { clientRequestId: String(index), title: 'test', date: '2026-10-17', start: '09:00', end: '10:00', timezone: calendar.timezone } })) };
   await show(); expect(mockDevice.createCopies).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Review unfinished creation' }));
-  expect(screen.getByText('Saved')).toBeTruthy(); expect(screen.getByText(/Not confirmed. Check the source/)).toBeTruthy();
+  expect(screen.getByText('Saved')).toBeTruthy(); expect(screen.getByText('Not confirmed')).toBeTruthy(); expect(screen.getByText(/Check the source calendar. This copy/)).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Close' })); expect(mockDevice.createCopies).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
   expect(screen.queryByLabelText('Title')).toBeNull();
-  await fireEvent.press(screen.getByRole('button', { name: 'Continue / check results' })); expect(mockDevice.createCopies).toHaveBeenCalledWith();
+  await fireEvent.press(screen.getByRole('button', { name: 'Check results' })); expect(mockDevice.createCopies).toHaveBeenCalledWith();
   await fireEvent.press(screen.getByRole('button', { name: 'Finish after reviewing source calendars' }));
   expect(mockDevice.finishCreateBatch).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Back' })); expect(mockDevice.finishCreateBatch).not.toHaveBeenCalled();
@@ -919,7 +920,7 @@ it('unlocks a long wait safely without enabling another create', async () => {
   await fireEvent.changeText(screen.getByLabelText('Title'), 'Họp nhóm');
   await fireEvent.press(screen.getByRole('button', { name: 'Confirm and create' }));
   await act(async () => { await jest.advanceTimersByTimeAsync(30000); });
-  expect(screen.getByText('Still waiting for confirmation. Closing does not cancel the request. Do not create it again.')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Awaiting confirmation' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Confirm and create' })).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
   expect(screen.queryByText('Create event')).toBeNull(); expect(mockGoogle.submit).toHaveBeenCalledTimes(1);
@@ -1431,4 +1432,87 @@ it.each(['google', 'device'])('offers export beside the active %s source and kee
   const label = source === 'device' ? 'Export device calendar' : 'Export Google Calendar';
   expect(screen.getByRole('button', { name: label })).toBeTruthy();
   expect(screen.getByText('Today')).toHaveProp('numberOfLines', 1);
+});
+
+it.each(['unknown', 'pending', 'waiting'])('Part3 shows one actionable %s recovery without creating another event', async state => {
+  mockGoogle.operation = { clientRequestId: 'retained-id', state, error: null, retryAt: null };
+  await show();
+  expect(screen.getByRole('header', { name: 'Awaiting confirmation' })).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Check status' }));
+  expect(mockGoogle.retryOperation).toHaveBeenCalledTimes(1); expect(mockGoogle.submit).not.toHaveBeenCalled();
+});
+it.each(['failed', 'cancelled', 'done'])('Part3 has no dead status action for %s', async state => {
+  mockGoogle.operation = { clientRequestId: 'terminal', state, error: null, retryAt: null };
+  await show(); expect(screen.queryByRole('button', { name: 'Check status' })).toBeNull();
+  expect(mockGoogle.retryOperation).not.toHaveBeenCalled();
+});
+it('Part3 locks repeated status taps and retains the notice after an unsuccessful check', async () => {
+  let finish!: () => void;
+  mockGoogle.operation = { clientRequestId: 'unknown', state: 'unknown', error: 'CALENDAR_UNAVAILABLE', retryAt: null };
+  mockGoogle.retryOperation.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+  await show();
+  expect(screen.queryByText('Calendar is temporarily unavailable. Try again.')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Check status' }));
+  expect(screen.getByRole('button', { name: 'Check status' })).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Check status' }));
+  expect(mockGoogle.retryOperation).toHaveBeenCalledTimes(1);
+  await act(async () => finish());
+  expect(screen.getByRole('header', { name: 'Awaiting confirmation' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Check status' })).not.toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'View details' }));
+  expect(screen.getByRole('button', { name: 'Hide details' })).toBeTruthy();
+});
+it('Part3 respects the retry time and unlocks after it without dispatching automatically', async () => {
+  jest.useFakeTimers();
+  try {
+    const check = jest.fn();
+    await render(<PaperProvider><CalendarRecoveryNotice busy={false} operation={{ state: 'paused', error: 'QUOTA', retryAt: new Date(Date.now() + 2000).toISOString() }} onCheck={check} /></PaperProvider>);
+    expect(screen.getByRole('button', { name: 'Check status' })).toBeDisabled();
+    await act(async () => { jest.advanceTimersByTime(2100); });
+    expect(screen.getByRole('button', { name: 'Check status' })).not.toBeDisabled(); expect(check).not.toHaveBeenCalled();
+  } finally { jest.useRealTimers(); }
+});
+it('Part3 permission recovery opens one source dialog instead of sending another change', async () => {
+  mockGoogle.operation = { clientRequestId: 'permission', state: 'paused', error: 'CALENDAR_PERMISSION_REQUIRED', retryAt: null };
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Reconnect' }));
+  expect(screen.getAllByLabelText('Calendar dialog')).toHaveLength(1); expect(mockGoogle.submit).not.toHaveBeenCalled(); expect(mockGoogle.retryOperation).not.toHaveBeenCalled();
+});
+it('Part3 reports native partial results and reminder uncertainty in Vietnamese large-font dark UI', async () => {
+  mockInitialSource = 'device'; mockLanguage = 'vi'; mockDevice.bindings = [accountOne, accountTwo]; mockDevice.binding = accountOne;
+  jest.spyOn(Native, 'useWindowDimensions').mockReturnValue({ width: 320, height: 640, scale: 1, fontScale: 2 });
+  mockDevice.createBatch = { children: [accountOne, accountTwo].map((calendar, index) => ({ calendar, state: index ? 'failed' : 'done', reminderUnconfirmed: !index, input: { clientRequestId: String(index), title: 'Cuộc họp dài cần kiểm tra', date: '2026-12-13', start: '09:00', end: '10:00' } })) };
+  await show(true); await fireEvent.press(screen.getByRole('button', { name: 'Xem lượt tạo chưa hoàn tất' }));
+  expect(screen.getByText('Đã lưu 1/2')).toBeTruthy(); expect(screen.getByText('Đã lưu')).toBeTruthy();
+  expect(screen.getByText('Chưa xác nhận được lời nhắc')).toBeTruthy(); expect(screen.getByRole('button', { name: 'Tiếp tục lưu' })).toBeTruthy();
+  expect(screen.getAllByLabelText('Hộp thoại lịch')).toHaveLength(1); expect(mockDevice.createCopies).not.toHaveBeenCalled();
+});
+
+it('Part3 handles a rejected check without losing recovery or replaying a write', async () => {
+  const check = jest.fn().mockRejectedValue(new Error('offline'));
+  await render(<PaperProvider><CalendarRecoveryNotice busy={false} operation={{ state: 'unknown', error: null, retryAt: null }} onCheck={check} /></PaperProvider>);
+  await fireEvent.press(screen.getByRole('button', { name: 'Check status' }));
+  expect(screen.getByText('Could not check. Try again.')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Awaiting confirmation' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Check status' })).not.toBeDisabled();
+  expect(check).toHaveBeenCalledTimes(1);
+});
+it('Part3 finishes progress only after confirmation without deleting provider events', async () => {
+  mockInitialSource = 'device'; mockDevice.binding = accountOne; mockDevice.bindings = [accountOne];
+  mockDevice.createBatch = { children: [{ calendar: accountOne, state: 'unknown', input: { clientRequestId: 'uncertain', title: 'Uncertain sample', date: '2026-12-13', start: '09:00', end: '10:00' } }] };
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Review unfinished creation' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Finish after reviewing source calendars' }));
+  expect(mockDevice.finishCreateBatch).not.toHaveBeenCalled(); expect(screen.getAllByLabelText('Calendar dialog')).toHaveLength(1);
+  await fireEvent.press(screen.getByRole('button', { name: 'I reviewed the calendars — finish' }));
+  expect(mockDevice.finishCreateBatch).toHaveBeenCalledTimes(1); expect(mockDevice.remove).not.toHaveBeenCalled(); expect(mockDevice.createCopies).not.toHaveBeenCalled();
+});
+
+it('Part3 keeps confirmed recovery visible on the agenda after closing its editor', async () => {
+  mockGoogle.operation = { clientRequestId: 'keep-confirmed', state: 'unknown', error: null, retryAt: null };
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
+  expect(screen.getAllByRole('header', { name: 'Awaiting confirmation' })).toHaveLength(1);
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByLabelText('Calendar dialog')).toBeNull();
+  expect(screen.getByRole('header', { name: 'Awaiting confirmation' })).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Check status' }));
+  expect(mockGoogle.retryOperation).toHaveBeenCalledTimes(1); expect(mockGoogle.submit).not.toHaveBeenCalled();
 });

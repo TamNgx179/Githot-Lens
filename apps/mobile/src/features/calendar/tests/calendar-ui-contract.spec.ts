@@ -17,7 +17,9 @@ it('has permanent field label, example, errors and explicit provider confirmatio
 });
 it('uses compact source details, existing tokens, clear errors and no fake success', () => {
   expect(screen).toContain('Boolean(detail.location)'); expect(screen).toContain('Boolean(detail.note)'); expect(screen).toContain("calendar.operation.state === 'done'");
-  expect(screen).toContain("calendar.operation.state === 'cancelled'"); expect(screen).toContain('Thay đổi đã được hủy.');
+  expect(screen).toContain('<CalendarRecoveryNotice');
+  expect(read('features/calendar/model/calendar-recovery.ts')).toContain("operation.state === 'cancelled'");
+  expect(read('features/calendar/components/CalendarRecoveryNotice.tsx')).toContain('Thay đổi đã hủy');
   expect(screen).toContain('Chưa có công việc trong ngày này'); expect(screen).toContain('Dữ liệu lịch không gửi cho AI.');
   expect(screen).not.toMatch(/SAMPLE EVENT|Source: temporary|#[a-f0-9]{6}/i);
 });
