@@ -132,7 +132,7 @@ Các ngưỡng 1 job/bản cài, 5/ngày, 15 phút deadline, 3 lần thực thi,
 | R-02 | Android cũ không có khả năng lấy chữ PDF mới | API 35+ lấy chữ nếu hỗ trợ; cũ hơn chuyển trang thành ảnh rồi đọc chữ [S07] |
 | R-03 | Không mở nhiều trang trên cùng bộ kết xuất | Tuần tự mặc định; tăng tốc chỉ sau đo và giới hạn tài nguyên [S06] |
 | R-04 | Máy chủ không trạng thái không đủ cho bảo mật hoặc job bền vững | Chat không lưu mặc định; security/job/outbox ở MongoDB, input/result job tạm trong storage riêng [S15,S16,S42–46] |
-| R-05 | Gói Gemini miễn phí không chỉ cần chính sách quyền riêng tư | Gemini Free chỉ dùng local với dữ liệu tổng hợp [S21]; demo giảng viên qua Codex dùng dữ liệu demo của nhóm |
+| R-05 | Gói Gemini miễn phí không chỉ cần chính sách quyền riêng tư | Quyết định 13/12/2026: bản phát hành vẫn dùng Gemini Free cho embedding và dự phòng; consent + chính sách/Data safety nêu rõ Google có thể dùng nội dung để cải thiện sản phẩm [S21] |
 | R-06 | Một số sinh viên có thể dưới 18 tuổi | Bản đầu cho người từ 18; phục vụ người nhỏ hơn cần nghiên cứu nhà cung cấp và chính sách mới |
 | R-07 | Mã bản nháp không bảo đảm ghi lịch đúng một lần tuyệt đối | Nhật ký thao tác, trạng thái chưa rõ và kiểm lịch trước thử lại |
 | R-08 | Thư viện xác thực Expo còn thay đổi | Cố định phiên bản, thử sớm; thay bằng mã nền tảng nếu cần, không bỏ xác thực bản thật [S15] |
@@ -153,7 +153,7 @@ Các ngưỡng 1 job/bản cài, 5/ngày, 15 phút deadline, 3 lần thực thi,
 | R-24 | Có tài khoản không đồng nghĩa ai biết jobId cũng được đọc | Owner là userId đã xác thực, installationId chỉ phục vụ integrity/rate limit, kiểm từng endpoint và volume tệp riêng |
 | R-25 | Xóa app không tự gửi được xóa server | PendingRemoteDeletions tối thiểu khi offline, trạng thái trung thực và TTL; gỡ/cài lại không khôi phục quyền |
 | R-26 | TTL tệp không tự xóa checkpoint/provider files/bản sao lưu | Cleanup + quét đối soát, chặn read quá hạn, cảnh báo và hạn backup; không bảo đảm thu hồi bên thứ ba |
-| R-28 | Codex qua tài khoản ChatGPT không phải API có SLA; plan có hạn mức 5 giờ/tuần, token có thể hết hạn đúng lúc demo | POC tuần 1–2; checklist trước demo (đăng nhập lại, kiểm quota); đường lui `AI_PROVIDER=gemini`; không dùng cho phát hành public |
+| R-28 | Codex qua tài khoản ChatGPT không phải API có SLA; plan có hạn mức 5 giờ/tuần, token có thể hết hạn đúng lúc demo | POC tuần 1–2; checklist trước demo (đăng nhập lại, kiểm quota); đường lui `AI_PROVIDER=gemini`. Quyết định 13/12/2026: vẫn dùng cho bản phát hành, chủ dự án chấp nhận rủi ro khóa tài khoản |
 | R-27 | Một VPS không cách ly lỗi host | Process/container/resources riêng nhưng DB/Redis/storage/host vẫn là phụ thuộc chung; có diễn tập failure |
 
 ## Nguồn chính thức

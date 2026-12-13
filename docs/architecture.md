@@ -594,7 +594,7 @@ Trạng thái VPS ngày 13/12/2026: `AI_PROVIDER=codex`, `GEMINI_API_KEY` + `GEM
 - **Chỉ là model provider:** CodexAdapter gọi model, chuẩn hóa stream/tool-call về schema Lens. Không chạy Codex agent/CLI shell, sandbox hay tool của Codex trên server; không thêm worker thứ hai. Tool-call vẫn qua allowlist/schema Lens và user confirm.
 - **Lỗi và lượt dùng:** 429 hết lượt plan → cổng provider tạm dừng (dùng chung API + worker qua Redis), không retry vòng lặp; có consent thì chuyển một lần sang Gemini, không thì báo lỗi. Token chết → báo cần đăng nhập lại. Đường lui toàn hệ thống: đổi `AI_PROVIDER=gemini` rồi recreate backend + worker. Luồng này dựa trên cách Hermes làm, không phải API công khai có SLA.
 - **Embedding RAG:** Codex không có embedding, nên embedding luôn ở Gemini (`gemini-embedding-001` trên VPS) và ghi model/version, không đổi index ngầm khi đổi provider chat.
-- **Phạm vi:** cấu hình Codex chỉ cho buổi demo do nhóm vận hành. Nếu sau này phát hành store/public cho người ngoài, phải nghiên cứu lại provider (API trả phí hoặc Sign in with ChatGPT có OpenAI duyệt), không dùng tài khoản ChatGPT của nhóm cho người dùng công khai.
+- **Phạm vi:** Quyết định của chủ dự án ngày 13/12/2026: bản phát hành chính thức trên CH Play dùng nguyên cấu hình này và chấp nhận rủi ro tài khoản ChatGPT của nhóm bị giới hạn/khóa (điều khoản ChatGPT dành cho người dùng cá nhân). Đường lui khi tài khoản bị khóa: `AI_PROVIDER=gemini`; phương án bền vững là API trả phí (Gemini trả phí dùng lại GeminiAdapter, không cần sửa code).
 
 Gemini (dự phòng/embedding/local): model ID cấu hình server từ model stable có Free tier thực; API key chỉ server; không đưa private history, account, Calendar hoặc file cá nhân vào prompt/embedding/file upload.
 

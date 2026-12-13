@@ -14,8 +14,20 @@ Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ 
 - [ ] Chỉ định người chịu trách nhiệm thông tin chủ sở hữu, liên hệ, hỗ trợ, thanh toán và khóa ký.
 - [ ] Chốt mã ứng dụng và kiểm quyền sử dụng tên/biểu tượng; không sao chép thương hiệu ChatGPT.
 - [ ] Chốt đối tượng từ 18 tuổi và thị trường Việt Nam ban đầu theo điều khoản ChatGPT/OpenAI, [điều khoản Gemini](https://ai.google.dev/gemini-api/terms) và [khu vực hỗ trợ](https://ai.google.dev/gemini-api/docs/available-regions). Đánh dấu độ tuổi cửa hàng không thay điều kiện nhà cung cấp.
-- [ ] Demo giảng viên dùng Codex bằng tài khoản ChatGPT của nhóm chỉ trên server demo; bản phát hành store/public không dùng cấu hình này, phải chốt lại provider trước khi nộp.
-- [ ] Gemini Free (dự phòng chat + embedding RAG trên server demo, model chính local) chỉ nhận dữ liệu tổng hợp/demo; nếu muốn dùng Gemini cho dữ liệu thật phải duyệt bản trả phí, ngân sách, giới hạn cứng và người theo dõi.
+- [x] Provider cho bản phát hành đã chốt: xem [Quyết định provider](#quyết-định-provider-cho-bản-phát-hành).
+- [ ] Chính sách quyền riêng tư, màn consent và Data safety nêu đúng: nội dung gửi tới OpenAI (qua tài khoản ChatGPT của nhóm) và Google Gemini API bản miễn phí, Google có thể dùng nội dung bản miễn phí để cải thiện sản phẩm.
+
+### Quyết định provider cho bản phát hành
+
+Quyết định của chủ dự án ngày 13/12/2026: phát hành chính thức trên CH Play với nguyên cấu hình đang chạy — GPT qua Codex (tài khoản ChatGPT của nhóm, kiểu Hermes Agent) là model chính, Gemini Free qua API là dự phòng chat và embedding RAG. Chủ dự án chấp nhận rủi ro tài khoản ChatGPT bị giới hạn hoặc khóa (điều khoản ChatGPT dành cho người dùng cá nhân, không phải API phục vụ người dùng khác).
+
+Hệ quả và điều kiện đi kèm:
+
+- Khi tài khoản ChatGPT bị khóa hoặc hết lượt, toàn bộ chat/RAG/trích lịch dừng cho tới khi chuyển `AI_PROVIDER=gemini` ([runbook mục 5](runbook-su-co.md#5-hết-quota--tạm-dừng-provider-ai)). Lượt plan ChatGPT là của một người, nên giữ `AI_USER_CALLS_PER_DAY` và theo dõi bằng `quota-status.mjs`.
+- Không có SLA: không mô tả trên store là dịch vụ AI ổn định/liên tục.
+- Gemini Free: không bỏ được nghĩa vụ disclose. Consent, chính sách và Data safety phải ghi dữ liệu nào gửi tới Google và Google có thể dùng nó. Đối tượng 18+, thị trường Việt Nam; kiểm lại điều khoản Gemini API (khu vực được dùng bản miễn phí) vào ngày nộp.
+- Calendar cá nhân không gửi tới AI theo mặc định (giữ nguyên).
+- Phương án nâng cấp khi cần: Gemini trả phí (bật billing cho project đang cấp `GEMINI_API_KEY`, đổi `AI_PROVIDER=gemini`, không sửa code) hoặc adapter OpenAI API.
 - [ ] Dự trù Google Play, EAS, máy chủ, cơ sở dữ liệu và AI; kiểm phí khi đăng ký: [Google Play](https://support.google.com/googleplay/android-developer/answer/6112435?hl=en).
 
 ## Google Play
@@ -173,8 +185,8 @@ Chi tiết: [admin](product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules), [
 - [ ] AC-23 native thật: quyền đọc/ghi độc lập và auto-reset/revoke, source Google/Exchange/local đúng; intent cancel/no handler/đổi đích không saved giả, account/ID/work-profile/recurrence/all-day/unknown insert/reminder partial không mất/trùng event. Không sync adapter hoặc can thiệp OS sync.
 - [ ] AC-24 thiết bị yếu/trung/mạnh có số liệu time/RAM/pin/bytes/draft latency; lowMemory/thermal/saver thắng tier, không cloud ngầm. Không khẳng định emulator thay mọi OEM/thiết bị thật.
 - [ ] AC-25 UI “Tối đa 3 tệp • 25 MB/tệp” và quota/upload lock có thao tác remove/local; FE/BE bytes/count/MIME/stream/pixels/pages/cancel/disk + multi-device atomic reservation đúng. Chấp nhận tệp không đồng nghĩa đủ model context; không tải75MB vào RAM hoặc upload free trước eligibility.
-- [ ] AC-27 Codex chỉ cho demo giảng viên: 20 câu hỏi chuẩn chạy được với cả Gemini và Codex, có số đo so sánh; credential Codex không có trong repo/log/AAB; bản store không bật `AI_PROVIDER=codex`.
-- [ ] AC-26 Gemini Free chỉ demo dữ liệu tổng hợp/công khai phù hợp; không public production private Calendar/file/chat. Tuổi/khu vực/provider/model/quota/terms thật được chủ dự án duyệt. Dự phòng Gemini có consent đúng provider/payload; Codex và Gemini cùng hết lượt thì pause, không fallback safety/partial/index ngầm. Groq không dùng.
+- [ ] AC-27 Codex (dùng cả cho bản store theo quyết định 13/12/2026): 20 câu hỏi chuẩn chạy được với cả Gemini và Codex, có số đo so sánh; credential Codex không có trong repo/log/AAB; đường lui sang Gemini đã thử.
+- [ ] AC-26 Gemini Free dùng cho bản phát hành theo quyết định 13/12/2026: consent/chính sách/Data safety nêu rõ việc gửi và cách Google dùng dữ liệu bản miễn phí; không gửi Calendar cá nhân tới AI theo mặc định. Tuổi/khu vực/provider/model/quota/terms thật được chủ dự án duyệt. Dự phòng Gemini có consent đúng provider/payload; Codex và Gemini cùng hết lượt thì pause, không fallback safety/partial/index ngầm. Groq không dùng.
 - [ ] Privacy/Data safety mô tả lịch máy và transfer sang app Lịch/AI đúng flow, xét ngoại lệ user-initiated theo policy; không tự khai “không thu thập/chia sẻ” vì tên tính năng local. Provider file deletion/TTL48h không thay cleanup Lens24h; evidence cleanup không cam kết xóa provider safety logs trái điều khoản.
 
 
