@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { calendarCases, trialPlan, exportRun, scoreCalendar, summarizeTrials } from '../tam-calendar-acceptance.mjs';
+import { calendarCases, trialPlan, exportRun, scoreCalendar, summarizeTrials, polishPlan, exportPolish, scorePolish } from '../tam-calendar-acceptance.mjs';
 
 const build = 'synthetic-unit-fixture';
 async function fixture(t) {
@@ -123,4 +123,94 @@ test('CLI runs through a junction and returns incomplete/error statuses instead 
   assert.equal(incomplete.status, 1); assert.equal(JSON.parse(incomplete.stdout).pending, 20);
   assert.equal(run('export', output, build).status, 2);
   assert.equal(run('invalid', join(output, 'trials.json'), build).status, 2);
+});
+
+const apkSha256 = '1'.repeat(64);
+async function polishFixture(t) {
+  const { root, options } = await fixture(t);
+  const run = { version: 1, profile: 'calendar-polish', build, apkSha256, results: await Promise.all(polishPlan().map(async row => {
+    const proof = Buffer.from(`Synthetic validator proof only ${row.id}, not a live device observation`);
+    await writeFile(join(root, row.id + '.txt'), proof);
+    return { ...row, status: 'passed', build, apkSha256, environment: 'synthetic-validator-unit-fixture', observed: 'Validator input, not actual acceptance',
+      startedAt: '2026-12-13T01:00:00Z', endedAt: '2026-12-13T01:00:01Z', wrote: false, confirmed: false,
+      evidence: { path: row.id + '.txt', sha256: createHash('sha256').update(proof).digest('hex') } };
+  })) };
+  return { root, run, options: { ...options, apkSha256 } };
+}
+
+test('polish export starts12 pending cases, distinguishes proof types and preserves previous output', async t => {
+  const { root } = await polishFixture(t), target = join(root, 'polish');
+  await exportPolish(target, build, apkSha256);
+  const run = JSON.parse(await readFile(join(target, 'polish-results.json'), 'utf8'));
+  const result = await scorePolish(run, { root: target, build, apkSha256 });
+  assert.equal(result.planned, 12); assert.equal(result.pending, 12); assert.equal(result.executed, 0);
+  assert.equal(result.native.planned, 9); assert.equal(result.automated.planned, 3); assert.equal(result.acceptanceComplete, false);
+  const before = await readFile(join(target, 'polish-results.json'));
+  await assert.rejects(exportPolish(target, build, apkSha256), { code: 'EEXIST' });
+  assert.deepEqual(await readFile(join(target, 'polish-results.json')), before);
+  assert.equal(calendarCases().length, 20); assert.equal(trialPlan().length, 30);
+});
+
+test('polish validator keeps failed, blocked and pending out of successful acceptance without shrinking denominator', async t => {
+  const { run, options } = await polishFixture(t);
+  const complete = await scorePolish(run, options);
+  assert.equal(complete.acceptanceComplete, true); assert.equal(complete.native.passed, 9); assert.equal(complete.automated.passed, 3);
+  run.results[0].status = 'failed'; run.results[1].status = 'blocked'; run.results[2].status = 'pending';
+  const result = await scorePolish(run, options);
+  assert.equal(result.planned, 12); assert.equal(result.executed, 10); assert.equal(result.passed, 9);
+  assert.equal(result.failed, 1); assert.equal(result.blocked, 1); assert.equal(result.pending, 1); assert.equal(result.acceptanceComplete, false);
+});
+
+test('polish refuses missing/duplicate scenarios, mismatched proof kinds and build/APK identities', async t => {
+  const { run, options } = await polishFixture(t);
+  for (const change of [{ id: run.results[1].id }, { scenario: 'unrelated' }, { proofKind: 'automated' }, { build: 'another-build' }, { apkSha256: '2'.repeat(64) }, { status: 'executed' }]) {
+    const copy = structuredClone(run); Object.assign(copy.results[0], change);
+    await assert.rejects(scorePolish(copy, options));
+  }
+  await assert.rejects(scorePolish({ ...run, results: run.results.slice(1) }, options));
+  await assert.rejects(scorePolish({ ...run, apkSha256: '2'.repeat(64) }, options));
+  await assert.rejects(scorePolish({ ...run, version: 2 }, options));
+  await assert.rejects(scorePolish(run, { ...options, apkSha256: 'not-a-hash' }));
+});
+
+test('polish rejects changed/missing/reused evidence and identical proof copied to another filename', async t => {
+  const { run, options, root } = await polishFixture(t);
+  for (const evidence of [null, { path: 'missing', sha256: apkSha256 }, { ...run.results[0].evidence, sha256: apkSha256 }, run.results[1].evidence]) {
+    const copy = structuredClone(run); copy.results[0].evidence = evidence;
+    await assert.rejects(scorePolish(copy, options));
+  }
+  await writeFile(join(root, 'copied.txt'), await readFile(join(root, 'P02.txt')));
+  run.results[0].evidence = { path: 'copied.txt', sha256: run.results[1].evidence.sha256 };
+  await assert.rejects(scorePolish(run, options), /Duplicate polish evidence hash/);
+});
+
+test('polish resolves evidence paths before checking run containment, including directory junctions', async t => {
+  const { run, root, options } = await polishFixture(t), outside = await mkdtemp(join(tmpdir(), 'lens-polish-outside-'));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await writeFile(join(outside, 'proof.txt'), 'outside synthetic proof');
+  await symlink(outside, join(root, 'escape'), process.platform === 'win32' ? 'junction' : 'dir');
+  run.results[0].evidence = { path: 'escape/proof.txt', sha256: createHash('sha256').update('outside synthetic proof').digest('hex') };
+  await assert.rejects(scorePolish(run, options), /inside the run directory/);
+});
+
+test('polish rejects absent observation, invalid times and writes lacking confirmation', async t => {
+  const { run, options } = await polishFixture(t);
+  for (const change of [{ environment: '' }, { observed: '' }, { startedAt: 'today' }, { endedAt: run.results[0].startedAt },
+    { wrote: true, confirmed: false }, { wrote: null }, { confirmed: null }]) {
+    const copy = structuredClone(run); Object.assign(copy.results[0], change);
+    await assert.rejects(scorePolish(copy, options));
+  }
+});
+
+test('polish CLI distinguishes incomplete and malformed runs and leaves legacy trial route intact', async t => {
+  const { root, run } = await polishFixture(t), target = join(root, 'cli-polish');
+  const script = fileURLToPath(new URL('../tam-calendar-acceptance.mjs', import.meta.url));
+  const cli = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', windowsHide: true });
+  assert.equal(cli('polish-export', target, build, apkSha256).status, 0);
+  const file = join(target, 'polish-results.json');
+  const pending = cli('polish', file, build, apkSha256);
+  assert.equal(pending.status, 1); assert.equal(JSON.parse(pending.stdout).pending, 12);
+  assert.equal(cli('polish', file, build, 'bad-hash').status, 2);
+  await writeFile(file, JSON.stringify({ ...run, results: [] }));
+  assert.equal(cli('polish', file, build, apkSha256).status, 2);
 });

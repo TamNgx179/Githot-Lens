@@ -3,13 +3,21 @@ import { CalendarExportButton } from '../components/CalendarExportButton';
 import { ClayIllustration } from '../../../shared/components/ClayIllustration';
 import { glossyPrimary, surfaceDepth } from '../../../shared/components/surface-depth';
 import { ScreenHeader } from '../../../shared/components/ScreenHeader';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Keyboard, Pressable, ScrollView, View, useWindowDimensions, type TextInput as NativeTextInput } from 'react-native';
 import { Checkbox, ActivityIndicator, Switch, Text, useTheme } from 'react-native-paper';
 import { Button, TextInput } from '../../../shared/components/DepthControls';
 import { randomUUID } from 'expo-crypto';
 import { AppIcon } from '../../../shared/components/AppIcon';
+import { CalendarAgendaControls } from '../components/CalendarAgendaControls';
+import { CalendarOverlapNotice } from '../components/CalendarOverlapNotice';
+import { CalendarBatchResult, CalendarRecoveryNotice } from '../components/CalendarRecoveryNotice';
+import { batchRecovery } from '../model/calendar-recovery';
+import { queryAgenda, searchTitle } from '../model/agenda-query';
+import { draftOverlaps } from '../model/event-overlap';
 import { CalendarDialog } from '../components/CalendarDialog';
+import { CalendarDiscardConfirmation, CalendarFormDestination, CalendarFormSection } from '../components/CalendarFormContext';
+import { formDraftChanged, formDraftState } from '../model/form-draft-state';
 import { DeviceCalendarSelection } from '../components/DeviceCalendarSelection';
 import { CreateDestinations, type CreateTargets } from '../components/CreateDestinations';
 import { batchComplete } from '../model/device-create-batch';
@@ -81,6 +89,9 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
   const originCalendar = (event?: CalendarItem | null) => event?.deviceCalendar || (bindings.length === 1 ? bindings[0] : null);
   const formCalendar = editing ? originCalendar(editing) : draftCalendar;
   const [draft, setDraft] = useState<CalendarDraft>(initialDocument?.draft ?? { title: '', date: today, start: '09:00', end: '10:00' });
+  const initialForm = useRef<ReturnType<typeof formDraftState> | null>(null);
+  const prefilledForm = useRef(false), editorIdentity = useRef<string | null>(null);
+  const [discardConfirmation, setDiscardConfirmation] = useState(false);
   const [errors, setErrors] = useState<DraftErrors>({}), [requestId, setRequestId] = useState(initialDocument?.requestId ?? '');
   const explicitColor = useRef(false);
   const titleRef = useRef<NativeTextInput>(null), columns = weekColumns(Math.min(width, 720) - 24, fontScale);
@@ -117,6 +128,13 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
   const syncing = source === 'device' ? device.refreshing : calendar.refreshing;
   const creating = !editing;
   const formActive = Boolean(pane && ['form', 'color', 'date', 'endDate', 'start', 'end'].includes(pane));
+  const currentEditorIdentity = JSON.stringify([noticeOwner, source, source === 'google' ? [calendar.status?.calendarId, calendar.status?.generation] : device.ownerKey]);
+  useEffect(() => {
+    if (!editorIdentity.current || editorIdentity.current === currentEditorIdentity || saveRef.current || batchWritingRef.current) return;
+    initialForm.current = null; prefilledForm.current = false; editorIdentity.current = null;
+    setDiscardConfirmation(false); setPane(null); setEditing(null);
+    if (editorOnly) onEditorClose?.();
+  }, [currentEditorIdentity]);
   const catalogScope = `${requestId}:${device.ownerKey || ''}`;
   const catalogReady = catalogFor === catalogScope;
   const connected = source === 'device' ? Boolean(device.linked ?? bindings.length) : calendar.status?.status === 'connected' && Boolean(calendar.status.calendarId);
@@ -126,7 +144,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
   const pausedReview = useRef<CalendarEditorRequest | null>(null);
   const reviewOwner = useRef<string | null>(device.ownerKey || calendar.ownerKey ? noticeOwner : null);
   const switchingReview = useRef<CalendarEditorRequest | null>(null);
-  useEffect(() => { if (!editorOnly) setPane(null); setCreateTargets({}); setCreateOptions([]); setCatalogFor(''); saveRef.current = null; setSave(null); deleteInput.current = null; }, [device.ownerKey, calendar.ownerKey]);
+  useEffect(() => { if (!editorOnly) setPane(null); setDiscardConfirmation(false); initialForm.current = null; prefilledForm.current = false; editorIdentity.current = null; setCreateTargets({}); setCreateOptions([]); setCatalogFor(''); saveRef.current = null; setSave(null); deleteInput.current = null; }, [device.ownerKey, calendar.ownerKey]);
   useEffect(() => {
     if (!externalReview || externalReview === consumedReview.current || save || batchWriting) return;
     if (reviewOwner.current !== null && reviewOwner.current !== noticeOwner) {
@@ -155,6 +173,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
     // Apply after owner-reset effects, including first mount. Prefill only; save remains explicit.
     const request = 'source' in externalReview ? externalReview : parseCalendarDraftRequest({ version: externalReview.version, requestId: externalReview.requestId, draft: externalReview.draft });
     consumedReview.current = externalReview;
+    initialForm.current = formDraftState(request.draft, {}); prefilledForm.current = true; editorIdentity.current = currentEditorIdentity; setDiscardConfirmation(false);
     setEditing(null); setMutationScope(undefined); setRepeatExpanded(false); setDraftCalendar(null); setCreateTargets({}); setErrors({}); setRequestId(request.requestId);
     setSelected(request.draft.date || today); setDraft({ ...request.draft }); explicitColor.current = false; setPane('form');
     onReviewConsumed?.();
@@ -197,14 +216,35 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
   useEffect(() => {
     if (!creating || !formActive || paletteLoading || paletteError || readyPalette !== paletteScope || explicitColor.current || save) return;
     const key = defaultSourceBlue(colors)?.key || null;
+    if (initialForm.current) initialForm.current = { ...initialForm.current, color: key };
     setDraft(previous => previous.colorKey === key ? previous : { ...previous, colorKey: key });
   }, [creating, formActive, paletteLoading, paletteError, readyPalette, paletteScope, colors, save]);
   const createColorReady = !creating || !paletteLoading && !paletteError && readyPalette === paletteScope && Boolean(draft.colorKey && colors.some(color => color.key === draft.colorKey));
-  const days = weekDates(selected), agenda = (source === 'device' ? device.events : calendar.events).filter(event => event.allDay ? event.date <= selected && event.endDate > selected : event.date <= selected && (event.endDate > selected || event.endDate === selected && event.end > '00:00' || event.date === selected))
-    .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start.localeCompare(b.start));
+  const days = weekDates(selected), viewedRange = calendarRange(selected);
+  const discoveryScope = JSON.stringify([noticeOwner, source, activeZone, source === 'google' ? [calendar.status?.calendarId, calendar.status?.generation] : [device.viewMode, bindings.map(item => [item.id, item.identity]).sort()]]);
+  const [discoveryView, setDiscoveryView] = useState({ scope: discoveryScope, query: '' });
+  const query = discoveryView.scope === discoveryScope ? discoveryView.query : '';
+  const [visibleCount, setVisibleCount] = useState(20);
+  useEffect(() => { setDiscoveryView(previous => previous.scope === discoveryScope ? previous : { scope: discoveryScope, query: '' }); }, [discoveryScope]);
+  useEffect(() => { setVisibleCount(20); }, [query, discoveryScope, selected]);
+  const sourceEvents = source === 'device' ? device.discoveryEvents ?? device.events : calendar.discoveryEvents ?? calendar.events;
+  const discoveryReady = source === 'device' ? device.discoveryReady ?? !!updatedAt : calendar.discoveryReady ?? !!updatedAt;
+  const agenda = useMemo(() => queryAgenda(sourceEvents, selected, query), [sourceEvents, selected, query]);
+  const searching = !!searchTitle(query);
+  const hasDraftTitle = !!draft.title.trim();
+  const overlap = useMemo(() => formActive && activeZone && hasDraftTitle ? draftOverlaps({ ...draft, title: 'draft' }, sourceEvents, activeZone, editing) : { invalid: true, items: [] },
+    [formActive, activeZone, hasDraftTitle, draft.date, draft.endDate, draft.start, draft.end, draft.allDay, sourceEvents, editing]);
+  const sourceWindow = source === 'google' ? calendar.status?.syncJob?.window : viewedRange;
+  const overlapLimited = !discoveryReady || syncing || quotaPaused || !!activeError || !!syncCode || !!device.readErrors?.length && source === 'device'
+    || !sourceWindow || sourceWindow.startDate > draft.date || sourceWindow.endDate <= (draft.endDate || draft.date)
+    || draft.date < viewedRange.startDate || (draft.endDate || draft.date) >= viewedRange.endDate
+    || source === 'device' && (editing ? !sourceEvents.some(event => event.deviceCalendar?.id === formCalendar?.id && event.deviceCalendar?.identity === formCalendar?.identity)
+      : targets.some(item => !bindings.some(binding => binding.id === item.id && binding.identity === item.identity)));
+
   useEffect(() => { if (connected) void loadColors(); }, [connected, source, device.binding?.id, calendar.status?.calendarId, calendar.status?.generation]);
   const awaitingSource = !sourceReady || (source === 'device' ? !device.restored : !calendar.status);
-  const loadingCalendar = awaitingSource ? !syncCode && !activeError : source === 'device' && connected && !updatedAt && !activeError;
+  const waitingDiscovery = connected && (source === 'device' ? device.discoveryReady === false : calendar.discoveryReady === false);
+  const loadingCalendar = awaitingSource || waitingDiscovery ? !syncCode && !activeError : source === 'device' && connected && !updatedAt && !activeError;
   const linked = source === 'device' ? Boolean(device.linked ?? bindings.length) : Boolean(calendar.status && calendar.status.status !== 'disconnected');
   const googleLabel = calendar.status?.accountEmail || (calendar.status?.calendarId?.includes('@') && !calendar.status.calendarId.endsWith('@group.calendar.google.com') ? calendar.status.calendarId : 'Google Calendar');
   const sourceLabel = source === 'device' ? t('Device calendar', 'Lịch trên máy') : googleLabel;
@@ -218,20 +258,27 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
     quotaPaused ? t('Sync paused', 'Tạm dừng đồng bộ') : syncCode || activeError ? t('Not updated', 'Chưa cập nhật được') :
     !connected ? t('Choose a calendar', 'Chọn lịch để sử dụng') : updatedAt ? `${t('Updated', 'Đã cập nhật')} ${new Date(updatedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}` : t('Waiting for first update', 'Đang chờ cập nhật lần đầu');
   const compactDateLabel = width / fontScale < 315;
-  const close = () => {
+  const compactForm = width / fontScale < 300;
+  const closeEditor = (discard = false) => {
     if (googleWorking.current) return;
     if (batchWritingRef.current) return;
     if (scopeLoading) return;
     if (saveRef.current?.phase === 'saving') return;
+    if (!discard && pane === 'form' && !saveRef.current && initialForm.current &&
+      (prefilledForm.current || formDraftChanged(initialForm.current, formDraftState(draft, createTargets), explicitColor.current))) {
+      Keyboard.dismiss(); setDiscardConfirmation(true); return;
+    }
     if (pane === 'delete' && saveRef.current?.phase === 'recover' && (source === 'device' || ['failed', 'cancelled'].includes(calendar.operation?.state || ''))) {
       saveRef.current = null; setSave(null); deleteInput.current = null;
     }
     Keyboard.dismiss();
+    setDiscardConfirmation(false);
     if (externalReview && externalReview !== consumedReview.current) pausedReview.current = externalReview;
     if (editorOnly && reviewSourceUsable && pane && !['form', 'batch', 'batchDiscard'].includes(pane)) { setPane('form'); return; }
     setPane(null);
     if (editorOnly) onEditorClose?.();
   };
+  const close = () => closeEditor();
   const finishConnection = () => {
     if (externalReview && setupReview.current === externalReview) {
       pausedReview.current = null;
@@ -240,6 +287,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
   };
   const finishSave = () => {
     const completed = saveRef.current;
+    initialForm.current = null; prefilledForm.current = false; editorIdentity.current = null; setDiscardConfirmation(false);
     saveRef.current = null; setSave(null); deleteInput.current = null; setPane(previous => previous === 'form' || previous === 'delete' ? null : previous);
     if (completed?.kind === 'create') onCreated?.(draft.date);
     if (completed?.kind) feedback.show(completed.kind === 'delete' ? t('Event deleted.', 'Đã xóa sự kiện.') : completed.kind === 'edit' ? t('Event updated.', 'Đã cập nhật sự kiện.') : t('Event created.', 'Đã tạo sự kiện.'));
@@ -352,9 +400,11 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
     }
     Keyboard.dismiss(); setSave(null); saveRef.current = null; setMutationScope(scope); setEditing(event || null); setDraftCalendar(event ? originCalendar(event) : device.binding); setRequestId(randomUUID()); setErrors({});
     explicitColor.current = false; setReadyPalette('');
-    setCreateTargets(!event && device.binding?.writable ? { [accountKey(device.binding)]: device.binding } : {});
-    setDraft(event ? { title: event.title, date: event.date, endDate: event.allDay ? nextCalendarDate(event.endDate, -1) : event.endDate, start: event.allDay ? '09:00' : event.start, end: event.allDay ? '10:00' : event.end,
-      allDay: event.allDay, ...(scope !== 'instance' ? { recurrence: event.recurrence || null } : {}), ...(event.colorEditable === false || source === 'device' && !event.colorKey ? {} : { colorKey: event.colorKey || null }) } : { title: '', date: selected, endDate: selected, start: '09:00', end: '10:00', allDay: false, recurrence: null, colorKey: null }); setPane('form');
+    const nextTargets = !event && device.binding?.writable ? { [accountKey(device.binding)]: device.binding } : {};
+    const nextDraft: CalendarDraft = event ? { title: event.title, date: event.date, endDate: event.allDay ? nextCalendarDate(event.endDate, -1) : event.endDate, start: event.allDay ? '09:00' : event.start, end: event.allDay ? '10:00' : event.end,
+      allDay: event.allDay, reminderMinutes: event.reminderMinutes, ...(scope !== 'instance' ? { recurrence: event.recurrence || null } : {}), ...(event.colorEditable === false || source === 'device' && !event.colorKey ? {} : { colorKey: event.colorKey || null }) } : { title: '', date: selected, endDate: selected, start: '09:00', end: '10:00', allDay: false, recurrence: null, colorKey: null };
+    initialForm.current = formDraftState(nextDraft, nextTargets); prefilledForm.current = false; editorIdentity.current = currentEditorIdentity; setDiscardConfirmation(false);
+    setCreateTargets(nextTargets); setDraft(nextDraft); setPane('form');
   };
   const chooseScope = async (scope: 'instance' | 'series') => {
     if (!detail || scopeLoading) return;
@@ -473,6 +523,15 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
     </> : <><ColorPicker colors={colors} value={draft.colorKey} loading={paletteLoading} error={paletteError} onRetry={() => void loadColors()} onCancel={() => setPane('form')} onConfirm={colorKey => { explicitColor.current = true; setDraft(previous => ({ ...previous, colorKey })); setPane('form'); }} />
       {creating && source === 'device' && !paletteLoading && !colors.length && <Button onPress={() => setPane('form')}>{t('Choose compatible accounts', 'Chọn lại tài khoản phù hợp')}</Button>}</>}
   </> : undefined;
+  const formSaveDisabled = busy || !connected || !createColorReady || source === 'device' &&
+    (editing ? !formCalendar?.writable : !catalogReady || catalogLoading || catalogError || !device.batchRestored || !targets.length ||
+      targets.length !== Object.keys(createTargets).length || targets.some(item => !createOptions.some(option => option.id === item.id && option.identity === item.identity && option.writable)));
+  const formActions = <>
+    <Button style={compactForm ? { width: '100%' } : { flexGrow: 1, flexBasis: 80 }} contentStyle={{ minHeight: 48 }} onPress={close}>{t('Cancel', 'Hủy')}</Button>
+    {!save && <Button mode="contained" style={compactForm ? { width: '100%' } : { flexGrow: 2, flexBasis: 160 }} disabled={formSaveDisabled}
+      accessibilityLabel={editing ? t('Confirm changes', 'Xác nhận thay đổi') : t('Confirm and create', 'Xác nhận tạo lịch')}
+      contentStyle={{ minHeight: 48 }} onPress={() => void submit()}>{editing ? t('Save changes', 'Lưu thay đổi') : t('Create event', 'Tạo lịch')}</Button>}
+  </>;
   return <>
     {!editorOnly && <>
     <ScreenHeader title={t('Calendar', 'Lịch')} />
@@ -512,12 +571,9 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
         </View>
         {quotaPaused && <Text style={{ color: muted, fontSize: 12 }}>{retryAt > 0 ? `${t('Next check after', 'Có thể thử lại sau')} ${new Date(retryAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : t('Waiting for the service limit to reset.', 'Đang chờ hạn mức dịch vụ được khôi phục.')}</Text>}
       </View>}
-      {source === 'google' && calendar.operation && calendar.operation.state !== 'done' && !saving && <View style={{ ...surfaceDepth(theme.dark, 'card'), padding: 12, gap: 4, borderRadius: 12, backgroundColor: theme.colors.primaryContainer }}>
-        <Text accessibilityLiveRegion="polite">{calendar.operation.state === 'done' ? t('Saved to Google Calendar.', 'Đã lưu vào Google Calendar.') :
-          calendar.operation.state === 'cancelled' ? t('The change was cancelled. Review your calendar before trying again.', 'Thay đổi đã được hủy. Kiểm tra lịch trước khi thử lại.') :
-          ['failed', 'paused'].includes(calendar.operation.state) ? message(calendar.operation.error || 'CALENDAR_UNAVAILABLE') : t('Checking your confirmed change…', 'Đang kiểm tra thay đổi đã xác nhận…')}</Text>
-        {calendar.operation.state !== 'done' && <Button compact onPress={() => void calendar.retryOperation()}>{t('Check status', 'Kiểm tra trạng thái')}</Button>}
-      </View>}
+      {source === 'google' && calendar.operation && !saving && pane === null && <CalendarRecoveryNotice key={calendar.operation.clientRequestId}
+        operation={calendar.operation} busy={busy} detail={calendar.operation.error ? message(calendar.operation.error) : undefined}
+        onCheck={() => calendar.retryOperation()} onReconnect={() => setPane('sources')} />}
       <View style={{ ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.surface, borderRadius: 26, paddingVertical: 10, gap: 6 }}>
         <View style={{ marginHorizontal: 8, flexDirection: 'row', alignItems: 'center' }}>
           <Pressable accessibilityRole="button" accessibilityLabel={t('Jump to date', 'Chọn ngày để xem lịch')} accessibilityHint={t('Open month and year picker', 'Mở lịch để chọn ngày, tháng và năm')}
@@ -549,6 +605,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
         </View>
       </View>
       <View style={{ ...surfaceDepth(theme.dark, 'card'), padding: 10, gap: 8, borderRadius: 18, backgroundColor: theme.colors.surface }}>
+      {connected && <CalendarAgendaControls query={query} onQuery={value => setDiscoveryView({ scope: discoveryScope, query: value })} />}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Text accessibilityRole="header" style={{ flex: 1, fontSize: 15, lineHeight: 22, fontWeight: '700' }}>{formatted(selected, { weekday: 'short', day: 'numeric', month: 'short' })}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel={t('Refresh calendar', 'Làm mới lịch')} accessibilityState={{ disabled: Boolean(awaitingSource || syncing || busy || refreshLocked) }} disabled={Boolean(awaitingSource || syncing || busy || refreshLocked)}
           style={{ ...(!awaitingSource && !syncing && !busy && !refreshLocked ? surfaceDepth(theme.dark, 'control') : {}), minHeight: 48, borderRadius: 10, paddingHorizontal: 12, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: awaitingSource || syncing || busy || refreshLocked ? theme.colors.surfaceDisabled : theme.dark ? theme.colors.primary : glossyPrimary }}
@@ -559,8 +616,10 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
         <Text style={{ fontSize: 12, color: muted }}>{t('Updating events…', 'Đang cập nhật lịch…')}</Text>
       </View>}
       {source === 'device' && device.readErrors?.map(failure => <Text key={failure.calendar.id} style={{ color: theme.colors.error, fontSize: 12 }}>{calendarLabel(failure.calendar)}: {message(failure.code)}</Text>)}
-      {agenda.map(event => <Pressable key={event.id} accessibilityRole="button" accessibilityLabel={`${event.title}, ${event.allDay ? t('All day', 'Cả ngày') : event.start}, ${t('View details', 'Xem chi tiết')}`}
-        onPress={() => { setDetail(event); setPane('detail'); }} style={({ pressed }) => ({ ...surfaceDepth(theme.dark, 'card'), padding: 12, gap: 4, minHeight: 64, borderRadius: 12,
+      {searching && <Text accessibilityLiveRegion="polite" variant="bodySmall" style={{ color: muted }}>{t(`${agenda.length} loaded results`, `${agenda.length} kết quả đã tải`)}</Text>}
+      {agenda.slice(0, visibleCount).map(event => <View key={event.id} style={{ gap: 6 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${event.title}, ${event.allDay ? t('All day', 'Cả ngày') : event.start}, ${t('View details', 'Xem chi tiết')}`}
+        onPress={() => { Keyboard.dismiss(); setDetail(event); setPane('detail'); }} style={({ pressed }) => ({ ...surfaceDepth(theme.dark, 'card'), padding: 12, gap: 4, minHeight: 64, borderRadius: 12,
           borderWidth: 1, borderLeftWidth: 4, borderColor: theme.colors.outlineVariant, ...eventCardAppearance(event.color || (source === 'google' ? colors.find(color => color.key === event.colorKey)?.color : undefined), theme.colors.surface, theme.colors.outlineVariant), opacity: pressed ? .75 : 1 })}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Text style={{ flex: 1, color: primary, fontSize: 13, lineHeight: 19, fontWeight: '600' }}>{event.allDay ? t('All day', 'Cả ngày') : `${event.start} – ${event.end}`}</Text>
@@ -570,11 +629,13 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
         {source === 'device' && event.deviceCalendar && <Text style={{ color: muted, fontSize: 12 }}>{calendarLabel(event.deviceCalendar, bindings)}</Text>}
         {Boolean(event.location) && <Text style={{ color: muted, fontSize: 12, lineHeight: 18 }} numberOfLines={1}>{event.location}</Text>}
         {event.recurringEventId && <Text style={{ color: muted, fontSize: 12 }}>{t('Repeating event', 'Sự kiện lặp lại')}</Text>}
-      </Pressable>)}
+      </Pressable></View>)}
+      {agenda.length > visibleCount && <Button mode="outlined" onPress={() => setVisibleCount(count => count + 20)}>{t('Show more events', 'Xem thêm sự kiện')}</Button>}
       {loadingCalendar && <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', color: muted, paddingVertical: 12 }}>{t('Loading calendar…', 'Đang tải lịch…')}</Text>}
       {!awaitingSource && !loadingCalendar && !agenda.length && <View style={{ paddingVertical: 16, gap: 8, alignItems: 'center' }}>
         <ClayIllustration kind="calendar" size={96} />
-        <Text style={{ textAlign: 'center', color: muted }}>{connected ? t('No events loaded', 'Chưa có công việc trong ngày này') : t('Choose a calendar to get started', 'Chọn lịch để bắt đầu')}</Text>
+        <Text style={{ textAlign: 'center', color: muted }}>{connected ? searching ? t('No matching events in this day', 'Không tìm thấy sự kiện trong ngày này') : t('No events loaded', 'Chưa có công việc trong ngày này') : t('Choose a calendar to get started', 'Chọn lịch để bắt đầu')}</Text>
+        {searching && <Button onPress={() => setDiscoveryView({ scope: discoveryScope, query: '' })}>{t('Clear search', 'Xóa tìm kiếm')}</Button>}
       </View>}
       {connected && source === 'device' && !bindings.some(item => item.writable) && <Text style={{ color: muted, textAlign: 'center', fontSize: 12 }}>{t('Read-only calendar', 'Lịch chỉ xem')}</Text>}
       {connected && <Pressable accessibilityRole="button" accessibilityLabel={t('Create task', 'Tạo công việc')}
@@ -595,10 +656,12 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
       </View>
     </ScrollView>
     </>}
-    {pane && <CalendarDialog overlay={colorOverlay} onOverlayClose={() => setPane('form')} revealBottom={pane === 'form' && repeatExpanded} savingLabel={batchWriting ? t('Saving copies to selected accounts…', 'Đang lưu vào các tài khoản đã chọn…') : saving ? save.kind === 'delete' ? t('Deleting event…', 'Đang xóa sự kiện…') : save.source === 'google' ? t('Saving to Google Calendar…', 'Đang lưu vào Google Calendar…') : t('Saving to device calendar…', 'Đang lưu vào lịch trên máy…') : undefined}
-      onClose={() => { if (!confirming) { if (['date', 'endDate', 'start', 'end', 'color'].includes(pane)) setPane('form'); else close(); } }} actions={pane === 'detail' ? <>
-      {detail?.editable && <Button mode="contained-tonal" style={{ flex: 1, minWidth: 120 }} icon="pencil-outline" contentStyle={{ minHeight: 48 }} onPress={() => { if (detail.recurringEventId) { setScopeAction('edit'); setScopeError(false); setPane('scope'); } else openDraft(detail); }}>{t('Edit', 'Chỉnh sửa')}</Button>}
-      {detail?.editable && detail.etag && <Button mode="contained" buttonColor={theme.colors.error} textColor={theme.colors.onError} style={{ flex: 1, minWidth: 140 }} disabled={busy || Boolean(save && save.kind !== 'delete')} icon="delete-outline" contentStyle={{ minHeight: 48 }} onPress={() => { if (!save) deleteInput.current = null; setMutationScope(undefined); if (detail.recurringEventId) { setScopeAction('delete'); setScopeError(false); setPane('scope'); } else setPane('delete'); }}>{t('Delete event', 'Xóa sự kiện')}</Button>}
+    {pane && <CalendarDialog overlay={colorOverlay} onOverlayClose={() => setPane('form')}
+      confirmation={discardConfirmation ? <CalendarDiscardConfirmation onContinue={() => setDiscardConfirmation(false)} onDiscard={() => closeEditor(true)} /> : undefined}
+      onContinueEditing={() => setDiscardConfirmation(false)} revealBottom={pane === 'form' && repeatExpanded} savingLabel={batchWriting ? t('Saving copies to selected accounts…', 'Đang lưu vào các tài khoản đã chọn…') : saving ? save.kind === 'delete' ? t('Deleting event…', 'Đang xóa sự kiện…') : save.source === 'google' ? t('Saving to Google Calendar…', 'Đang lưu vào Google Calendar…') : t('Saving to device calendar…', 'Đang lưu vào lịch trên máy…') : undefined}
+      onClose={() => { if (!confirming) { if (['date', 'endDate', 'start', 'end', 'color'].includes(pane)) setPane('form'); else close(); } }} actions={pane === 'form' || pane === 'color' ? formActions : pane === 'detail' ? <>
+      {detail?.editable && <Button mode="contained-tonal" style={compactForm ? { width: '100%' } : { flex: 1, minWidth: 120 }} icon="pencil-outline" contentStyle={{ minHeight: 48 }} onPress={() => { if (detail.recurringEventId) { setScopeAction('edit'); setScopeError(false); setPane('scope'); } else openDraft(detail); }}>{t('Edit', 'Chỉnh sửa')}</Button>}
+      {detail?.editable && detail.etag && <Button mode="contained" buttonColor={theme.colors.error} textColor={theme.colors.onError} style={compactForm ? { width: '100%' } : { flex: 1, minWidth: 140 }} disabled={busy || Boolean(save && save.kind !== 'delete')} icon="delete-outline" contentStyle={{ minHeight: 48 }} onPress={() => { if (!save) deleteInput.current = null; setMutationScope(undefined); if (detail.recurringEventId) { setScopeAction('delete'); setScopeError(false); setPane('scope'); } else setPane('delete'); }}>{t('Delete event', 'Xóa sự kiện')}</Button>}
     </> : ['sources', 'add', 'manage'].includes(pane) ? <Button mode="contained" disabled={confirming} contentStyle={{ minHeight: 48 }} onPress={close}>{t('Close', 'Đóng')}</Button> : undefined}>
       {pane === 'jump' && <DatePicker value={selected} onCancel={close} onConfirm={date => { setSelected(date); close(); }} />}
       {pane === 'scope' && detail && <RecurringScopePicker deleting={scopeAction === 'delete'} title={detail.title}
@@ -611,11 +674,13 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
         <Text>{detail?.title}</Text>
         {mutationScope && <Text style={{ fontWeight: '700' }}>{mutationScope === 'series' ? t('Delete the entire series', 'Xóa toàn bộ chuỗi lặp') : t('Delete only this occurrence', 'Chỉ xóa lần xuất hiện này')}</Text>}
         <Text style={{ color: muted }}>{t('This event will also be deleted from', 'Sự kiện cũng sẽ bị xóa khỏi')} {source === 'device' ? `${t('Device calendar', 'Lịch trên máy')} - ${originCalendar(detail) ? calendarLabel(originCalendar(detail)!, bindings) : ''}` : `Google Calendar · ${googleLabel}`}.</Text>
-        {save?.phase === 'recover' && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{message(save.error || 'CALENDAR_UNKNOWN_RESULT')}</Text>}
+        {save?.phase === 'recover' && <CalendarRecoveryNotice key={save.id}
+          operation={source === 'google' && calendar.operation?.clientRequestId === save.id ? calendar.operation : { state: 'unknown', error: save.error || null, retryAt: null }}
+          busy={busy} detail={message(save.error || 'CALENDAR_UNKNOWN_RESULT')}
+          onCheck={source === 'google' ? () => calendar.retryOperation() : () => removeEvent()} onReconnect={source === 'google' ? () => setPane('sources') : undefined} /> }
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
           <Button mode="contained-tonal" onPress={close}>{t('Cancel', 'Hủy')}</Button>
           {!save && <Button mode="contained" buttonColor={theme.colors.error} disabled={busy} onPress={() => void removeEvent()}>{t('Confirm delete', 'Xác nhận xóa')}</Button>}
-          {save?.phase === 'recover' && <Button disabled={busy} mode="contained" onPress={() => { if (source === 'google') void calendar.retryOperation(); else void removeEvent(); }}>{t('Check status', 'Kiểm tra trạng thái')}</Button>}
         </View>
       </>}
       {pane === 'add' && <>
@@ -716,14 +781,16 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
       {pane === 'batch' && <>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Text variant="titleLarge" accessibilityRole="header" style={{ flex: 1, fontWeight: '700' }}>{t('Creation results', 'Kết quả tạo lịch')}</Text>{iconButton('close', t('Close', 'Đóng'), close, batchWriting)}</View>
         <Text>{device.createBatch?.children[0]?.input.title || draft.title}</Text>
-        {device.createBatch?.children.map(child => <View key={child.input.clientRequestId} style={{ ...surfaceDepth(theme.dark, 'card'), padding: 12, gap: 4, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>
-          <Text style={{ fontWeight: '600' }}>{calendarLabel(child.calendar, bindings)}</Text>
-          <Text>{child.input.date} · {child.input.allDay ? t('All day', 'Cả ngày') : `${child.input.start} – ${child.input.end}`} · {child.input.timezone}</Text>
-          <Text accessibilityLiveRegion="polite" style={{ color: child.state === 'failed' || child.state === 'unknown' || child.state === 'sending' && !batchWriting ? theme.colors.error : muted }}>{child.state === 'done' ? (child.reminderUnconfirmed ? reminderWarning : t('Saved', 'Đã lưu')) : child.state === 'sending' && batchWriting ? t('Saving…', 'Đang lưu…') : child.state === 'unknown' || child.state === 'sending' ? t('Not confirmed. Check the source calendar; this copy will not be created again automatically.', 'Chưa xác nhận. Kiểm tra lịch nguồn; bản này sẽ không tự tạo lại.') : child.state === 'failed' ? message(child.error || 'DEVICE_CALENDAR_UNAVAILABLE') : t('Not sent yet', 'Chưa gửi')}</Text>
-        </View>)}
+        {device.createBatch?.children[0] && <Text variant="bodySmall" style={{ color: muted }}>{device.createBatch.children[0].input.date}{'  '}
+          {device.createBatch.children[0].input.allDay ? t('All day', 'Cả ngày') : `${device.createBatch.children[0].input.start} – ${device.createBatch.children[0].input.end}`}</Text>}
+        {!!device.createBatch?.children.length && <Text accessibilityLiveRegion="polite" variant="labelLarge">{t(
+          `${batchRecovery(device.createBatch).saved}/${batchRecovery(device.createBatch).total} saved`,
+          `Đã lưu ${batchRecovery(device.createBatch).saved}/${batchRecovery(device.createBatch).total}`)}</Text>}
+        {device.createBatch?.children.map(child => <CalendarBatchResult key={child.input.clientRequestId} child={child}
+          destination={calendarLabel(child.calendar, bindings)} writing={batchWriting} error={child.error ? message(child.error) : undefined} />)}
         {device.error && <Text style={{ color: theme.colors.error }}>{message(device.error)}</Text>}
-        {!batchWriting && device.createBatch && !batchComplete(device.createBatch) && <>
-          <Button mode="contained" disabled={busy} onPress={async () => { if (batchWritingRef.current) return; const before = device.createBatch?.children.filter(item => item.state === 'done').length || 0, ticket = flowEpoch.current.value; batchWritingRef.current = true; setBatchWriting(true); try { const result = await device.createCopies(); if (screenAlive.current && ticket === flowEpoch.current.value && result) batchNotice(result, before); } finally { batchWritingRef.current = false; if (screenAlive.current) setBatchWriting(false); } }}>{t('Continue / check results', 'Tiếp tục / kiểm tra kết quả')}</Button>
+        {!batchWriting && device.createBatch && !!batchRecovery(device.createBatch).action && <>
+          <Button mode="contained" disabled={busy} onPress={async () => { if (batchWritingRef.current) return; const before = device.createBatch?.children.filter(item => item.state === 'done').length || 0, ticket = flowEpoch.current.value; batchWritingRef.current = true; setBatchWriting(true); try { const result = await device.createCopies(); if (screenAlive.current && ticket === flowEpoch.current.value && result) batchNotice(result, before); } finally { batchWritingRef.current = false; if (screenAlive.current) setBatchWriting(false); } }}>{batchRecovery(device.createBatch).action === 'continue' ? t('Continue saving', 'Tiếp tục lưu') : t('Check results', 'Kiểm tra kết quả')}</Button>
           <Button disabled={busy} onPress={() => setPane('batchDiscard')}>{t('Finish after reviewing source calendars', 'Kết thúc sau khi kiểm tra lịch nguồn')}</Button>
         </>}
         {!batchWriting && (!device.createBatch || batchComplete(device.createBatch)) && <Button mode="contained" onPress={() => device.createBatch ? close() : setPane('form')}>{device.createBatch ? t('Done', 'Hoàn tất') : t('Back to form', 'Quay lại form')}</Button>}
@@ -736,18 +803,17 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
       </>}
       {(pane === 'form' || pane === 'color') && <>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Text variant="titleLarge" style={{ flex: 1, fontWeight: '700' }}>{editing ? t('Edit event', 'Sửa sự kiện') : t('Create event', 'Tạo sự kiện')}</Text>{iconButton('close', t('Close', 'Đóng'), close, Boolean(save))}</View>
-        <Text style={{ color: muted, fontSize: 12 }}>{t('App time zone', 'Múi giờ của Lens')}: {activeZone || t('Check Settings', 'Kiểm tra phần Cài đặt')}{editing?.series && editing.eventTimezone !== activeZone ? `\n${t('Series time zone', 'Múi giờ của chuỗi')}: ${editing.eventTimezone}` : ''}</Text>
         {editorOnly && <Button mode="outlined" icon="calendar-outline" onPress={() => setPane(linked ? 'manage' : 'add')} disabled={Boolean(save)}>
           {linked ? sourceLabel : t('Choose calendar', 'Chọn lịch')}
         </Button>}
-        {source === 'device' && <View style={{ gap: 4 }}>
-          <Text style={{ fontSize: 12, color: muted }}>{editing ? t('Event calendar', 'Lịch của sự kiện') : t('Save to calendar', 'Lưu vào lịch')}</Text>
+        {source === 'google' && <CalendarFormDestination source="google" title={calendar.status?.calendarName || 'Google Calendar'} subtitle={calendar.status?.accountEmail || undefined} />}
+        {source === 'device' && <CalendarFormDestination source="device" title={editing ? t('Event calendar', 'Lịch của sự kiện') : t('Save to calendar', 'Lưu vào lịch')}>
           {editing ? <Text>{formCalendar ? calendarLabel(formCalendar, bindings) : t('Calendar unavailable', 'Lịch không còn khả dụng')}</Text> : <>
             <CreateDestinations options={createOptions} selected={createTargets} disabled={Boolean(save) || !catalogReady || catalogLoading || catalogError} onChange={value => { explicitColor.current = false; setReadyPalette(''); setCreateTargets(value); setDraft(previous => ({ ...previous, colorKey: null })); }} />
             {catalogLoading && <Text accessibilityLiveRegion="polite">{t('Loading device accounts…', 'Đang tải tài khoản trên máy…')}</Text>}
             {catalogError && <Text>{t('Could not load device calendars. Check Calendar permission and reopen this form.', 'Chưa tải được lịch trên máy. Kiểm tra quyền Lịch rồi mở lại biểu mẫu.')}</Text>}
           </>}
-        </View>}
+        </CalendarFormDestination>}
         {mutationScope && <Text style={{ fontWeight: '600' }}>{mutationScope === 'series' ? t('Changes apply to the entire series', 'Thay đổi áp dụng cho cả chuỗi') : t('Changes apply only to this occurrence', 'Chỉ thay đổi lần xuất hiện này')}</Text>}
         <View style={{ gap: 4 }}><Text>{t('Title', 'Tiêu đề')}</Text>
           <View style={{ position: 'relative' }}><TextInput ref={titleRef} mode="outlined" dense multiline submitBehavior="newline" value={draft.title} editable={!save} keyboardType="default" autoCapitalize="sentences" accessibilityLabel={t('Title', 'Tiêu đề')} placeholder={t('For example: Project discussion', 'Ví dụ: Trao đổi dự án')}
@@ -760,22 +826,27 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
           </View>
           {errors.title && <Text style={{ color: theme.colors.error }}>{fieldError(errors.title)}</Text>}
         </View>
+        <CalendarFormSection icon="clock-outline" title={t('Date and time', 'Ngày và giờ')}>
+        <Text variant="bodySmall" style={{ color: muted }}>{activeZone || t('Check Settings', 'Kiểm tra phần Cài đặt')}{editing?.series && editing.eventTimezone !== activeZone ? `\n${t('Series time zone', 'Múi giờ của chuỗi')}: ${editing.eventTimezone}` : ''}</Text>
         <View style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text>{t('All day', 'Cả ngày')}</Text><View style={{ minWidth: 64, minHeight: 48, justifyContent: 'center', alignItems: 'flex-end' }}><Switch style={{ marginRight: 0, transform: [{ scale: 1.2 }, { translateX: -3 }] }} accessibilityLabel={t('All day', 'Cả ngày')} value={Boolean(draft.allDay)} disabled={Boolean(save)} onValueChange={allDay => setDraft(previous => ({ ...previous, allDay }))} /></View></View>
-        <View style={{ flexDirection: 'row', borderWidth: 1, borderColor: errors.date || errors.endDate ? theme.colors.error : theme.colors.outline, borderRadius: 12 }}>
+        <View style={{ flexDirection: compactForm ? 'column' : 'row', borderWidth: 1, borderColor: errors.date || errors.endDate ? theme.colors.error : theme.colors.outline, borderRadius: 12 }}>
           {(['date', 'endDate'] as const).map((key, index) => <Pressable key={key} accessibilityRole="button" accessibilityLabel={key === 'date' ? t('Choose start date', 'Chọn ngày bắt đầu') : t('Choose end date', 'Chọn ngày kết thúc')} disabled={Boolean(save)} accessibilityState={{ disabled: Boolean(save) }} onPress={() => choose(key)}
-            style={{ flex: 1, minHeight: 72, padding: 12, gap: 8, borderLeftWidth: index ? 1 : 0, borderLeftColor: theme.colors.outlineVariant }}>
+            style={{ flexGrow: 1, minHeight: 72, padding: 12, gap: 8, borderLeftWidth: index && !compactForm ? 1 : 0, borderTopWidth: index && compactForm ? 1 : 0, borderColor: theme.colors.outlineVariant }}>
             <Text style={{ color: muted, fontSize: 12 }}>{key === 'date' ? t('Start date', 'Ngày bắt đầu') : draft.allDay ? t('Last included day', 'Đến hết ngày') : t('End date', 'Ngày kết thúc')}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><AppIcon name="calendar-month-outline" size={18} color={primary} /><Text style={{ flex: 1, color: primary, fontWeight: '600' }}>{formatted(key === 'date' ? draft.date : draft.endDate ?? draft.date, { day: '2-digit', month: '2-digit', year: 'numeric' }) || t('Choose date', 'Chọn ngày')}</Text></View>
           </Pressable>)}
         </View>
         {(errors.date || errors.endDate) && <Text style={{ color: theme.colors.error }}>{fieldError(errors.date || errors.endDate)}</Text>}
-        {!draft.allDay && <View style={{ ...surfaceDepth(theme.dark, 'card'), flexDirection: 'row', borderWidth: 1, borderColor: errors.start || errors.end ? theme.colors.error : theme.colors.outline, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>
+        {!draft.allDay && <View style={{ ...surfaceDepth(theme.dark, 'card'), flexDirection: compactForm ? 'column' : 'row', borderWidth: 1, borderColor: errors.start || errors.end ? theme.colors.error : theme.colors.outline, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>
           {(['start', 'end'] as const).map((key, index) => <Pressable key={key} disabled={Boolean(save)} accessibilityState={{ disabled: Boolean(save) }} accessibilityRole="button" accessibilityLabel={key === 'start' ? t('Choose start time', 'Chọn giờ bắt đầu') : t('Choose end time', 'Chọn giờ kết thúc')}
-            onPress={() => choose(key)} style={{ flex: 1, minHeight: 64, padding: 12, gap: 4, borderLeftWidth: index ? 1 : 0, borderLeftColor: theme.colors.outlineVariant }}>
+            onPress={() => choose(key)} style={{ flexGrow: 1, minHeight: 64, padding: 12, gap: 4, borderLeftWidth: index && !compactForm ? 1 : 0, borderTopWidth: index && compactForm ? 1 : 0, borderColor: theme.colors.outlineVariant }}>
             <Text style={{ color: muted, fontSize: 12 }}>{key === 'start' ? t('Start', 'Bắt đầu') : t('End', 'Kết thúc')}</Text><Text style={{ color: primary, fontWeight: '600' }}>{draft[key] || t('Choose time', 'Chọn giờ')}</Text>
           </Pressable>)}
         </View>}
         {(errors.start || errors.end) && <Text style={{ color: theme.colors.error }}>{fieldError(errors.start || errors.end)}</Text>}
+        {!overlap.invalid && !!draft.title.trim() && !save && <CalendarOverlapNotice key={`${requestId}:${draft.date}:${draft.start}:${draft.end}:${targetsKey}`} items={overlap.items} limited={overlapLimited} recurring={!!draft.recurrence || mutationScope === 'series'} />}
+        </CalendarFormSection>
+        <CalendarFormSection icon="bell-outline" title={t('Reminder and repeat', 'Nhắc và lặp lại')}>
         <View style={{ gap: 6 }}>
           <Pressable accessibilityRole="checkbox" accessibilityLabel={t('Set a reminder', 'Đặt nhắc lịch')}
             accessibilityState={{ checked: typeof reminderMinutes === 'number', disabled: Boolean(save) }}
@@ -789,12 +860,16 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
             </View>
           </Pressable>
           {typeof reminderMinutes === 'number' && <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', paddingRight: 8, rowGap: 6 }}>
-            {[...new Set([5, 10, 15, 30, 60, reminderMinutes])].sort((a, b) => a - b).map(minutes => <Button key={minutes} style={{ width: '49%' }} disabled={Boolean(save)}
-              mode={reminderMinutes === minutes ? 'contained-tonal' : 'outlined'}
-              accessibilityState={{ selected: reminderMinutes === minutes }}
-              onPress={() => setDraft(previous => ({ ...previous, reminderMinutes: minutes }))}>
-              {t(minutes + ' min before', minutes + ' phút trước')}
-            </Button>)}
+            {[...new Set([5, 10, 15, 30, 60, reminderMinutes])].sort((a, b) => a - b).map(minutes => <Pressable key={minutes} accessibilityRole="button"
+              accessibilityState={{ selected: reminderMinutes === minutes, disabled: Boolean(save) }} disabled={Boolean(save)}
+              onPress={() => setDraft(previous => ({ ...previous, reminderMinutes: minutes }))}
+              style={({ pressed }) => ({ ...surfaceDepth(theme.dark, pressed ? 'field' : 'control'), width: compactForm ? '100%' : '49%',
+                minHeight: 48, paddingHorizontal: 12, paddingVertical: 10, justifyContent: 'center', alignItems: 'center', borderRadius: 18,
+                borderWidth: 1, borderColor: reminderMinutes === minutes ? primary : theme.colors.outlineVariant,
+                backgroundColor: reminderMinutes === minutes ? theme.colors.secondaryContainer : theme.colors.surface,
+                opacity: save ? .5 : pressed ? .8 : 1 })}>
+              <Text variant="labelLarge" style={{ textAlign: 'center', color: reminderMinutes === minutes ? theme.colors.onSecondaryContainer : primary }}>{t(minutes + ' min before', minutes + ' phút trước')}</Text>
+            </Pressable>)}
           </View>}
           {needsLocalReminder && (exactReminderAccess === false || reminderAccessError) && <View style={{ gap: 6, paddingVertical: 8 }}>
             <Text style={{ color: muted }} accessibilityLiveRegion="polite">{reminderAccessError
@@ -813,16 +888,15 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
           } catch (cause) { feedback.show(message((cause as Error).message), 'error'); }
         }} />}
         {errors.recurrence && <Text style={{ color: theme.colors.error }}>{t('Review the repeat settings after changing the start date.', 'Kiểm tra lại quy tắc lặp sau khi đổi ngày bắt đầu.')}</Text>}
-        {save?.phase === 'recover' && <View style={{ ...surfaceDepth(theme.dark, 'card'), gap: 8, padding: 12, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>
-          <Text accessibilityLiveRegion="polite">{save.error === 'CALENDAR_SAVE_WAITING' ? t('Still waiting for confirmation. Closing does not cancel the request. Do not create it again.', 'Vẫn đang chờ xác nhận. Đóng cửa sổ không hủy yêu cầu. Đừng tạo lại để tránh trùng lịch.') : message(save.error || 'CALENDAR_UNKNOWN_RESULT')}</Text>
-          {save.source === 'google' && <Button disabled={busy} onPress={async () => { await calendar.retryOperation(); }}>{t('Check status', 'Kiểm tra trạng thái')}</Button>}
-        </View>}
+        </CalendarFormSection>
+        {save?.phase === 'recover' && <CalendarRecoveryNotice key={save.id}
+          operation={save.source === 'google' && calendar.operation?.clientRequestId === save.id ? calendar.operation : { state: 'unknown', error: save.error || null, retryAt: null }}
+          busy={busy} detail={message(save.error || 'CALENDAR_UNKNOWN_RESULT')}
+          onCheck={save.source === 'google' ? () => calendar.retryOperation() : undefined} onReconnect={save.source === 'google' ? () => setPane('sources') : undefined} />}
         {!editing && canChooseEventColor && !createColorReady && <View style={{ gap: 4 }}>
           <Text accessibilityLiveRegion="polite" style={{ color: muted, fontSize: 12 }}>{paletteLoading ? t('Loading supported colors…', 'Đang tải màu được hỗ trợ…') : paletteError ? t('Could not load colors. Try again before creating.', 'Chưa tải được màu. Thử lại trước khi tạo.') : !colors.length ? t('Selected calendars have no shared event colors. Choose compatible calendars to create with a saved color.', 'Các lịch đã chọn không có màu sự kiện chung. Chọn lịch tương thích để lưu được màu.') : t('No shared blue is available. Choose a supported event color before creating.', 'Không có màu xanh chung. Chọn một màu được hỗ trợ trước khi tạo.')}</Text>
           <Button onPress={() => { Keyboard.dismiss(); setPane('color'); }}>{t('Choose event color', 'Chọn màu sự kiện')}</Button>
         </View>}
-        {!save && <Button mode="contained" disabled={busy || editorOnly && !connected || !createColorReady || source === 'device' && (editing ? !formCalendar?.writable : !catalogReady || catalogLoading || catalogError || !device.batchRestored || !targets.length || targets.length !== Object.keys(createTargets).length || targets.some(item => !createOptions.some(option => option.id === item.id && option.identity === item.identity && option.writable)))} contentStyle={{ minHeight: 48 }} onPress={() => void submit()}>{editing ? t('Confirm changes', 'Xác nhận thay đổi') : t('Confirm and create', 'Xác nhận tạo lịch')}</Button>}
-        <Button contentStyle={{ minHeight: 48 }} onPress={close}>{t('Cancel', 'Hủy')}</Button>
       </>}
       {pane === 'date' && <DatePicker value={draft.date || today} onCancel={() => setPane('form')} onConfirm={date => { setDraft(previous => ({ ...previous, date, endDate: previous.endDate === '' ? '' : !previous.endDate || previous.endDate < date ? date : previous.endDate })); setPane('form'); }} />}
       {pane === 'endDate' && <DatePicker value={draft.endDate || draft.date || today} onCancel={() => setPane('form')} onConfirm={endDate => { setDraft(previous => ({ ...previous, endDate })); setPane('form'); }} />}
