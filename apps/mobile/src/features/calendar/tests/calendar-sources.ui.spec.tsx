@@ -27,6 +27,117 @@ const mockGoogle: any = { status: { status: 'connected', calendarId: 'google-1',
 const mockDevice: any = { binding: null, options: [], events: [], busy: false, error: null, updatedAt: null, restored: true,
   refresh: jest.fn(), showCalendars: jest.fn(), select: jest.fn(), disconnect: jest.fn(), submit: jest.fn() };
 const show = (dark = false) => render(<PaperProvider theme={dark ? MD3DarkTheme : undefined} settings={{ icon: () => null }}><CalendarScreen /></PaperProvider>);
+it.each(['Close', 'Cancel', 'Android Back'])('Part1 guards %s in a single dialog and retains the unsent form', async method => {
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
+  await fireEvent.changeText(screen.getByLabelText('Title'), 'Nháp chưa lưu');
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Set a reminder' }));
+  await fireEvent.press(screen.getByRole('button', { name: '30 min before' }));
+  if (method === 'Android Back') await fireEvent(screen.getByLabelText('Calendar dialog'), 'requestClose');
+  else await fireEvent.press(screen.getByRole('button', { name: method }));
+  expect(screen.getByRole('header', { name: 'Discard changes?' })).toBeTruthy();
+  expect(screen.getAllByLabelText('Calendar dialog')).toHaveLength(1);
+  expect(screen.queryByLabelText('Title')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Keep editing' }));
+  expect(screen.getByLabelText('Title')).toHaveDisplayValue('Nháp chưa lưu');
+  expect(screen.getByRole('checkbox', { name: 'Set a reminder', checked: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '30 min before', selected: true })).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Discard changes' }));
+  expect(screen.queryByLabelText('Calendar dialog')).toBeNull();
+  expect(mockGoogle.submit).not.toHaveBeenCalled(); expect(mockDevice.createCopies).not.toHaveBeenCalled();
+});
+it('Part1 closes pristine and reverted forms without treating default color loading as an edit', async () => {
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByLabelText('Calendar dialog')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
+  await fireEvent.changeText(screen.getByLabelText('Title'), 'Temporary');
+  await fireEvent.changeText(screen.getByLabelText('Title'), '');
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByLabelText('Calendar dialog')).toBeNull();
+});
+it('Part1 closes child pickers first and treats Back on confirmation as keep editing', async () => {
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
+  await fireEvent.changeText(screen.getByLabelText('Title'), 'Retained through child');
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose start date' }));
+  await fireEvent(screen.getByLabelText('Calendar dialog'), 'requestClose');
+  expect(screen.getByLabelText('Title')).toHaveDisplayValue('Retained through child');
+  expect(screen.queryByRole('header', { name: 'Discard changes?' })).toBeNull();
+  await fireEvent(screen.getByLabelText('Calendar dialog'), 'requestClose');
+  expect(screen.getByRole('button', { name: 'Keep editing' })).toBeTruthy();
+  await fireEvent(screen.getByLabelText('Calendar dialog'), 'requestClose');
+  expect(screen.getByLabelText('Title')).toHaveDisplayValue('Retained through child');
+  expect(screen.getAllByLabelText('Calendar dialog')).toHaveLength(1);
+  expect(mockGoogle.submit).not.toHaveBeenCalled();
+});
+it('Part1 asks to discard a prefilled proposal before leaving the editor', async () => {
+  const onEditorClose = jest.fn();
+  await render(<PaperProvider settings={{ icon: () => null }}><CalendarScreen editorOnly onEditorClose={onEditorClose}
+    externalReview={{ source: 'document', requestId: '8ff68d83-3448-412b-8cb8-d1a01bbfc2ad', draft: { title: 'Prefilled', date: '2026-12-18', start: '09:00', end: '10:00' } }} /></PaperProvider>);
+  await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+  expect(onEditorClose).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Discard changes' }));
+  expect(onEditorClose).toHaveBeenCalledTimes(1); expect(mockGoogle.submit).not.toHaveBeenCalled();
+});
+it('Part1 shows the actual Google destination and concise Vietnamese sections at large font', async () => {
+  mockLanguage = 'vi';
+  jest.spyOn(Native, 'useWindowDimensions').mockReturnValue({ width: 320, height: 640, scale: 1, fontScale: 2 });
+  await show(true); await fireEvent.press(screen.getByRole('button', { name: 'Tạo công việc' }));
+  expect(screen.getByText('My Google')).toBeTruthy();
+  expect(within(screen.getByLabelText('Hộp thoại lịch')).getByText('calendar-owner@example.com')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Ngày và giờ' })).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Nhắc và lặp lại' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Xác nhận tạo lịch' })).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('Tiêu đề'), 'Nội dung có dấu');
+  await fireEvent.press(screen.getByRole('button', { name: 'Hủy' }));
+  expect(screen.getByRole('button', { name: 'Tiếp tục sửa' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Bỏ thay đổi' })).toBeTruthy();
+});
+it.each(['owner', 'calendar'])('Part1 invalidates the dirty editor when its %s identity changes', async kind => {
+  const view = await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
+  await fireEvent.changeText(screen.getByLabelText('Title'), 'Old private draft');
+  if (kind === 'owner') mockGoogle.ownerKey = 'next-owner';
+  else mockGoogle.status = { ...mockGoogle.status, calendarId: 'replacement', generation: 3 };
+  await view.rerender(<PaperProvider settings={{ icon: () => null }}><CalendarScreen /></PaperProvider>);
+  expect(screen.queryByLabelText('Title')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
+  expect(mockGoogle.submit).not.toHaveBeenCalled();
+});
+it('Part1 distinguishes native metadata refresh from an explicit destination change', async () => {
+  mockInitialSource = 'device'; mockDevice.binding = { ...accountOne, accountName: undefined, accountType: undefined };
+  mockDevice.showCalendars.mockResolvedValue([accountOne, accountTwo]);
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByLabelText('Calendar dialog')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Save to calendars' }));
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Create in account two@example.com' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.getByRole('header', { name: 'Discard changes?' })).toBeTruthy();
+  expect(mockDevice.createCopies).not.toHaveBeenCalled();
+});
+it('Part1 shows a matching calendar name and account only once', async () => {
+  mockGoogle.status.calendarName = mockGoogle.status.accountEmail;
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
+  expect(within(screen.getByLabelText('Calendar dialog')).getAllByText('calendar-owner@example.com')).toHaveLength(1);
+});
+it('Part1 retains the local form and selected reminder after returning from reminder settings', async () => {
+  const local = { ...accountOne, localOnly: true, accountType: 'LOCAL' };
+  mockInitialSource = 'device'; mockDevice.binding = local; mockDevice.bindings = [local]; mockDevice.options = [local];
+  const appState = jest.spyOn(Native.AppState, 'addEventListener');
+  jest.spyOn(deviceCalendar, 'reminderAccess').mockResolvedValue(false);
+  jest.spyOn(deviceCalendar, 'requestReminderAccess').mockResolvedValue(undefined);
+  jest.spyOn(deviceCalendar, 'reconcileReminders').mockResolvedValue(undefined);
+  await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
+  await fireEvent.changeText(screen.getByLabelText('Title'), 'Reminder settings draft');
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Set a reminder' }));
+  await fireEvent.press(screen.getByRole('button', { name: '30 min before' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Reminder settings' }));
+  await act(async () => { for (const [event, listener] of appState.mock.calls) if (event === 'change') listener('active'); });
+  expect(screen.getByLabelText('Title')).toHaveDisplayValue('Reminder settings draft');
+  expect(screen.getByRole('button', { name: '30 min before', selected: true })).toBeTruthy();
+  expect(mockDevice.createCopies).not.toHaveBeenCalled();
+});
 it('waits for Google connection status before offering to add a calendar', async () => {
   const status = mockGoogle.status;
   try {
