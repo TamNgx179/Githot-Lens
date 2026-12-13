@@ -25,6 +25,28 @@ let mockFocused = true;
 let mockOwner = 'owner-a';
 const status = { configured: true, status: 'connected', calendarId: 'google-1', generation: 2, lastSyncedAt: '2026-10-16T10:00:00Z' };
 const binding = { id: '42', identity: 'a'.repeat(64), name: 'Device', timezone: 'UTC', writable: true, localOnly: false };
+it('Part2 hides discovery from the old owner until a new snapshot is accepted', async () => {
+  (calendarApi.events as jest.Mock).mockResolvedValueOnce({ ...status, items: [{ id: 'owner-a-event' }] });
+  const hook = await renderHook(() => useCalendar('2026-10-17', true));
+  await waitFor(() => expect(hook.result.current.discoveryEvents).toEqual([{ id: 'owner-a-event' }]));
+  let finish!: (value: any) => void;
+  (calendarApi.events as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  mockOwner = 'owner-b'; await hook.rerender(undefined);
+  expect(hook.result.current.discoveryReady).toBe(false); expect(hook.result.current.discoveryEvents).toEqual([]);
+  await act(async () => finish({ ...status, items: [{ id: 'owner-b-event' }] }));
+  expect(hook.result.current.discoveryEvents).toEqual([{ id: 'owner-b-event' }]); await hook.unmount();
+});
+it('Part2 hides old native discovery while a newer week is loading', async () => {
+  (deviceCalendar.events as jest.Mock).mockResolvedValueOnce({ calendar: binding, items: [{ id: 'old', title: 'Earlier week' }] });
+  let date = '2026-10-17'; const hook = await renderHook(() => useDeviceCalendar(date, true));
+  await waitFor(() => expect(hook.result.current.discoveryEvents).toHaveLength(1));
+  let finish!: (value: any) => void;
+  (deviceCalendar.events as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  date = '2026-10-24'; await hook.rerender(undefined);
+  expect(hook.result.current.discoveryReady).toBe(false); expect(hook.result.current.discoveryEvents).toEqual([]);
+  await act(async () => finish({ calendar: binding, items: [{ id: 'new', title: 'Later week' }] }));
+  expect(hook.result.current.discoveryEvents[0].title).toBe('Later week'); await hook.unmount();
+});
 it('fences stale Google read responses when app timezone changes while request is in flight', async () => {
   let release!: (value: any) => void;
   (calendarApi.events as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));

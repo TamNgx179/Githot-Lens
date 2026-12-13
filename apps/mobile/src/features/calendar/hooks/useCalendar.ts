@@ -15,6 +15,8 @@ export function useCalendar(selected: string, enabled = true) {
   const { manager, user } = useAuth(), focused = useIsFocused();
   const SecureStore = calendarOwnerStorage(user?.id || 'none');
   const { effectiveTimezone } = usePreferences();
+  const discoveryKey = JSON.stringify([user?.id, enabled, weekDates(selected)[0], effectiveTimezone]);
+  const [discoverySnapshot, setDiscoverySnapshot] = useState<{ key: string; calendarId: string | null; generation: number } | null>(null);
   const [status, setStatus] = useState<CalendarStatus | null>(null), [events, setEvents] = useState<CalendarItem[]>([]);
   const [options, setOptions] = useState<CalendarOption[]>([]), [page, setPage] = useState<string | null>(null);
   const [colors, setColors] = useState<CalendarColor[]>([]), [colorError, setColorError] = useState(false), [colorsLoading, setColorsLoading] = useState(false);
@@ -89,6 +91,7 @@ export function useCalendar(selected: string, enabled = true) {
         if (items.some(item => item.id === id && item.etag === receipt.event.etag) || Date.parse(result.lastSyncedAt || '') > receipt.at) receipts.current.delete(id);
         else { const index = items.findIndex(item => item.id === id); if (index >= 0) items[index] = receipt.event; else items.push(receipt.event); }
       }
+      setDiscoverySnapshot({ key: discoveryKey, calendarId: result.calendarId, generation: result.generation });
       recovered(ticket, result); cachedVersion.current = version(result); rememberStatus(result);
       const manual = manualSync.current;
       if (manual?.scope === ticket && result.syncJob?.id === manual.id) {
@@ -304,7 +307,8 @@ export function useCalendar(selected: string, enabled = true) {
     return () => clearTimeout(timer);
   }, [manualFeedback?.scope, manualFeedback?.id, ticketScope]);
   useEffect(() => { if (manualFeedback?.id && !refreshing) setManualFeedback(null); }, [refreshing, manualFeedback?.id]);
-  return { ownerKey: user?.id || 'none', connectionPhase: connectionProgress?.scope === ticketScope ? connectionProgress.phase : null, refreshReceipt: refreshReceipt?.startsWith(`${ticketScope}:`) ? refreshReceipt : null, status, events, options, page, busy, syncing, refreshing, syncCooldown, refreshBlocked: gate.blocked, refreshUnknown: gate.unknown,
+  const discoveryReady = discoverySnapshot?.key === discoveryKey && discoverySnapshot.calendarId === status?.calendarId && discoverySnapshot.generation === status?.generation;
+  return { ownerKey: user?.id || 'none', connectionPhase: connectionProgress?.scope === ticketScope ? connectionProgress.phase : null, refreshReceipt: refreshReceipt?.startsWith(`${ticketScope}:`) ? refreshReceipt : null, status, events, discoveryEvents: discoveryReady ? events : [], discoveryReady, options, page, busy, syncing, refreshing, syncCooldown, refreshBlocked: gate.blocked, refreshUnknown: gate.unknown,
     refreshRemaining: gate.remaining, colors, colorError, colorsLoading,
     loadColors: async () => {
       const ticket = activeActionScope.current, state = latestStatus.current;

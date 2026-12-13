@@ -24,6 +24,7 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
   const [viewMode, setViewMode] = useState<'all' | 'filtered'>('all'), [linked, setLinked] = useState(false);
   const viewConfig = useRef({ mode: viewMode, linked }); viewConfig.current = { mode: viewMode, linked };
   const [configurationVersion, setConfigurationVersion] = useState(0);
+  const [discoverySnapshot, setDiscoverySnapshot] = useState<string | null>(null);
   const [readErrors, setReadErrors] = useState<{ calendar: DeviceCalendar; code: string }[]>([]);
   const [events, setEvents] = useState<CalendarItem[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null), [restored, setRestored] = useState(false);
@@ -41,6 +42,7 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
   // Keep a separate revision so changing away and back still invalidates a write.
   const selectionKey = JSON.stringify(bindings.map(item => [item.id, item.identity]));
   const catalogKey = JSON.stringify(options.map(item => [item.id, item.identity, item.writable, item.timezone, item.visible, item.syncEvents]));
+  const discoveryDataKey = JSON.stringify([owner, enabled, linked, weekDates(selected)[0], configurationVersion, effectiveTimezone]);
   const sourceKey = JSON.stringify([owner, enabled, focused, selectionKey, binding?.id, configurationVersion, catalogKey, effectiveTimezone]);
   const sourceRevision = useRef({ key: sourceKey, value: 0 });
   if (sourceRevision.current.key !== sourceKey) sourceRevision.current = { key: sourceKey, value: sourceRevision.current.value + 1 };
@@ -102,6 +104,7 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
     current.current = { ...current.current, bindings: refreshed };
     setBindings(refreshed);
     setBinding(state.binding ? refreshed.find(item => sameCalendar(item, state.binding!)) || null : null);
+    setDiscoverySnapshot(discoveryDataKey);
     setEvents(merged); setReadErrors(failures);
     if (results.length && failures.length === results.length) setError(failures[0]?.code || 'DEVICE_CALENDAR_UNAVAILABLE');
     else setUpdatedAt(new Date().toISOString());
@@ -209,7 +212,7 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
       return result;
     } finally { if (alive.current && ownerRef.current === owner && current.current.enabled) await load().catch(() => {}); }
   });
-  return { ownerKey: owner, linked, viewMode, binding, bindings, readErrors, options, events, busy, colors, colorError, colorsLoading,
+  return { ownerKey: owner, linked, viewMode, binding, bindings, readErrors, options, events, discoveryEvents: discoverySnapshot === discoveryDataKey ? events : [], discoveryReady: discoverySnapshot === discoveryDataKey, busy, colors, colorError, colorsLoading,
     createBatch: createBatch?.owner === owner ? createBatch : null, batchRestored: batchRestored && batchOwner.current === owner, createCopies,
     finishCreateBatch: () => run(async () => {
       await deviceBatchStore(owner).clear();
