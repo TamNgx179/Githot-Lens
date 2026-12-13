@@ -574,33 +574,37 @@ API/worker có entrypoint, health, resource limits, restart và graceful shutdow
 
 ## Khởi tạo và bảo mật
 
-### AI provider theo môi trường: Gemini local, GPT qua Codex khi demo
+### AI provider: GPT qua Codex là chính, Gemini Free qua API là dự phòng
 
-Chốt 12/10/2026, chưa có runtime. Đây là đồ án môn học: giữ AiProvider interface/DI và worker chung; provider chọn bằng cấu hình server, đổi provider không đổi contract chat/job/RAG hay mobile.
+Chốt 12/10/2026, cập nhật theo runtime 13/12/2026. Đây là đồ án môn học: giữ AiProvider interface/DI và worker chung; provider chọn bằng cấu hình server, đổi provider không đổi contract chat/job/RAG hay mobile.
 
-| Môi trường | `AI_PROVIDER` | Provider | Lý do |
+| Vai trò | Biến | Provider | Ghi chú |
 | --- | --- | --- | --- |
-| Local/dev trên máy | `gemini` | Gemini API Free (GeminiAdapter) | Miễn phí, đủ để phát triển/test; chỉ dữ liệu tổng hợp/công khai |
-| Demo giảng viên | `codex` | GPT qua Codex (CodexAdapter), cách làm theo Hermes Agent | Quota, tốc độ và chịu tải tốt hơn Gemini Free khi nhiều người thử cùng lúc |
-| Dự phòng tùy chọn | `groq` | Groq | Chỉ khi nhóm chủ động bật, có consent/eligibility riêng |
+| **Chính** (VPS demo) | `AI_PROVIDER=codex` | GPT qua Codex (CodexAdapter), cách làm theo Hermes Agent | Chat, trả lời RAG, trích bản nháp lịch trong worker. Model theo `CODEX_MODEL`, chat dùng `CODEX_REASONING_EFFORT=low` |
+| **Dự phòng chat** | `AI_FALLBACK_PROVIDER=gemini` | Gemini API Free (GeminiAdapter, `GEMINI_MODEL`) | Chỉ chuyển một lần khi Codex 429/hết lượt/cooldown/5xx/timeout **trước khi có nội dung**, và request có consent cho `gemini` (BR-44) |
+| **Embedding RAG** | `GEMINI_EMBEDDING_MODEL` | Gemini API Free | Codex không có embedding; index ghi provider/model, không đổi ngầm |
+| Local/dev | `AI_PROVIDER=gemini` hoặc `codex` | | Dữ liệu tổng hợp/công khai |
+| Không dùng | `groq` | GroqAdapter | Code và test còn giữ, không cấu hình trên VPS và không nằm trong phương án chốt |
+
+Trạng thái VPS ngày 13/12/2026: `AI_PROVIDER=codex`, `GEMINI_API_KEY` + `GEMINI_EMBEDDING_MODEL` đã đặt (embedding chạy thật), `AI_PROVIDER_CALLS_PER_DAY=300`, `AI_USER_CALLS_PER_DAY=30`. **`AI_FALLBACK_PROVIDER` chưa đặt** và hiện chưa luồng nào gửi `consentedProviders`, nên dự phòng Gemini cho chat chưa chạy trên production; khi Codex hết lượt thì cổng provider tạm dừng và báo lỗi. Bật dự phòng cần cả hai: env trên VPS và màn hình/luồng consent ở mobile (xem [week8-phat.md](week8-phat.md#ai-provider)).
 
 **Cách Hermes Agent dùng Codex:** provider `openai-codex` đăng nhập tài khoản ChatGPT bằng OAuth device code (hoặc nhập credential Codex CLI `~/.codex/auth.json`), lưu token, tự refresh và gọi model Codex qua chế độ Responses (`codex_responses`), tính vào lượt plan ChatGPT thay vì API key. Refresh lỗi vĩnh viễn (4xx/invalid_grant/revoked) thì dừng và yêu cầu đăng nhập lại. CodexAdapter của Lens làm tương tự trên server demo:
 
 - **Đăng nhập:** thành viên phụ trách đăng nhập tài khoản ChatGPT của nhóm một lần trên server demo (device code hoặc copy credential Codex CLI), adapter tự refresh. Credential chỉ nằm trên server, không commit/log/queue/mobile/ảnh MR; `.env.example` chỉ ghi tên biến/đường dẫn.
 - **Chỉ là model provider:** CodexAdapter gọi model, chuẩn hóa stream/tool-call về schema Lens. Không chạy Codex agent/CLI shell, sandbox hay tool của Codex trên server; không thêm worker thứ hai. Tool-call vẫn qua allowlist/schema Lens và user confirm.
-- **Lỗi và lượt dùng:** 429 hết lượt plan → pause/báo lỗi, không retry vòng lặp; token chết → báo cần đăng nhập lại. Đường lui khi demo: chuyển `AI_PROVIDER=gemini`. Endpoint/mã lỗi/model phải xác nhận bằng POC vì luồng này dựa trên cách Hermes làm, không phải API công khai có SLA.
-- **Embedding RAG:** chưa xác nhận Codex có embedding. Phát POC tuần 1–2; nếu không có thì giữ embedding Gemini (dữ liệu demo) và ghi version/dimension, không đổi index ngầm khi đổi provider chat.
-- **Phạm vi:** cấu hình Codex chỉ cho buổi demo do nhóm vận hành. Nếu sau này phát hành store/public cho người ngoài, phải nghiên cứu lại provider (API trả phí hoặc Sign in with ChatGPT có OpenAI duyệt), không dùng tài khoản ChatGPT của nhóm cho người dùng công khai.
+- **Lỗi và lượt dùng:** 429 hết lượt plan → cổng provider tạm dừng (dùng chung API + worker qua Redis), không retry vòng lặp; có consent thì chuyển một lần sang Gemini, không thì báo lỗi. Token chết → báo cần đăng nhập lại. Đường lui toàn hệ thống: đổi `AI_PROVIDER=gemini` rồi recreate backend + worker. Luồng này dựa trên cách Hermes làm, không phải API công khai có SLA.
+- **Embedding RAG:** Codex không có embedding, nên embedding luôn ở Gemini (`gemini-embedding-001` trên VPS) và ghi model/version, không đổi index ngầm khi đổi provider chat.
+- **Phạm vi:** Quyết định của chủ dự án ngày 13/12/2026: bản phát hành chính thức trên CH Play dùng nguyên cấu hình này và chấp nhận rủi ro tài khoản ChatGPT của nhóm bị giới hạn/khóa (điều khoản ChatGPT dành cho người dùng cá nhân). Đường lui khi tài khoản bị khóa: `AI_PROVIDER=gemini`; phương án bền vững là API trả phí (Gemini trả phí dùng lại GeminiAdapter, không cần sửa code).
 
-Gemini local: model ID cấu hình server từ model stable có Free tier thực; API key chỉ server; không đưa private history, account, Calendar hoặc file cá nhân vào prompt/embedding/file upload.
+Gemini (dự phòng/embedding/local): model ID cấu hình server từ model stable có Free tier thực; API key chỉ server; không đưa private history, account, Calendar hoặc file cá nhân vào prompt/embedding/file upload.
 
-Limiter shared user + provider/model tính lượt, embeddings/tools/retries; quota thật từ AI Studio/plan ChatGPT/Groq Console và response hints, không hard-code bảng public hoặc quay key/tài khoản. Rate-limit cooldown ≥60s với jitter/retry hint, daily/plan pause theo reset biết được; không nhận upload cloud mới khi provider hết budget, vẫn cho local. Accepted operation giữ journal/deadline, không đổi dữ liệu khi retry. Calendar quota và AI quota là hai budget riêng.
+Limiter shared user + provider/model tính lượt, embeddings/tools/retries; quota thật từ plan ChatGPT/AI Studio và response hints, không hard-code bảng public hoặc quay key/tài khoản. Rate-limit cooldown ≥60s với jitter/retry hint, daily/plan pause theo reset biết được; không nhận upload cloud mới khi provider hết budget, vẫn cho local. Accepted operation giữ journal/deadline, không đổi dữ liệu khi retry. Calendar quota và AI quota là hai budget riêng.
 
-Không tự chuyển provider giữa request. Stream partial không nối model khác; một request tổng ≤3 executions/job; không fallback safety/policy/auth/invalid input. Files API URI Gemini không chuyển provider khác. Không calendar write qua AI.
+Chỉ chuyển sang provider dự phòng theo BR-44 (một lần, có consent, trước nội dung đầu tiên). Stream partial không nối model khác; một request tổng ≤3 executions/job; không fallback safety/policy/auth/invalid input. Files API URI Gemini không chuyển provider khác. Không calendar write qua AI.
 
 Phát sở hữu AiProvider/CodexAdapter/GeminiAdapter, cấu hình provider/limiter/model registry và checklist đăng nhập Codex trước demo; Thanh UI chat/OCR/input consent; Tâm admission/outbox/worker wiring.
 
-Xem [Hermes Agent providers](https://hermes-agent.nousresearch.com/docs/integrations/providers), [Codex với ChatGPT plan](https://help.openai.com/en/articles/11369540-use-codex-with-a-chatgpt-plan), [Gemini terms](https://ai.google.dev/gemini-api/terms), [limits](https://ai.google.dev/gemini-api/docs/rate-limits), [Groq data controls](https://console.groq.com/docs/your-data), [Groq limits](https://console.groq.com/docs/rate-limits). Không source provider runtime được thêm trong lượt docs này.
+Xem [Hermes Agent providers](https://hermes-agent.nousresearch.com/docs/integrations/providers), [Codex với ChatGPT plan](https://help.openai.com/en/articles/11369540-use-codex-with-a-chatgpt-plan), [Gemini terms](https://ai.google.dev/gemini-api/terms), [limits](https://ai.google.dev/gemini-api/docs/rate-limits), [Groq data controls](https://console.groq.com/docs/your-data), [Groq limits](https://console.groq.com/docs/rate-limits). Theo dõi lượt dùng/quota trên VPS: `scripts/deploy/quota-status.mjs` ([runbook](runbook-su-co.md#5-hết-quota--tạm-dừng-provider-ai)).
 
 `App entrypoint → migrations → storage service → recover journal/queue → Facade Provider → UI`.
 

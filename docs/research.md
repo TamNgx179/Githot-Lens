@@ -44,7 +44,7 @@ Quyết định Lens, không phải quy định Google: refresh ≥60 giây theo
 - Trần25MB/3 attachments là Lens không là quota Gemini: Files API có vòng đời48h và delete riêng; PDF capability cao hơn Lens nhưng context/token thực vẫn giới hạn. 25MB có thể vượt inline request khi cộng prompt/base64; chọn transport theo capability, không ép inline, theo dõi upload/processing/error/expired/cleanup và không upload private lên Free. [Files](https://ai.google.dev/gemini-api/docs/files), [PDF](https://ai.google.dev/gemini-api/docs/document-processing). Lens vẫn50 trang và TTL riêng, không chờ48h thay cleanup24h.
 - Groq inference không giữ customer data mặc định nhưng có reliability/abuse exceptions đến30 ngày; ZDR có controls cần xác nhận org, không suy “Free=zero retention”. Không bật batch/fine-tuning cho fallback. Dữ liệu retained tại US; consent/privacy phản ánh transfer. [Data](https://console.groq.com/docs/your-data), [Terms](https://groq.com/terms-of-use). Quota org/model và retry/reset headers phải kiểm Console thực; Groq cũng hết thì pause. [Limits](https://console.groq.com/docs/rate-limits). Lens chưa chọn model/token/context/modality thật, nên không hứa raw PDF/vision hay RAG embedding thay thế được.
 
-Scope user chốt 12/10/2026 (cập nhật): local dùng Gemini, demo giảng viên dùng GPT qua Codex theo cách Hermes Agent (xem mục dưới); Groq là dự phòng tùy chọn. Không tự triển khai agent runtime hay giả auth. 25MB=25.000.000bytes, 3/tin nhắn, cloud5 file-jobs/ngày/user và reserve batch nguyên vẹn theo spec. Source vẫn chưa AI/native calendar runtime; các quyết định cần POC và evidence, không docs là nghiệm thu.
+Scope user chốt 12/10/2026 (cập nhật 13/12/2026): model chính là GPT qua Codex theo cách Hermes Agent (xem mục dưới), dự phòng là Gemini Free qua API (kèm embedding RAG); Groq không dùng, phần research Groq ở trên chỉ để tham khảo. Không tự triển khai agent runtime hay giả auth. 25MB=25.000.000bytes, 3/tin nhắn, cloud5 file-jobs/ngày/user và reserve batch nguyên vẹn theo spec. Source vẫn chưa AI/native calendar runtime; các quyết định cần POC và evidence, không docs là nghiệm thu.
 
 ## UI và push — research 09/10/2026
 
@@ -132,7 +132,7 @@ Các ngưỡng 1 job/bản cài, 5/ngày, 15 phút deadline, 3 lần thực thi,
 | R-02 | Android cũ không có khả năng lấy chữ PDF mới | API 35+ lấy chữ nếu hỗ trợ; cũ hơn chuyển trang thành ảnh rồi đọc chữ [S07] |
 | R-03 | Không mở nhiều trang trên cùng bộ kết xuất | Tuần tự mặc định; tăng tốc chỉ sau đo và giới hạn tài nguyên [S06] |
 | R-04 | Máy chủ không trạng thái không đủ cho bảo mật hoặc job bền vững | Chat không lưu mặc định; security/job/outbox ở MongoDB, input/result job tạm trong storage riêng [S15,S16,S42–46] |
-| R-05 | Gói Gemini miễn phí không chỉ cần chính sách quyền riêng tư | Gemini Free chỉ dùng local với dữ liệu tổng hợp [S21]; demo giảng viên qua Codex dùng dữ liệu demo của nhóm |
+| R-05 | Gói Gemini miễn phí không chỉ cần chính sách quyền riêng tư | Quyết định 13/12/2026: bản phát hành vẫn dùng Gemini Free cho embedding và dự phòng; consent + chính sách/Data safety nêu rõ Google có thể dùng nội dung để cải thiện sản phẩm [S21] |
 | R-06 | Một số sinh viên có thể dưới 18 tuổi | Bản đầu cho người từ 18; phục vụ người nhỏ hơn cần nghiên cứu nhà cung cấp và chính sách mới |
 | R-07 | Mã bản nháp không bảo đảm ghi lịch đúng một lần tuyệt đối | Nhật ký thao tác, trạng thái chưa rõ và kiểm lịch trước thử lại |
 | R-08 | Thư viện xác thực Expo còn thay đổi | Cố định phiên bản, thử sớm; thay bằng mã nền tảng nếu cần, không bỏ xác thực bản thật [S15] |
@@ -153,7 +153,7 @@ Các ngưỡng 1 job/bản cài, 5/ngày, 15 phút deadline, 3 lần thực thi,
 | R-24 | Có tài khoản không đồng nghĩa ai biết jobId cũng được đọc | Owner là userId đã xác thực, installationId chỉ phục vụ integrity/rate limit, kiểm từng endpoint và volume tệp riêng |
 | R-25 | Xóa app không tự gửi được xóa server | PendingRemoteDeletions tối thiểu khi offline, trạng thái trung thực và TTL; gỡ/cài lại không khôi phục quyền |
 | R-26 | TTL tệp không tự xóa checkpoint/provider files/bản sao lưu | Cleanup + quét đối soát, chặn read quá hạn, cảnh báo và hạn backup; không bảo đảm thu hồi bên thứ ba |
-| R-28 | Codex qua tài khoản ChatGPT không phải API có SLA; plan có hạn mức 5 giờ/tuần, token có thể hết hạn đúng lúc demo | POC tuần 1–2; checklist trước demo (đăng nhập lại, kiểm quota); đường lui `AI_PROVIDER=gemini`; không dùng cho phát hành public |
+| R-28 | Codex qua tài khoản ChatGPT không phải API có SLA; plan có hạn mức 5 giờ/tuần, token có thể hết hạn đúng lúc demo | POC tuần 1–2; checklist trước demo (đăng nhập lại, kiểm quota); đường lui `AI_PROVIDER=gemini`. Quyết định 13/12/2026: vẫn dùng cho bản phát hành, chủ dự án chấp nhận rủi ro khóa tài khoản |
 | R-27 | Một VPS không cách ly lỗi host | Process/container/resources riêng nhưng DB/Redis/storage/host vẫn là phụ thuộc chung; có diễn tập failure |
 
 ## Nguồn chính thức
