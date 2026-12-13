@@ -867,6 +867,19 @@ it('closes details using the header icon with no footer Close label', async () =
   await fireEvent.press(screen.getByRole('button', { name: 'Close' })); expect(screen.queryByRole('header', { name: 'Header close' })).toBeNull();
   expect(mockGoogle.submit).not.toHaveBeenCalled();
 });
+it('Part4 keeps Vietnamese detail actions usable at large font without writing before confirmation', async () => {
+  mockLanguage = 'vi';
+  jest.spyOn(Native, 'useWindowDimensions').mockReturnValue({ width: 360, height: 640, scale: 2, fontScale: 2 });
+  mockGoogle.events = [part2Event('large-detail', { title: 'Kiểm thử lịch tiếng Việt có dấu' })];
+  await show(true);
+  await fireEvent.press(screen.getByRole('button', { name: /Kiểm thử lịch tiếng Việt có dấu, 09:00/ }));
+  expect(screen.getByRole('button', { name: 'Chỉnh sửa' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Xóa sự kiện' })).toBeVisible();
+  await fireEvent.press(screen.getByRole('button', { name: 'Chỉnh sửa' }));
+  expect(screen.getByLabelText('Tiêu đề')).toHaveDisplayValue('Kiểm thử lịch tiếng Việt có dấu');
+  await fireEvent.press(screen.getByRole('button', { name: 'Hủy' }));
+  expect(mockGoogle.submit).not.toHaveBeenCalled();
+});
 it('requires source-named confirmation before deleting and blocks dismissal while deleting', async () => {
   mockGoogle.events = [{ id: 'delete-me', title: 'Delete task', date: new Date().toLocaleDateString('en-CA'), start: '09:00', end: '10:00', editable: true, etag: 'v1' }];
   mockGoogle.submit.mockResolvedValue({ state: 'pending' });
