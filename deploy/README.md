@@ -1,6 +1,6 @@
 # Triển khai VPS demo (owner: Phát)
 
-Trạng thái: cấu hình và preflight đã có trong repo; **chưa triển khai trên VPS thật**. Không coi file này là bằng chứng VPS/TLS hoạt động.
+Trạng thái 13/12/2026: đang chạy trên VPS demo dùng chung theo chế độ `LENS_EDGE=host-proxy` (mục [Công khai qua reverse proxy của máy](#công-khai-qua-reverse-proxy-của-máy-lens_edgehost-proxy)), Docker rootless user `githot`, thư mục `/srv/githot-lens`. Bàn giao cấu hình và cách theo dõi: [docs/week8-phat.md](../docs/week8-phat.md); xử lý sự cố: [docs/runbook-su-co.md](../docs/runbook-su-co.md). Mục "Lần đầu trên VPS" dưới đây là chế độ Caddy riêng (máy không dùng chung).
 
 ## Topology
 
@@ -138,7 +138,10 @@ docker run --rm -v <secrets>/codex:/d --user 0 <backend-image> sh -c 'chown -R 1
 
 711 cho phép preflight kiểm file tồn tại/quyền 600 mà không liệt kê được thư mục. Backend env: `AI_PROVIDER=codex`,
 `CODEX_MODEL`, `CODEX_REASONING_EFFORT` (chat dùng `low`), `CODEX_AUTH_FILE=/run/secrets/codex/auth.json`,
-`AI_USER_CALLS_PER_DAY`/`AI_PROVIDER_CALLS_PER_DAY` > 0. Đổi env không đổi image thì recreate:
+`AI_USER_CALLS_PER_DAY`/`AI_PROVIDER_CALLS_PER_DAY` > 0. Gemini Free qua API: `GEMINI_API_KEY`, `GEMINI_EMBEDDING_MODEL` (embedding RAG,
+bắt buộc cho tài liệu) và `GEMINI_MODEL`; thêm `AI_FALLBACK_PROVIDER=gemini` để chat chuyển một lần sang Gemini khi Codex hết lượt/lỗi
+tạm thời (chỉ với request có consent). Theo dõi lượt dùng: `node scripts/deploy/quota-status.mjs --compose-env <compose.env>`.
+Đổi env không đổi image thì recreate:
 `docker compose … up -d --no-deps --force-recreate backend worker`.
 
 ## Admin web, cờ tính năng và thông báo "kết quả sẵn sàng" (tuần 4)

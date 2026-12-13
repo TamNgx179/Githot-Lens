@@ -15,7 +15,7 @@ Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ 
 - [ ] Chốt mã ứng dụng và kiểm quyền sử dụng tên/biểu tượng; không sao chép thương hiệu ChatGPT.
 - [ ] Chốt đối tượng từ 18 tuổi và thị trường Việt Nam ban đầu theo điều khoản ChatGPT/OpenAI, [điều khoản Gemini](https://ai.google.dev/gemini-api/terms) và [khu vực hỗ trợ](https://ai.google.dev/gemini-api/docs/available-regions). Đánh dấu độ tuổi cửa hàng không thay điều kiện nhà cung cấp.
 - [ ] Demo giảng viên dùng Codex bằng tài khoản ChatGPT của nhóm chỉ trên server demo; bản phát hành store/public không dùng cấu hình này, phải chốt lại provider trước khi nộp.
-- [ ] Gemini Free chỉ dùng local với dữ liệu tổng hợp; nếu muốn dùng Gemini cho dữ liệu thật phải duyệt bản trả phí, ngân sách, giới hạn cứng và người theo dõi.
+- [ ] Gemini Free (dự phòng chat + embedding RAG trên server demo, model chính local) chỉ nhận dữ liệu tổng hợp/demo; nếu muốn dùng Gemini cho dữ liệu thật phải duyệt bản trả phí, ngân sách, giới hạn cứng và người theo dõi.
 - [ ] Dự trù Google Play, EAS, máy chủ, cơ sở dữ liệu và AI; kiểm phí khi đăng ký: [Google Play](https://support.google.com/googleplay/android-developer/answer/6112435?hl=en).
 
 ## Google Play
@@ -66,7 +66,7 @@ Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ 
 
 | Dữ liệu | Trên máy | Ra khỏi máy khi nào | Lưu và xóa dự kiến |
 | --- | --- | --- | --- |
-| Hội thoại/chữ đã trích | SQLite | Đồng ý gửi → máy chủ → Gemini (local) hoặc OpenAI qua Codex (demo giảng viên) | Local đến khi xóa; chat thường không lưu server; văn bản job cloud theo TTL riêng, AI theo điều khoản |
+| Hội thoại/chữ đã trích | SQLite | Đồng ý gửi → máy chủ → OpenAI qua Codex (chính); Gemini API cho embedding tài liệu RAG và dự phòng chat khi có consent | Local đến khi xóa; chat thường không lưu server; văn bản job cloud theo TTL riêng, AI theo điều khoản |
 | Ảnh/PDF gốc/job input | Thư mục riêng | Chọn cloud và đồng ý đúng toàn tệp/subset | Volume tệp riêng; upload dở 15 phút; input/checkpoint dọn khi terminal và ≤24 giờ từ nhận |
 | JobId/clientRequestId/state/consent | SQLite + MongoDB; Redis chỉ tham chiếu | Tạo/upload/submit/status/result/cancel/delete | Metadata tối thiểu/tombstone ≤30 ngày, không raw content; owner kiểm từng route |
 | Result tóm tắt/bản nháp | Volume tệp riêng → SQLite khi tải | App lấy kết quả đã tiếp nhận sau mở lại | Server 24 giờ sau succeeded và ≤48 giờ từ accepted; local đến khi xóa; không tự ghi lịch |
@@ -174,7 +174,7 @@ Chi tiết: [admin](product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules), [
 - [ ] AC-24 thiết bị yếu/trung/mạnh có số liệu time/RAM/pin/bytes/draft latency; lowMemory/thermal/saver thắng tier, không cloud ngầm. Không khẳng định emulator thay mọi OEM/thiết bị thật.
 - [ ] AC-25 UI “Tối đa 3 tệp • 25 MB/tệp” và quota/upload lock có thao tác remove/local; FE/BE bytes/count/MIME/stream/pixels/pages/cancel/disk + multi-device atomic reservation đúng. Chấp nhận tệp không đồng nghĩa đủ model context; không tải75MB vào RAM hoặc upload free trước eligibility.
 - [ ] AC-27 Codex chỉ cho demo giảng viên: 20 câu hỏi chuẩn chạy được với cả Gemini và Codex, có số đo so sánh; credential Codex không có trong repo/log/AAB; bản store không bật `AI_PROVIDER=codex`.
-- [ ] AC-26 Gemini Free chỉ demo dữ liệu tổng hợp/công khai phù hợp; không public production private Calendar/file/chat. Tuổi/khu vực/provider/model/quota/terms thật được chủ dự án duyệt. Groq consent/privacy/Data controls/retention/location/capability đã kiểm, không tự tuyên bố zero retention; both quota exhausted pause, không fallback safety/partial/index ngầm.
+- [ ] AC-26 Gemini Free chỉ demo dữ liệu tổng hợp/công khai phù hợp; không public production private Calendar/file/chat. Tuổi/khu vực/provider/model/quota/terms thật được chủ dự án duyệt. Dự phòng Gemini có consent đúng provider/payload; Codex và Gemini cùng hết lượt thì pause, không fallback safety/partial/index ngầm. Groq không dùng.
 - [ ] Privacy/Data safety mô tả lịch máy và transfer sang app Lịch/AI đúng flow, xét ngoại lệ user-initiated theo policy; không tự khai “không thu thập/chia sẻ” vì tên tính năng local. Provider file deletion/TTL48h không thay cleanup Lens24h; evidence cleanup không cam kết xóa provider safety logs trái điều khoản.
 
 

@@ -1,22 +1,23 @@
 # Hướng dẫn xử lý sự cố vận hành (owner: Phát)
 
-Cập nhật 03/12/2026. Áp dụng cho VPS demo hiện tại: Docker **rootless** dưới user `githot`, `LENS_EDGE=host-proxy`, proxy của máy phục vụ `api.lens.githot.io.vn` → `127.0.0.1:3100`. Host/IP lấy từ secret `VPS_HOST` của repo, không ghi vào tài liệu. Chi tiết triển khai: [deploy/README.md](../deploy/README.md); rollback: [week5-phat.md](week5-phat.md#rollback).
+Cập nhật 13/12/2026. Áp dụng cho VPS demo hiện tại: Docker **rootless** dưới user `githot`, `LENS_EDGE=host-proxy`, proxy của máy phục vụ `api.lens.githot.io.vn` → `127.0.0.1:3100`. Host/IP lấy từ secret `VPS_HOST` của repo, không ghi vào tài liệu. Chi tiết triển khai: [deploy/README.md](../deploy/README.md); rollback: [week5-phat.md](week5-phat.md#rollback).
 
 Nguyên tắc: **giữ bản đang chạy trước, tìm nguyên nhân sau**. Không xóa volume Mongo/Redis, không `docker system prune`, không sửa file trong `secrets/` khi chưa sao lưu (`cp x x.bak-<ngày>-<lý do>`), không dán token/env vào chat hay issue.
 
 ## 0. Lệnh nền
 
 ```bash
-ssh root@<VPS_HOST>
-sudo -iu githot                      # mọi lệnh docker chạy dưới user này (rootless)
-export XDG_RUNTIME_DIR=/run/user/$(id -u) DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock
+ssh githot@<VPS_HOST>                # đăng nhập thẳng user rootless; không cần root/sudo, DOCKER_HOST đã có sẵn
 cd /srv/githot-lens/app/repo         # cây code của commit đang chạy (.lens-commit)
 C="docker compose -f compose.yaml -f deploy/compose.prod.yaml -f deploy/compose.candidate.yaml -f deploy/compose.tunnel.yaml --env-file /srv/githot-lens/secrets/compose.env"
 $C ps                                # trạng thái 4 service
 curl -s http://127.0.0.1:3100/v1/health/readiness   # {"status":"ready",...}
 $C logs --since 30m --tail 200 backend   # log không chứa token/nội dung tài liệu; vẫn không chia sẻ ra ngoài
 node scripts/deploy/deploy.mjs --releases --compose-env /srv/githot-lens/secrets/compose.env
+node scripts/deploy/quota-status.mjs --compose-env /srv/githot-lens/secrets/compose.env   # quota AI hôm nay + 7 ngày
 ```
+
+Máy dùng chung: chỉ làm việc trong `/srv/githot-lens` (file `/srv/githot-lens/CLAUDE.md` là luật của quản trị máy). Không đọc/sửa gì ngoài thư mục này, không `sudo`, không đụng cron/systemd/firewall; cần thứ ngoài phạm vi thì báo quản trị máy.
 
 Trang admin (khi bật `LENS_ADMIN_UI`): **Tình trạng** cho Mongo, heartbeat worker, job theo trạng thái, push 24 giờ, cổng provider AI, chỉ mục RAG chờ dọn, account cleanup `attention`.
 
@@ -61,9 +62,23 @@ Trang admin (khi bật `LENS_ADMIN_UI`): **Tình trạng** cho Mongo, heartbeat 
 
 ## 5. Hết quota / tạm dừng provider AI
 
+Provider: chính là GPT qua Codex (`AI_PROVIDER=codex`, lượt tính vào plan ChatGPT của nhóm); Gemini Free qua API cho embedding RAG và dự phòng chat (`AI_FALLBACK_PROVIDER=gemini`, chỉ chuyển khi request có consent). Ngày 13/12/2026 VPS **chưa bật** dự phòng chat.
+
+Xem nhanh không cần admin web:
+
+```bash
+node scripts/deploy/quota-status.mjs --compose-env /srv/githot-lens/secrets/compose.env            # bảng dễ đọc
+node scripts/deploy/quota-status.mjs --compose-env … --out /srv/githot-lens/evidence/quota-$(date +%F).json   # lưu bằng chứng
+node scripts/deploy/quota-status.mjs --compose-env … --check; echo $?                               # 1 = có cảnh báo
+```
+
+Công cụ chỉ đọc Redis qua container backend, đầu ra không có owner id/prompt/secret. Cảnh báo: `PROVIDER_BUDGET_HIGH` (≥ 80% `AI_PROVIDER_CALLS_PER_DAY`), `PROVIDER_PAUSED` (cổng đang chặn), `PROVIDER_QUOTA_ERRORS` (provider trả 429/hết lượt hôm nay), `BUDGET_UNSET`, `AI_PROVIDER_UNSET`. File `--out` dùng trực tiếp cho `scripts/dev/ai-cost-report.mjs`.
+
 - Cổng `RATE_LIMITED` tự mở khi hết `retryAt`. `QUOTA_EXHAUSTED` không rõ giờ mở: tạm dừng tới khi operator mở, tối đa 24 giờ.
 - Đã xác nhận quota được cấp lại (ví dụ sang ngày mới, đã nạp thêm): Admin → Tình trạng → **Mở lại** (cần MFA trong 15 phút, lý do 5–200 ký tự, ghi audit `ai.resume`).
 - Mở lại khi chưa có quota chỉ làm provider trả 429 lần nữa và cổng đóng lại.
+- Codex hết lượt plan lâu (demo sắp diễn ra): đổi tạm `AI_PROVIDER=gemini` trong `backend.docker.env` (sao lưu trước), `$C up -d --no-deps --force-recreate backend worker`, kiểm readiness. Chỉ dùng dữ liệu demo khi chạy trên Gemini Free. Đổi lại `codex` sau khi plan được cấp lại.
+- Muốn tăng/giảm hạn mức của Lens: `AI_PROVIDER_CALLS_PER_DAY` (mỗi model/ngày, cả hệ thống) và `AI_USER_CALLS_PER_DAY` (mỗi người/ngày) trong `backend.docker.env`, rồi recreate như trên. Hiện đặt 300 và 30.
 
 ## 6. Thông báo đẩy không đến
 
@@ -87,11 +102,11 @@ Trang admin (khi bật `LENS_ADMIN_UI`): **Tình trạng** cho Mongo, heartbeat 
 
 ## 8. Ổ đĩa đầy
 
-Ngày 03/12/2026 `/` đã dùng 85% (24/29 GB). Deploy cần chỗ để pull image mới.
+Ngày 13/12/2026 `/` đã dùng 81% (23/29 GB, còn 5,6 GB). Image backend khoảng 830 MB; deploy cần chỗ để pull image mới.
 
 1. `df -h /`, `docker system df`, `du -sh /srv/githot-lens/* 2>/dev/null`.
 2. Image Lens cũ ngoài 5 bản giữ lại được xóa tự động sau mỗi lần deploy thành công. **Không** xóa image trong catalog (cần cho rollback) và không đụng volume.
-3. Có thể dọn an toàn: build cache của Docker (`docker builder prune`), log cũ ngoài Lens, các file `*.bak` quá cũ trong `secrets/` sau khi xác nhận không cần.
+3. Có thể dọn an toàn: build cache của Docker rootless (`docker builder prune`), log cũ trong `/srv/githot-lens/logs`, các file `*.bak` quá cũ trong `secrets/` sau khi xác nhận không cần. Phần đĩa ngoài `/srv/githot-lens` thuộc dịch vụ khác: báo quản trị máy, không tự dọn.
 
 ## 9. Bản Android phát hành
 
