@@ -37,7 +37,7 @@ Không ghi host/IP, khóa hay giá trị secret vào repo. Host lấy từ secre
 | Edge | `LENS_EDGE=host-proxy`: proxy của máy phục vụ `api.lens.githot.io.vn` → `127.0.0.1:3100`; backend không mở cổng nào khác |
 | Container | `mongo` 7.0.24 (giới hạn 450 MiB), `redis` 7.4.2 (160 MiB, `noeviction`, AOF), `backend` (400 MiB), `worker` (320 MiB); tất cả `restart=unless-stopped`; Mongo/Redis chỉ ở mạng nội bộ |
 | Dữ liệu | Docker volume `githot-lens_mongo-data`, `githot-lens_redis-data` (nằm dưới `/srv/githot-lens/.local/share/docker/volumes`). Không xóa volume, không `docker system prune` |
-| Thư mục | `app/repo` (cây code của commit đang chạy, `.lens-commit`), `app/repo.previous`, `bin/ci-deploy` (forced command của deploy key), `secrets/` (env, Codex, Firebase), `evidence/` (bằng chứng đo), `tools/` (bản công cụ chạy thử) |
+| Thư mục | `app/repo` (cây code của commit đang chạy, `.lens-commit`), `app/repo.previous`, `bin/ci-deploy` (forced command của deploy key), `secrets/` (env, Codex, Firebase), `evidence/` (bằng chứng đo) |
 | `secrets/compose.env` | Tên biến: `LENS_EDGE`, `LENS_TUNNEL_PORT`, `LENS_DOMAIN`, `REDIS_PASSWORD`, `LENS_BACKEND_ENV_FILE`, `CODEX_AUTH_DIR`, `LENS_BACKEND_IMAGE`, `LENS_CANDIDATE_MEM`, `LENS_CANDIDATE_HEAP_MB`, `LENS_ACME_EMAIL`, `FIREBASE_CREDENTIALS_DIR` |
 | `secrets/backend.docker.env` | Auth/mail (`JWT_ACCESS_SECRET`, `PUBLIC_AUTH_URL`, `TRUST_PROXY_HOPS`, `SMTP_URL`, `MAIL_FROM`, `GOOGLE_CLIENT_IDS`), AI (`AI_PROVIDER`, `CODEX_*`, `GEMINI_*`, `AI_PROVIDER_CALLS_PER_DAY=300`, `AI_USER_CALLS_PER_DAY=30`), Calendar (`CALENDAR_*`), FCM (`FCM_ENABLED=true`, `GOOGLE_APPLICATION_CREDENTIALS`), cờ composition (`LENS_CHAT_ENABLED`, `LENS_RAG_*`, `LENS_DOCUMENT_CALENDAR_ENABLED`). `LENS_ADMIN_UI` chưa bật |
 | Bản đang chạy | `ghcr.io/tamngx179/githot-lens-backend:0751c6d…` (deploy 07/12/2026 14:18 UTC). Catalog 5 bản: `0751c6d`, `188e13c`, `638c62a`, `a2a9978`, `a976e2e`. Trên máy còn image `0751c6d` và `188e13c`; quay về bản cũ hơn thì script tự pull từ GHCR (chạy qua workflow để có token nếu package private) |
@@ -103,7 +103,7 @@ Máy: RAM khả dụng thấp nhất 1.956 MiB, swap dùng tới 1.374 MiB (củ
 - Admin web chưa bật trên production (`LENS_ADMIN_UI`), nên chưa có admin nào đăng ký MFA trên VPS; theo dõi quota dùng công cụ dòng lệnh.
 - Mongo trong compose chưa bật auth (chỉ ở mạng nội bộ); cần trước khi có dữ liệu thật.
 - Ổ đĩa máy dùng chung 81%: mỗi image backend ~830 MB.
-- Tài khoản ChatGPT của nhóm chỉ dùng cho demo; phát hành công khai phải chọn lại provider (API trả phí).
+- Bản phát hành chính thức giữ nguyên Codex + Gemini Free theo quyết định của chủ dự án ngày 13/12/2026, chấp nhận rủi ro khóa tài khoản ChatGPT ([store-release.md](store-release.md#quyết-định-provider-cho-bản-phát-hành)).
 
 ## Kiểm tra
 
