@@ -47,6 +47,66 @@ export function trialPlan() {
   return Array.from({ length: 30 }, (_, i) => ({ id: `TAM${String(i + 1).padStart(2, '0')}`, owner: 'tam', scenario: scenarioNames[i % scenarioNames.length], status: 'pending', build: '', environment: '', startedAt: '', endedAt: '', crashed: null, observed: '', evidence: null }));
 }
 
+/** Parts1-3 closure is a separate profile, not a replacement for the20/30 Week7 runs. */
+export function polishPlan() {
+  return [
+    ['form-exit-retention', 'native'], ['keyboard-footer', 'native'], ['large-text-vi-dark', 'native'],
+    ['source-prerequisite', 'automated'], ['day-search-origin', 'native'], ['overlap-boundaries', 'automated'],
+    ['google-create-edit', 'native'], ['device-create-edit', 'native'], ['device-reminder-background', 'native'],
+    ['mixed-batch-no-reinsert', 'automated'], ['google-offline-same-request', 'native'], ['restart-resync', 'native'],
+  ].map(([scenario, proofKind], index) => ({ id: `P${String(index + 1).padStart(2, '0')}`, scenario, proofKind }));
+}
+
+const validHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+function polishIdentity(build, apkSha256) {
+  if (!text(build) || !validHash(apkSha256)) fail('Polish run needs a build and APK SHA256');
+}
+
+export async function exportPolish(root, build, apkSha256) {
+  polishIdentity(build, apkSha256);
+  await mkdir(root); // Exclusive run directory; interrupted runs remain available for review.
+  const run = { version: 1, profile: 'calendar-polish', build, apkSha256,
+    results: polishPlan().map(row => ({ ...row, status: 'pending', build, apkSha256, environment: '',
+      startedAt: '', endedAt: '', observed: '', wrote: false, confirmed: false, evidence: null })) };
+  await writeFile(resolve(root, 'polish-results.json'), JSON.stringify(run, null, 2) + '\n', { flag: 'wx' });
+}
+
+/** Validates declared proof consistency; never authenticates an observation or controls a provider. */
+export async function scorePolish(run, { root, build, apkSha256 }) {
+  polishIdentity(build, apkSha256);
+  const plan = polishPlan();
+  if (run?.version !== 1 || run.profile !== 'calendar-polish' || run.build !== build || run.apkSha256 !== apkSha256 ||
+    !Array.isArray(run.results) || run.results.length !== plan.length) fail('Wrong polish profile, build, APK or scenario count');
+  const seen = new Set(), evidence = new Set(), proofHashes = new Set();
+  const counts = kind => ({ planned: plan.filter(row => row.proofKind === kind).length, passed: 0, failed: 0, blocked: 0, pending: 0 });
+  const native = counts('native'), automated = counts('automated');
+  for (const row of run.results) {
+    const expected = plan.find(value => value.id === row?.id);
+    if (!expected || seen.has(row.id) || expected.scenario !== row.scenario || expected.proofKind !== row.proofKind ||
+      row.build !== build || row.apkSha256 !== apkSha256) fail('Unknown/duplicate polish scenario, proof kind, build or APK');
+    seen.add(row.id);
+    if (!['pending', 'passed', 'failed', 'blocked'].includes(row.status)) fail('Invalid polish result status');
+    const group = row.proofKind === 'native' ? native : automated;
+    if (row.status === 'pending') { group.pending++; continue; }
+    metadata(row, build);
+    await checkedEvidence(root, row.evidence, evidence);
+    if (proofHashes.has(row.evidence.sha256)) fail('Duplicate polish evidence hash');
+    proofHashes.add(row.evidence.sha256);
+    if (typeof row.wrote !== 'boolean' || typeof row.confirmed !== 'boolean' || row.wrote && !row.confirmed)
+      fail('Polish write outcome and explicit confirmation required');
+    if (row.status !== 'blocked') {
+      const stamp = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? Date.parse(value) : NaN;
+      if (!Number.isFinite(stamp(row.startedAt)) || !Number.isFinite(stamp(row.endedAt)) || stamp(row.endedAt) <= stamp(row.startedAt))
+        fail('Actual polish trial timestamps required');
+    }
+    group[row.status]++;
+  }
+  const passed = native.passed + automated.passed, failed = native.failed + automated.failed;
+  const blocked = native.blocked + automated.blocked, pending = native.pending + automated.pending;
+  return { profile: run.profile, build, apkSha256, planned: plan.length, executed: passed + failed, passed, failed, blocked, pending,
+    native, automated, acceptanceComplete: passed === plan.length };
+}
+
 async function checkedEvidence(root, ref, used) {
   if (!ref || !text(ref.path) || !/^[a-f0-9]{64}$/.test(ref.sha256 ?? '') || isAbsolute(ref.path)) fail('Evidence needs a relative path and SHA256');
   const base = await realpath(root), path = await realpath(resolve(base, ref.path));
@@ -132,14 +192,15 @@ export async function exportRun(root, build) {
 }
 
 if (process.argv[1] && await realpath(resolve(process.argv[1])) === await realpath(fileURLToPath(import.meta.url))) {
-  const [command, path, build] = process.argv.slice(2);
+  const [command, path, build, apkSha256] = process.argv.slice(2);
   try {
-    if (!text(path) || !text(build)) fail('Usage: node scripts/dev/tam-calendar-acceptance.mjs export|calendar|trials <directory-or-json> <build>');
+    if (!text(path) || !text(build)) fail('Usage: node scripts/dev/tam-calendar-acceptance.mjs export|calendar|trials|polish-export|polish <directory-or-json> <build> [apk-sha256 for polish]');
     if (command === 'export') await exportRun(resolve(path), build);
+    else if (command === 'polish-export') await exportPolish(resolve(path), build, apkSha256);
     else {
       const rows = JSON.parse(await readFile(path, 'utf8'));
-      const options = { root: dirname(resolve(path)), build };
-      const summary = command === 'calendar' ? await scoreCalendar(rows, options) : command === 'trials' ? await summarizeTrials(rows, options) : fail('Unknown command');
+      const options = { root: dirname(resolve(path)), build, apkSha256 };
+      const summary = command === 'calendar' ? await scoreCalendar(rows, options) : command === 'trials' ? await summarizeTrials(rows, options) : command === 'polish' ? await scorePolish(rows, options) : fail('Unknown command');
       console.log(JSON.stringify(summary, null, 2));
       if (!summary.acceptanceComplete) process.exitCode = 1;
     }
