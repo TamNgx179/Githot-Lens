@@ -64,18 +64,18 @@ Sau buổi đo: `node scripts/dev/server-usage.mjs summarize usage.jsonl`. Exit 
 
 ### 6. Triển khai và phục hồi
 
-Bộ fault test tự động (32 test, `scripts/deploy/tests`) đã có từ tuần 5–6. Phần còn thiếu từ tuần 6 là **drill thật trên VPS**: rollback qua workflow `action=rollback` và deploy một image cố ý không ready. Cả hai gây gián đoạn ngắn nên cần nhóm chọn giờ. Ghi: thời gian từ lúc bắt đầu đến khi `/v1/health/ready` trả ready, journal deploy, catalog `.releases.json` trước/sau và số image (mục 5).
+Bộ fault test tự động (32 test, `scripts/deploy/tests`) đã có từ tuần 5–6. Phần còn thiếu từ tuần 6 là **drill thật trên VPS**: rollback qua workflow `action=rollback` và deploy một image cố ý không ready. Cả hai gây gián đoạn ngắn nên cần nhóm chọn giờ. Ghi: thời gian từ lúc bắt đầu đến khi `/v1/health/readiness` trả ready, journal deploy, catalog `.releases.json` trước/sau và số image (mục 5).
 
 ## Kết quả đo
 
 | Hạng mục | Chỉ tiêu | Kết quả | Bằng chứng |
 | --- | --- | --- | --- |
-| Chi phí AI (USD hoặc gói) theo ngày/model | Có số thật, ghi nguồn giá | Chưa đo | |
+| Chi phí AI (USD hoặc gói) theo ngày/model | Có số thật, ghi nguồn giá | Chưa đo: production 0 lượt gọi AI từ 07/12 đến 13/12 | `quota-status.mjs`, [week8-phat.md](week8-phat.md#hướng-dẫn-theo-dõi-quota) |
 | Budget/quota chặn đúng | App báo hết lượt; `calls` không tăng | Chưa đo | |
 | AC-16 retrieval | ≥12/15, 5/5, q04 | Chưa đo | |
 | Push delivery | Một thông báo mỗi tác vụ; không gửi sau logout | Chưa đo | |
 | Rollback drill trên VPS | Về bản trước, ready, ≤5 image | Chưa đo (cần nhóm chọn giờ) | |
-| Tài nguyên máy chủ | RAM/CPU/disk p95 trong buổi thử | Chưa đo | |
+| Tài nguyên máy chủ | RAM/CPU/disk p95 trong buổi thử | Chưa đo trong buổi thử; mức nền lúc rảnh 13/12 đã đo | [week8-phat.md](week8-phat.md#tài-nguyên-máy-chủ-lúc-nghỉ) |
 | 33 phiên thử | 33 passed, không crash | 0/33 | |
 
 ## Kiểm tra

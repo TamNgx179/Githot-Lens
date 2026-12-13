@@ -45,7 +45,7 @@ Tài liệu này là đầu vào cho privacy policy, điều khoản sử dụng
 
 - Google OAuth và Google Calendar API.
 - Firebase Cloud Messaging nếu FCM được bật.
-- AI/embedding provider được cấu hình, ví dụ Gemini, Codex hoặc Groq.
+- AI provider: GPT qua Codex (tài khoản ChatGPT của nhóm, chỉ server demo) cho chat, trả lời RAG và trích bản nháp lịch; Gemini API (Free) cho embedding RAG và dự phòng chat khi được bật và có consent. Groq không được cấu hình.
 
 Khi gửi dữ liệu ra dịch vụ ngoài, phải ghi nhận provider, loại dữ liệu, mục đích, consent/disclosure và chính sách retention của provider.
 
