@@ -1,6 +1,6 @@
 # Hướng dẫn xử lý sự cố vận hành (owner: Phát)
 
-Cập nhật 13/12/2026. Áp dụng cho VPS demo hiện tại: Docker **rootless** dưới user `githot`, `LENS_EDGE=host-proxy`, proxy của máy phục vụ `api.lens.githot.io.vn` → `127.0.0.1:3100`. Host/IP lấy từ secret `VPS_HOST` của repo, không ghi vào tài liệu. Chi tiết triển khai: [deploy/README.md](../deploy/README.md); rollback: [week5-phat.md](week5-phat.md#rollback).
+Cập nhật 13/12/2026. Áp dụng cho VPS demo hiện tại: Docker **rootless** dưới user `githot`, `LENS_EDGE=host-proxy`, proxy của máy phục vụ `api.lens.githot.io.vn` → `127.0.0.1:3100`. Host/IP lấy từ secret `VPS_HOST` của repo, không ghi vào tài liệu. Chi tiết triển khai: [deploy/README.md](../deploy/README.md); rollback: [mục 3](#3-rollback).
 
 Nguyên tắc: **giữ bản đang chạy trước, tìm nguyên nhân sau**. Không xóa volume Mongo/Redis, không `docker system prune`, không sửa file trong `secrets/` khi chưa sao lưu (`cp x x.bak-<ngày>-<lý do>`), không dán token/env vào chat hay issue.
 

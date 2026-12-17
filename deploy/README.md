@@ -1,6 +1,6 @@
 # Triển khai VPS demo (owner: Phát)
 
-Trạng thái 13/12/2026: đang chạy trên VPS demo dùng chung theo chế độ `LENS_EDGE=host-proxy` (mục [Công khai qua reverse proxy của máy](#công-khai-qua-reverse-proxy-của-máy-lens_edgehost-proxy)), Docker rootless user `githot`, thư mục `/srv/githot-lens`. Bàn giao cấu hình và cách theo dõi: [docs/week8-phat.md](../docs/week8-phat.md); xử lý sự cố: [docs/runbook-su-co.md](../docs/runbook-su-co.md). Mục "Lần đầu trên VPS" dưới đây là chế độ Caddy riêng (máy không dùng chung).
+Trạng thái 13/12/2026: đang chạy trên VPS demo dùng chung theo chế độ `LENS_EDGE=host-proxy` (mục [Công khai qua reverse proxy của máy](#công-khai-qua-reverse-proxy-của-máy-lens_edgehost-proxy)), Docker rootless user `githot`, thư mục `/srv/githot-lens`. Theo dõi hệ thống và xử lý sự cố: [runbook](../docs/runbook-su-co.md). Mục "Lần đầu trên VPS" dưới đây là chế độ Caddy riêng (máy không dùng chung).
 
 ## Topology
 
@@ -96,7 +96,7 @@ node scripts/deploy/deploy.mjs --rollback --to <image trong catalog> --env … -
 Hoặc chạy workflow **Deploy backend** với `action=rollback` (`ref` trống = bản ngay trước, hoặc SHA 40 ký tự đã từng chạy). Chỉ nhận image
 trong catalog 5 bản gần nhất của chính máy đó; không chạy candidate; bản đích không ready thì bản đang dùng được khởi động lại.
 Sau mỗi lần thay thành công, image cũ của cùng repository ngoài 5 bản được giữ bị xóa khỏi máy (repository khác không bị động tới).
-Rollback không hoàn tác dữ liệu và dùng compose của cây code hiện tại. Chi tiết và phần chưa diễn tập: `docs/week5-phat.md`.
+Rollback không hoàn tác dữ liệu và dùng compose của cây code hiện tại. Xem [runbook rollback](../docs/runbook-su-co.md#3-rollback); việc có script không chứng minh đã diễn tập trên production.
 
 
 ## Chế độ tunnel cho VPS dùng chung (`LENS_EDGE=tunnel`)

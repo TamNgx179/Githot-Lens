@@ -4,12 +4,12 @@
     {
       "id": "UI-01-04",
       "status": "blocked",
-      "evidence": "Tuần8 bổ sung: TypeScript,960logic/429UI tests đạt; thêm edge thay service suite Chat11test đạt. Sửa badge loại nhánh số trang trí khỏi accessibility và Back menu Chat chỉ chặn khi focus. APKQA mới kiểm trên Week6: Back đóng menu/giữ draft, inbox chia ngày, đã đọc trắng/chưa đọc slate, mở lại đúng mẫu và badge giữ1. TalkBack native sau sửa không chạy theo yêu cầu dùng Week6 bình thường; AVD16KB đã dọn, bằng chứng16KB cũ chỉ thuộc artifact trước sửa. Public store chưa mở; xem handoff."
+      "evidence": "Tuần8 bổ sung: TypeScript,960logic/429UI tests đạt; thêm edge thay service suite Chat11test đạt. Sửa badge loại nhánh số trang trí khỏi accessibility và Back menu Chat chỉ chặn khi focus. APKQA mới kiểm trên Week6: Back đóng menu/giữ draft, inbox chia ngày, đã đọc trắng/chưa đọc slate, mở lại đúng mẫu và badge giữ1. TalkBack native sau sửa không chạy theo yêu cầu dùng Week6 bình thường; AVD16KB đã dọn, bằng chứng16KB cũ chỉ thuộc artifact trước sửa. Public store chưa mở; xem docs/store-release.md."
     },
     {
       "id": "DATA-01",
       "status": "blocked",
-      "evidence": "Tuần8:474API tests với Mongo replica-set/Redis thử riêng đạt, gồm MFA/account cleanup/ownerfencing. LOCAL alarm phục hồi sau quyền off/on và thông báo đúng giờ đã kiểm. SAFCSV của Google/LOCAL ghi được tệp; LOCAL đã kiểm giới hạn tuần. Manifestrelease backupfalse/extractionrules đã kiểm. Không thực hiện xóa tài khoản thật hoặc restore destructively; xem giới hạn trong docs/tam-week8-handoff.md."
+      "evidence": "Tuần8:474API tests với Mongo replica-set/Redis thử riêng đạt, gồm MFA/account cleanup/ownerfencing. LOCAL alarm phục hồi sau quyền off/on và thông báo đúng giờ đã kiểm. SAFCSV của Google/LOCAL ghi được tệp; LOCAL đã kiểm giới hạn tuần. Manifestrelease backupfalse/extractionrules đã kiểm. Không thực hiện xóa tài khoản thật hoặc restore destructively; xem giới hạn trong docs/store-release.md."
     },
     {
       "id": "POL-01",
@@ -19,17 +19,17 @@
     {
       "id": "AI-01",
       "status": "blocked",
-      "evidence": "Tuần8: worker VPS thật trả đúng hai bản nháp từ mẫu QA W8 FCM RELEASE1223 trên APK releaseQA có payload giống bản ký upload. FCM hiện trên thanh thông báo khi Lens ở nền; tap mở đúng kết quả, badge1->2->1; không tự lưu lịch. Chưa nghiệm thu mọi provider/safety/quota/retention cho public store; xem docs/tam-week8-handoff.md."
+      "evidence": "Tuần8: worker VPS thật trả đúng hai bản nháp từ mẫu QA W8 FCM RELEASE1223 trên APK releaseQA có payload giống bản ký upload. FCM hiện trên thanh thông báo khi Lens ở nền; tap mở đúng kết quả, badge1->2->1; không tự lưu lịch. Chưa nghiệm thu mọi provider/safety/quota/retention cho public store; xem docs/store-release.md."
     },
     {
       "id": "SEC-PERM",
       "status": "blocked",
-      "evidence": "Tuần8: merged manifest và manifest AAB/APK cuối đã kiểm, bỏ overlay/storage cũ/dev alias/DevLauncher activity, tắt backup và giữ Calendar/FCM receivers. Chữ ký upload đã đối chiếu; không đọc secret. Chưa hoàn tất history/artifact secret scan và bằng chứng CAL-05 môi trường production/runbook, nên giữ blocked. Xem docs/tam-week8-handoff.md."
+      "evidence": "Tuần8: merged manifest và manifest AAB/APK cuối đã kiểm, bỏ overlay/storage cũ/dev alias/DevLauncher activity, tắt backup và giữ Calendar/FCM receivers. Chữ ký upload đã đối chiếu; không đọc secret. Chưa hoàn tất history/artifact secret scan và bằng chứng CAL-05 môi trường production/runbook, nên giữ blocked. Xem docs/store-release.md."
     },
     {
       "id": "REL-01",
       "status": "blocked",
-      "evidence": "Tuần8: AAB/APK upload0.1.1/code2 đạt chữ ký/package/SDK36/debugfalse,bundletool,ELF/ZIP16KB4ABI. APK upload trước bổ sung UI đã chạy PAGE_SIZE16384,Google login,SQLite,form lịch/cancel,TalkBack focus/thao tác. Quan sát18:38–20:19 có cả idle/nền, không thêm exit/crash/ANR; giữ3LOW_MEMORY trước mốc. QA kiểm GoogleCSV/AI/FCM, LOCAL nhắc đúng giờ đo riêng. Thiết bị thật được bỏ qua; không mở gate public store. Xem handoff."
+      "evidence": "Tuần8: AAB/APK upload0.1.1/code2 đạt chữ ký/package/SDK36/debugfalse,bundletool,ELF/ZIP16KB4ABI. APK upload trước bổ sung UI đã chạy PAGE_SIZE16384,Google login,SQLite,form lịch/cancel,TalkBack focus/thao tác. Quan sát18:38–20:19 có cả idle/nền, không thêm exit/crash/ANR; giữ3LOW_MEMORY trước mốc. QA kiểm GoogleCSV/AI/FCM, LOCAL nhắc đúng giờ đo riêng. Thiết bị thật được bỏ qua; không mở gate public store. Xem docs/store-release.md."
     },
     {
       "id": "REL-02",
