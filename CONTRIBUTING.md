@@ -2,9 +2,9 @@
 
 **Bắt buộc trước mọi thay đổi:** đọc [store coding rules](docs/store-coding-rules.md), ghi `STORE-RULES: reviewed` trong What changed của MR và mã rule/evidence trong Verification evidence. Giữ đúng bốn mục MR template. Chạy `npm run verify`; chỉ nộp store khi `npm run release:check` và checklist phát hành đạt với bằng chứng thật.
 
-Tất cả người đóng góp phải đọc tài liệu này và [mẫu MR](docs/mr-template.md) **trước khi bắt đầu**, rồi đọc [spec](docs/product-spec.md), [architecture](docs/architecture.md) và [phân công](docs/implementation-plan.md). Thay đổi admin/deploy phải đọc [admin](docs/product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules) và [rollback](docs/product-spec.md#4-quy-tắc-nghiệp-vụ-business-rules).
+Tất cả người đóng góp phải đọc tài liệu này và [mẫu MR](docs/mr-template.md) **trước khi bắt đầu**, rồi đọc [spec](docs/product-spec.md) và [architecture](docs/architecture.md). Thay đổi admin/deploy phải đọc các quy tắc liên quan trong spec và [hướng dẫn vận hành](docs/runbook-su-co.md).
 
-Repo dùng GitHub nên tên chính thức là Pull Request (PR); nhóm gọi MR thì vẫn dùng cùng template. Không thêm template GitLab không được dùng. Có source workflow PR/rule validator; chưa được commit/chạy trên GitHub, ruleset/required checks chưa cấu hình. Không tuyên bố đã enforce remote.
+Repo dùng GitHub nên tên chính thức là Pull Request (PR); nhóm gọi MR thì vẫn dùng cùng template. Không thêm template GitLab không được dùng. Workflow kiểm PR/main nằm trong `.github/workflows/verify.yml`; cấu hình branch protection/required checks trên GitHub cần kiểm riêng khi thay đổi quy trình.
 
 ## Trước khi sửa
 

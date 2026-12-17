@@ -109,7 +109,7 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 
 ### Bổ sung worker recovery — 23/10/2026
 
-[Đặc tả worker recovery và kế hoạch tuần 3](worker-recovery-spec.md) bổ sung BR-11/14/27/43/44 và AC-08/09/10: durable retry budget, checkpoint resume, unknown-commit reconciliation, worker health, bounded shutdown/replacement và process fault tests. Đây là yêu cầu cần triển khai, không xác nhận các mục đã đạt.
+[Kiến trúc job và worker](architecture.md#job-bền-vững-và-thông-báo) bổ sung BR-11/14/27/43/44 và AC-08/09/10: durable retry budget, checkpoint resume, unknown-commit reconciliation, worker health, bounded shutdown/replacement và process fault tests. Đây là yêu cầu cần triển khai, không xác nhận các mục đã đạt.
 
 Với **cloud document/RAG**, giới hạn là tối đa **3 executions tổng cộng gồm lần đầu**, tính chung retry/fallback; diễn đạt “retry ≤3” ở AC-10 không cho phép lần gọi thứ tư. Calendar giữ retry/cycle và unknown-write policy riêng ở BR-34, không bị thay bởi giới hạn cloud này. Restart/queue reconstruction/manual retry không được reset budget để né giới hạn. Bản intake 24h/execution 10 phút hiện tại phải được đối chiếu và chuyển đổi theo giới hạn job 15 phút/provider ≤90 giây trong spec, không coi hiện trạng là yêu cầu mới.
 
