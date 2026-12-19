@@ -1,5 +1,5 @@
 {
-  "reviewedOn": "2026-12-07",
+  "reviewedOn": "2026-12-19",
   "checks": [
     {
       "id": "UI-01-04",
@@ -14,7 +14,7 @@
     {
       "id": "POL-01",
       "status": "blocked",
-      "evidence": "Có prototype privacy và cấu hình URL HTTPS công khai với UI lỗi/thiếu cấu hình. Chưa xác nhận URL nhận yêu cầu xóa hoạt động hay nội dung/contact/policy đã duyệt; chưa chốt OAuth/Data safety/retention với chủ phần việc."
+      "evidence": "19/12: policy EN/VI dùng chung nguồn app/Markdown, Help offline và trước đăng nhập, support minhtam1792005@gmail.com do chủ dự án cung cấp. Thêm public privacy/deletion HTML qua API, HTTP test không cần session đạt, có Data safety/App access draft. Production GET account-links vẫn trả hai URL null; route mới chưa deploy, chưa xác nhận tiếp nhận yêu cầu xóa, OAuth production/provider authorization hoặc khai báo Console. Giữ blocked; xem docs/policies/store-submission.md."
     },
     {
       "id": "AI-01",
@@ -29,7 +29,7 @@
     {
       "id": "REL-01",
       "status": "blocked",
-      "evidence": "Tuần8: AAB/APK upload0.1.1/code2 đạt chữ ký/package/SDK36/debugfalse,bundletool,ELF/ZIP16KB4ABI. APK upload trước bổ sung UI đã chạy PAGE_SIZE16384,Google login,SQLite,form lịch/cancel,TalkBack focus/thao tác. Quan sát18:38–20:19 có cả idle/nền, không thêm exit/crash/ANR; giữ3LOW_MEMORY trước mốc. QA kiểm GoogleCSV/AI/FCM, LOCAL nhắc đúng giờ đo riêng. Thiết bị thật được bỏ qua; không mở gate public store. Xem docs/store-release.md."
+      "evidence": "19/12: APK/AAB upload0.1.2/code3 cùng package com.githotlens.app; manifest APK SDK36/debugfalse, bundletool validate, ELF16KB của92native libraries/4ABI và ZIP16KB APK đạt. QA ký debug để cập nhật giữ dữ liệu, 1308entry nội dung khớp release; người dùng xác nhận Google Sign-In thành công trên Week6, Help mở/expand/Back và Privacy mở/đóng native đạt. Chưa chạy bản0.1.2 trên16KBdevice hoặc Play pre-launch; bằng chứng16KB runtime tuần8 chỉ thuộc artifact cũ, thiết bị thật đã được bỏ qua. Public store vẫn blocked."
     },
     {
       "id": "REL-02",

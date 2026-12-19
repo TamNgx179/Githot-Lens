@@ -2,6 +2,20 @@
 
 Đọc [store coding rules](store-coding-rules.md) trước code. `npm run verify` kiểm source/rules; `npm run release:check` chặn phát hành theo [audit hiện tại](release-readiness.json). Fail release là có chủ ý khi thiếu bằng chứng; không đổi trạng thái chỉ để pass CI. UI/rules refactor chưa thay nghiệm thu native/Play Console.
 
+## Rà phát hành 19/12/2026
+
+Phần hỗ trợ Nam: Help offline EN/VI trong Hồ sơ và trước đăng nhập; CLI kiểm và tổng hợp quan sát JSON/CSV với [10 kịch bản tổng hợp](evaluation/README.md), không điền kết quả giả; policy EN/VI dùng chung nguồn app và Markdown. [Store submission pack](policies/store-submission.md) có mô tả, Data safety, disclosure, App access và hướng dẫn xóa ngoài app. Email hỗ trợ do chủ dự án cung cấp: **minhtam1792005@gmail.com**.
+
+Đã build APK và AAB **0.1.2 / versionCode 3**, package `com.githotlens.app`, target SDK 36, ký cùng chứng chỉ upload. Cả hai đạt kiểm ELF 16 KB; APK đạt ZIP alignment, `debuggable=false` và đối chiếu quyền. AAB có `allowBackup=false`, không thành phần DevLauncher/DevMenu và đạt `bundletool validate`. Bản QA cài cập nhật trên Week6 có 1.308 entry nội dung giống APK release, chỉ khác chữ ký. Người dùng đã đăng nhập Google thành công; Help mở/đóng topic và Back đúng, có kiểm tiếng Anh nền sáng, tiếng Việt nền tối; Privacy mở/đóng riêng. Chưa chạy APK ký upload trực tiếp hoặc kiểm lại trên máy 16 KB. Đã xóa 13 APK/AAB cũ, giải phóng 1.896.765.977 byte.
+
+Kiểm tra độc lập đạt: 999 kiểm thử logic mobile, 479 kiểm thử UI trong lượt đầy đủ và 19 kiểm thử UI tập trung sau bổ sung Help trước đăng nhập; 483 kiểm thử API, 27 kiểm thử CLI đánh giá, 77 kiểm thử công cụ phát triển (2 bỏ qua). Lượt `verify` ban đầu dừng tại API vì Docker chưa chạy; API và công cụ phát triển đã chạy lại đạt sau đó, không ghi nhận toàn lệnh `verify` ban đầu là thành công. Template đánh giá thực chạy có 0 quan sát, không phải 10 ca nghiệm thu đã đạt.
+
+Backend có GET `/v1/public/privacy` và `/v1/public/account-deletion`, không cần đăng nhập, không nhận mật khẩu, không xóa bằng GET. Khi deploy xong, người vận hành kiểm HTML HTTPS thật rồi tự đặt `PUBLIC_PRIVACY_URL`/`PUBLIC_DELETION_URL` trỏ đúng hai trang. Không coi URL đã live chỉ vì route có trong source. Bộ phát hành không tự đổi ENV production.
+
+Cấu hình Gemini Free có hạn chế dữ liệu và GPT qua tài khoản nhóm cần đối chiếu quyền provider cho public service; consent/risk acceptance không thay điều khoản đó. Chủ dự án đã quyết định giữ provider ngày 13/12 nhưng chưa có chứng cứ ủy quyền bổ sung cho cách phục vụ người dùng công khai. Đây vẫn là mục chặn public release, không phải lỗi có thể sửa bằng đổi nhãn checklist.
+
+Giữ các mục Console, OAuth production, kiểm thực tế trên artifact mới và phê duyệt nội dung ở trạng thái chưa xác nhận cho đến khi có bằng chứng. Build APK/AAB ký upload phục vụ kiểm/nộp thử, không là lời bảo đảm store approval. Phần checklist cũ bên dưới là danh sách kiểm, không phải trạng thái nghiệm thu mới nhất.
+
 Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ thuật không bảo đảm được duyệt. Kiểm tra lại nguồn chính thức, bảng quản lý cửa hàng và thư viện thực tế trước nộp. Tạo tài khoản, trả phí, ký thỏa thuận, tải lên hoặc phát hành phải được chủ dự án cho phép.
 
 ## Chuẩn bị chung
