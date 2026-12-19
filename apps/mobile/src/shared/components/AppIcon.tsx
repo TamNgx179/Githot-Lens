@@ -23,6 +23,7 @@ import CalendarPlus from 'lucide-react-native/icons/calendar-plus';
 import Globe from 'lucide-react-native/icons/globe';
 import Languages from 'lucide-react-native/icons/languages';
 import HelpCircle from 'lucide-react-native/icons/circle-question-mark';
+import WifiOff from 'lucide-react-native/icons/wifi-off';
 import Info from 'lucide-react-native/icons/info';
 import LockKeyhole from 'lucide-react-native/icons/lock-keyhole';
 import LogOut from 'lucide-react-native/icons/log-out';
@@ -58,6 +59,7 @@ const icons = {
   'email-outline': Mail, 'phone-outline': Phone, 'map-marker-outline': MapPin,
   'eye-outline': Eye, 'eye-off-outline': EyeOff, 'cog-outline': Settings,
   'shield-check-outline': ShieldCheck, 'bell-outline': Bell,
+  'help-circle-outline': HelpCircle, 'wifi-off': WifiOff,
   'white-balance-sunny': Sun, 'moon-waning-crescent': Moon,
   translate: Languages, globe: Globe, logout: LogOut, 'delete-outline': Trash2,
   plus: Plus, refresh: RefreshCw, repeat: Repeat2, check: Check, close: X, menu: Menu, 'information-outline': Info,

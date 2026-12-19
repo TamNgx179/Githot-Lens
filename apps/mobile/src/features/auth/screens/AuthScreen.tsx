@@ -21,6 +21,7 @@ import type { UserProfile } from '../types/auth.types';
 import { glossyPrimary, surfaceDepth } from '../../../shared/components/surface-depth';
 import { useResponsiveLayout } from '../../../shared/layout/useResponsiveLayout';
 import { focusedFieldOffset } from '../../../shared/layout/focused-field';
+import { PublicHelpDialog } from '../../help/components/PublicHelpDialog';
 type Mode = 'login' | 'register' | 'forgot' | 'verify' | 'reset' | 'account' | 'change' | 'delete';
 function Text(props: ComponentProps<typeof NativeText>) {
   const { language } = usePreferences();
@@ -121,6 +122,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
   useEffect(() => () => clearTimeout(revealTimer.current), []);
   const [mode, setMode] = useState<Mode>('login'), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [confirm, setConfirm] = useState(''), [current, setCurrent] = useState('');
   const [remember, setRemember] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [linkToken, setLinkToken] = useState('');
   const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
   const [hasPassword, setHasPassword] = useState<boolean | null>(null), [reauthToken, setReauthToken] = useState('');
@@ -235,7 +237,7 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
           </View>
         </>}
   </>;
-  return <SafeAreaView style={[styles.safe, theme.dark && { backgroundColor: theme.colors.background }]}><KeyboardAvoidingView style={styles.page} behavior="padding" keyboardVerticalOffset={Platform.OS === 'android' ? insets.top : 0}>
+  return <><SafeAreaView style={[styles.safe, theme.dark && { backgroundColor: theme.colors.background }]}><KeyboardAvoidingView style={styles.page} behavior="padding" keyboardVerticalOffset={Platform.OS === 'android' ? insets.top : 0}>
     <ScrollView ref={scroll} onScroll={event => { scrollOffset.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={32}
       onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; revealField(); }} keyboardShouldPersistTaps="handled" keyboardDismissMode="none" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator>
     {layout.heroHeight > 0 && <View style={[styles.hero, { height: layout.heroHeight }]}>
@@ -274,8 +276,12 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
         </View>}
         {authActions}
       </>}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('Help, privacy & terms', 'Hướng dẫn, riêng tư & điều khoản')}
+        onPress={() => { Keyboard.dismiss(); setHelpOpen(true); }} style={{ minHeight: 48, justifyContent: 'center', alignItems: 'center', marginTop: 12 }}>
+        <Text style={[styles.link, { color: theme.colors.primary, textAlign: 'center' }]}>{t('Help, privacy & terms', 'Hướng dẫn, riêng tư & điều khoản')}</Text>
+      </Pressable>
     </View></ScrollView>
-  </KeyboardAvoidingView></SafeAreaView>;
+  </KeyboardAvoidingView></SafeAreaView><PublicHelpDialog visible={helpOpen} onClose={() => setHelpOpen(false)} /></>;
 }
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#ffe1c7' }, page: { flex: 1, width: '100%', maxWidth: 540, alignSelf: 'center' }, hero: { backgroundColor: '#ffc391' },

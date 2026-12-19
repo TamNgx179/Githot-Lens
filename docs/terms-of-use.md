@@ -1,70 +1,47 @@
-# Điều khoản sử dụng Githot Lens
+# Điều khoản sử dụng / Terms of use — Githot Lens
 
-Bản ghi này là bản đầu cho Điều khoản sử dụng của ứng dụng Githot Lens. Nội dung cần được rà soát lại bởi người phụ trách pháp lý/chính sách trước khi deploy production. Đây không phải lời khuyên pháp lý cuối cùng.
+Version: 2026-12-19. Technical draft for 0.1.2/code3; not a publication or legal/store approval receipt.
 
-## 1) Chấp nhận điều khoản
+Responsible app / Ứng dụng: **Githot Lens**. Contact / Liên hệ: **minhtam1792005@gmail.com** (owner supplied). Chủ dự án xác nhận tên chủ thể vận hành/pháp lý, điều kiện theo khu vực và nội dung cuối trước khi công bố.
 
-Bằng cách đăng ký, truy cập hoặc sử dụng Githot Lens, bạn xác nhận đã đọc, hiểu và đồng ý với các điều khoản sau đây.
+## Tiếng Việt
 
-## 2) Mô tả dịch vụ
+### Sử dụng Lens
 
-Githot Lens là ứng dụng hỗ trợ:
+Lens giúp người từ 18 tuổi đọc tài liệu, hỏi AI và chuẩn bị lịch. Chỉ xử lý nội dung bạn có quyền sử dụng. Không dùng để lạm dụng, xử lý nội dung trái luật hoặc truy cập dữ liệu người khác.
 
-- đăng ký, đăng nhập và quản lý tài khoản
-- đồng bộ lịch cá nhân, tạo và sửa sự kiện
-- chat AI, hỗ trợ tài liệu, OCR và RAG (nếu đang bật)
-- push notification và thông báo hệ thống
+### Kiểm tra trước khi dùng
 
-## 3) Đăng ký và tính hợp lệ
+AI và OCR có thể sai, không thay thế tư vấn chuyên môn. Kiểm tra nguồn, ngày và múi giờ. Thay đổi lịch cần bạn xác nhận. Báo cáo câu trả lời AI có hại hoặc sai ngay trong app.
 
-- Người dùng phải cung cấp thông tin chính xác và hiện tại
-- Không được sử dụng tài khoản để giả mạo, lừa dối hoặc vi phạm pháp luật
-- Người dùng chịu trách nhiệm về hoạt động trên tài khoản của mình
-- Chúng tôi có quyền khóa hoặc hủy tài khoản nếu phát hiện hành vi gây hại, lạm dụng hoặc vi phạm chính sách
+### Khả dụng và dữ liệu
 
-## 4) Quyền sở hữu và nội dung người dùng
+Mạng, hạn mức nhà cung cấp và giới hạn Android có thể làm gián đoạn AI, đồng bộ hoặc thông báo. Không cam kết dịch vụ liên tục hoặc push đúng tức thì. Xuất dữ liệu quan trọng. Cài lại có thể mất lịch sử local. Chính sách riêng tư mô tả xử lý và xóa; các quyền hợp pháp của người dùng vẫn được giữ.
 
-- Nội dung do người dùng tạo ra, tải lên hoặc nhập vào hệ thống thuộc quyền sở hữu của người dùng, trong phạm vi được phép
-- Người dùng cam kết không đăng tải nội dung vi phạm pháp luật, quyền sở hữu trí tuệ, nhạy cảm hoặc gây hại
-- Githot Lens được phép xử lý nội dung đó theo mục đích cung cấp dịch vụ đã công bố, chẳng hạn như OCR, lưu trữ chat, đồng bộ lịch, AI hỗ trợ, v.v.
+### Liên hệ và thay đổi
 
-## 5) Sử dụng AI và dữ liệu
+Liên hệ Githot Lens: minhtam1792005@gmail.com. Thay đổi quan trọng về xử lý hoặc điều khoản cần cập nhật thông báo; bản thử này chưa đồng nghĩa đã được duyệt phát hành công khai.
 
-- Tính năng AI có thể sử dụng dữ liệu đầu vào để tạo kết quả tương ứng
-- Người dùng phải tự chịu trách nhiệm với các nội dung do mình nhập và các quyết định dựa trên kết quả AI
-- Khi tính năng AI hoặc RAG được bật, cần tuân thủ các điều kiện consent và chính sách lưu trữ dữ liệu tương ứng
-- Chúng tôi không đảm bảo kết quả AI luôn chính xác, hoàn toàn đáng tin cậy hoặc phù hợp với mọi trường hợp
+## English
 
-## 6) Quyền riêng tư và dữ liệu
+### Using Lens
 
-Việc thu thập, lưu trữ và xử lý dữ liệu người dùng phải tuân theo Chính sách quyền riêng tư tương ứng. Người dùng cần đọc và hiểu chính sách đó trước khi sử dụng dịch vụ đầy đủ.
+Lens helps adults 18+ read documents, ask AI and prepare calendar events. Only process content you are authorized to use. Do not use it for abuse, unlawful content or attempts to access other users’ data.
 
-## 7) Bản quyền phần mềm
+### Check before you act
 
-- Githot Lens là sản phẩm phần mềm do nhóm phát triển quản lý và bảo trì
-- Người dùng không được sao chép, phân phối, sửa đổi trái phép phần mềm, trừ khi được cấp phép rõ ràng
-- Tất cả logo, nhãn hiệu và giao diện có thể thuộc quyền sở hữu của nhóm phát triển hoặc nhà tài trợ tương ứng
+AI and OCR can be wrong and do not replace professional advice. Check citations, dates and time zones. Calendar changes require your confirmation. Report harmful or incorrect AI answers in the app.
 
-## 8) Hạn chế trách nhiệm
+### Availability and your data
 
-- Chúng tôi không chịu trách nhiệm cho mọi thiệt hại gián tiếp, hậu quả, tổn thất dữ liệu hoặc mất mát do lỗi hệ thống, mạng, AI, đồng bộ lịch, hoặc provider bên ngoài gây ra
-- Dịch vụ có thể bị gián đoạn do bảo trì, lỗi kỹ thuật hoặc yếu tố bên ngoài
-- Người dùng nên kiểm tra lại kết quả tạo/sửa sự kiện, dữ liệu chat và kết quả AI trước khi tin tưởng hoàn toàn vào chúng
+Internet, provider quotas and Android restrictions can interrupt AI, sync or notifications. No continuous-service or exact push-delivery guarantee is made. Export important data. Reinstalling can lose local history. Privacy policy describes processing and deletion; legal consumer rights remain unaffected.
 
-## 9) Dỡ bỏ dữ liệu và hủy tài khoản
+### Contact and changes
 
-- Người dùng có thể yêu cầu hủy tài khoản hoặc xóa dữ liệu theo quy trình hỗ trợ của ứng dụng
-- Sau khi xóa tài khoản, dữ liệu có thể bị mất vĩnh viễn và không thể khôi phục nếu không có bản sao lưu riêng
-- Một số dữ liệu có thể được duy trì ngắn hạn để xử lý sự cố hoặc tuân thủ quy định
+Contact Githot Lens at minhtam1792005@gmail.com. Material changes to processing or terms require updated notices; do not treat this testing build as an approved public service.
 
-## 10) Thay đổi điều khoản
+## References / Nguồn
 
-Chúng tôi có quyền cập nhật điều khoản này để phù hợp với tính năng mới, yêu cầu bảo mật hoặc thay đổi pháp luật. Bất kỳ thay đổi quan trọng nào sẽ được thông báo bằng kênh phù hợp trước khi có hiệu lực.
+[Data inventory](data-inventory.md), [Store pack and outside-app deletion](policies/store-submission.md), [Google User Data](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en), [Account deletion](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en), [Gemini terms](https://ai.google.dev/gemini-api/terms), [OpenAI terms](https://openai.com/policies/terms-of-use/).
 
-## 11) Luật áp dụng
-
-Điều khoản này được điều chỉnh bởi pháp luật của quốc gia/khu vực nơi dự án hoạt động, trừ khi có quy định khác rõ ràng trong văn bản hợp pháp có hiệu lực.
-
-## 12) Liên hệ
-
-Nếu bạn có thắc mắc về điều khoản sử dụng, vui lòng liên hệ với quản trị viên hoặc nhóm phát triển theo kênh hỗ trợ chính thức của dự án.
+Generated from bundled policy content; review both together. Public URLs, operating regions/backups, support reception and owner approval need independent verification before publication.
