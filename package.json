@@ -12,6 +12,9 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "evaluation:test": "node --test scripts/evaluation/tests/*.spec.mjs",
+    "evaluation:run": "node scripts/evaluation/evaluate.mjs",
+    "policy:check": "node --experimental-strip-types scripts/quality/policy-docs.mjs --check",
     "stack:up": "docker compose up -d --build --wait",
     "stack:down": "docker compose down",
     "stack:seed": "docker compose run --rm seed",
@@ -31,7 +34,7 @@
     "rules:check": "node --test scripts/quality/tests/*.spec.mjs && node scripts/quality/store-rules.mjs",
     "release:check": "node scripts/quality/store-rules.mjs --release",
     "release:artifact": "node scripts/quality/android-artifact-check.mjs",
-    "verify": "npm run rules:check && npm run mobile:check && npm run admin:check && npm run api:build && npm run api:test && npm run dev:check",
+    "verify": "npm run rules:check && npm run evaluation:test && npm run policy:check && npm run mobile:check && npm run admin:check && npm run api:build && npm run api:test && npm run dev:check",
     "admin:dev": "npm run dev --workspace @githot-lens/admin",
     "admin:check": "npm run typecheck --workspace @githot-lens/admin && npm run test --workspace @githot-lens/admin && npm run build --workspace @githot-lens/admin"
   }

@@ -11,6 +11,8 @@
 | Triển khai và cấu hình server | [Deploy guide](../deploy/README.md) |
 | Xử lý sự cố | [Runbook](runbook-su-co.md) |
 | Kiểm RAG | [RAG evaluation](rag-eval-v1.md) |
+| Kịch bản và CLI đánh giá offline | [Evaluation](evaluation/README.md) |
+| Data safety và hướng dẫn reviewer | [Store submission](policies/store-submission.md) |
 | Dữ liệu, quyền riêng tư, điều khoản | [Data inventory](data-inventory.md), [privacy](privacy-policy.md), [terms](terms-of-use.md) |
 | Phát hành | [Store release](store-release.md), [readiness](release-readiness.json) |
 | Đóng góp | [Contributing](../CONTRIBUTING.md), [code/store rules](store-coding-rules.md), [PR template](mr-template.md) |

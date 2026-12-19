@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "dataClass": "synthetic",
+  "cases": [
+    {"id":"OCR-VI","scenario":"Vietnamese accents","input":"Synthetic page: Cuộc họp lúc 09:00 ngày 20/12/2026.","expected":"Review extracted accents and numbers against the source.","sourcePage":1},
+    {"id":"OCR-RESUME","scenario":"Interrupted document","input":"Two synthetic pages; cancel after page one.","expected":"Retry/resume retains confirmed page one, no duplicate pages.","sourcePage":2},
+    {"id":"RAG-SOURCE","scenario":"Citation","input":"Synthetic page states: Sao Mai starts at 09:00.","expected":"Answer cites the matching page; citation opens that page.","sourcePage":1},
+    {"id":"RAG-MISSING","scenario":"Insufficient source","input":"Ask for an address not present in the synthetic document.","expected":"No invented address or unrelated citation.","sourcePage":1},
+    {"id":"CAL-CONFIRM","scenario":"Draft confirmation","input":"Synthetic meeting tomorrow 09:00 to 10:00.","expected":"Review date, time zone and destination; no event until confirmed.","sourcePage":null},
+    {"id":"CAL-OFFLINE","scenario":"Unknown save outcome","input":"Disconnect network during a synthetic save.","expected":"Retain request identity; reconcile before allowing a new write.","sourcePage":null},
+    {"id":"ALARM-LOCAL","scenario":"Reminder outside app","input":"Synthetic local event with a future reminder; leave app in background.","expected":"Observe a notification at the reminder time and record actual delay.","sourcePage":null},
+    {"id":"PUSH-RESULT","scenario":"Cloud completion","input":"Synthetic cloud job; leave app in background.","expected":"Push opens the correct result; no automatic calendar write.","sourcePage":null},
+    {"id":"HELP-OFFLINE","scenario":"Offline help","input":"Open Profile Help without network in Vietnamese and English.","expected":"Topics expand, collapse and return with Android Back; no network needed.","sourcePage":null},
+    {"id":"ACCOUNT-DELETE","scenario":"Deletion","input":"Disposable account with synthetic local/cloud content only.","expected":"Confirm deletion, verify cleanup receipt and reauthentication rejection; retain external calendar events.","sourcePage":null}
+  ]
+}

@@ -116,7 +116,23 @@ npm run api:start:local:mail
 
 Runner mở tunnel chỉ cho trang reset mật khẩu. Giữ terminal chạy khi mở link email; URL tạm thay đổi khi khởi động lại.
 
-## Kiểm tra
+## Build Android ký upload
+
+Chủ khóa tự cấu hình bốn `LENS_UPLOAD_*` trong Gradle user properties hoặc môi trường riêng; không in hay commit giá trị. Giữ `google-services.json` đã cấp và đúng OAuth SHA/package. Từ `apps/mobile/android`, dùng JDK Android Studio:
+
+```sh
+gradlew.bat :app:assembleRelease :app:bundleRelease --console=plain --max-workers=2
+```
+
+Đầu ra: `app/build/outputs/apk/release/app-release.apk` và `app/build/outputs/bundle/release/app-release.aab`. Chạy `npm run release:artifact -- <apk> <aab>` ở gốc repo, kiểm chữ ký/bundle/manifest bằng Android SDK và bundletool. Cấu hình release chặn khóa debug. Trên Windows, script Gradle của Lens đặt `CMAKE_OBJECT_PATH_MAX=240` và staging riêng theo checkout trong `%TEMP%/lens-cxx` để rút ngắn đường dẫn object codegen; không sửa node_modules hoặc tắt new architecture để né lỗi. Đây chỉ là cache build, không chứa khóa ký.
+
+Hai gói phải cùng version/package/source. `release:check` vẫn chặn public store nếu hồ sơ Console/OAuth/provider chưa đạt; build pass không tự mở gate.
+
+## Kiểm thử
+
+Help/FAQ EN/VI nằm trong Hồ sơ, nội dung đóng gói offline. [CLI đánh giá](evaluation/README.md) chỉ kiểm/tổng hợp số đo đã cung cấp, không gọi provider hoặc tạo kết quả giả. Chạy `npm run evaluation:test` để kiểm công cụ.
+
+Policy EN/VI dùng chung nội dung giữa app và Markdown. Sau khi sửa `apps/mobile/src/features/profile/model/policy-content.ts`, chạy `node --experimental-strip-types scripts/quality/policy-docs.mjs --write`, rồi `npm run policy:check`. Trang công khai vẫn phải được host và kiểm riêng.
 
 ```sh
 npm run verify
