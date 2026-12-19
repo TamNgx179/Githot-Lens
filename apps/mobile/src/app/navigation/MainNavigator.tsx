@@ -14,6 +14,7 @@ import {
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { MainStackParams, MainTabParams } from './navigation.types';
 import { EditProfileScreen } from '../../features/profile/screens/EditProfileScreen';
+import { HelpScreen } from '../../features/help/screens/HelpScreen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, IconButton, Text, useTheme,  } from 'react-native-paper';
 import { Button } from '../../shared/components/DepthControls';
@@ -214,6 +215,10 @@ function MainNavigationContent() {
           headerShadowVisible: false,
           headerLeft: () => <IconButton icon="arrow-left" accessibilityLabel={t('Back', 'Quay lại')} onPress={() => navigation.goBack()} />,
         })}>{() => inbox.screen}</Stack.Screen>
+        <Stack.Screen name="Help" component={HelpScreen} options={({ navigation }) => ({
+          headerShown: true,
+          header: () => <BackHeader title={t('Help & FAQ', 'Hướng dẫn & FAQ')} label={t('Back', 'Quay lại')} onBack={() => navigation.goBack()} />,
+        })} />
         <Stack.Screen name="EditProfile" component={EditProfileScreen} options={({ navigation }) => ({
           headerShown: true,
           header: () => <BackHeader title={t('Edit profile', 'Sửa hồ sơ')} label={t('Back', 'Quay lại')} onBack={() => navigation.goBack()} />,

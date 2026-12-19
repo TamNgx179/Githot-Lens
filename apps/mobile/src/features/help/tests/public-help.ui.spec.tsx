@@ -1,0 +1,22 @@
+import React from 'react';
+import { PaperProvider } from 'react-native-paper';
+import { render, screen, fireEvent } from '@testing-library/react-native';
+import { PublicHelpDialog } from '../components/PublicHelpDialog';
+jest.mock('../../../shared/preferences/PreferencesProvider', () => ({ usePreferences: () => ({ t: (en: string) => en }) }));
+jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
+jest.mock('../../../shared/components/ClayIllustration', () => ({ ClayIllustration: () => null }));
+it('opens bundled policy without a session and Back returns to Help before closing',async()=>{
+  const close=jest.fn();
+  await render(<PaperProvider settings={{icon:()=>null}}><PublicHelpDialog visible onClose={close}/></PaperProvider>);
+  await fireEvent.press(screen.getByRole('button',{name:'Privacy'}));
+  expect(screen.getByText('Your account')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button',{name:'Back'}));
+  expect(screen.getByRole('button',{name:'Documents & OCR'})).toBeTruthy();
+  expect(close).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button',{name:'Terms'}));
+  expect(screen.getByText('Using Lens')).toBeTruthy();
+  await fireEvent(screen.getByTestId('public-help'),'requestClose');
+  expect(close).not.toHaveBeenCalled();
+  await fireEvent(screen.getByTestId('public-help'),'requestClose');
+  expect(close).toHaveBeenCalledTimes(1);
+});

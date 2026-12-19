@@ -72,6 +72,24 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
     } finally { Object.assign(config, { publicPrivacyUrl: '', publicDeletionUrl: '' }); }
   });
 
+  it('public policy/deletion pages work without a session and never perform account mutations', async () => {
+    for (const page of ['privacy', 'account-deletion']) {
+      const response = await request(app.getHttpServer()).get(`/v1/public/${page}?email=ignored%40example.invalid`).expect(200);
+      expect(response.headers['content-type']).toContain('text/html');
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(response.headers['content-security-policy']).toContain("form-action 'none'");
+      expect(response.text).toContain('minhtam1792005@gmail.com');
+      expect(response.text).toContain('Githot Lens');
+      expect(response.text).not.toContain('ignored@example.invalid');
+      expect(response.text).not.toMatch(/<script|<form|<input/i);
+    }
+    const deletion = await request(app.getHttpServer()).get('/v1/public/account-deletion').expect(200);
+    expect(deletion.text).toContain('mailto:');
+    expect(deletion.text).toContain('Ownership');
+    expect(deletion.text).toContain('Google/device calendar events');
+    await request(app.getHttpServer()).post('/v1/public/account-deletion').send({email:'ignored@example.invalid'}).expect(404);
+  });
+
   async function browserStart(purpose = 'login', token?: string) {
     // Legacy browser compatibility tests remain separate from the mobile native flow.
     const verifier = randomBytes(32).toString('base64url');

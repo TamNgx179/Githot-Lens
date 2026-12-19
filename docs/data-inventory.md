@@ -4,6 +4,8 @@ Tài liệu này mô tả các nhóm dữ liệu mà ứng dụng có thể thu 
 
 Tài liệu này là đầu vào cho privacy policy, điều khoản sử dụng, deletion workflow và kiểm toán phát triển. Đây không phải là cam kết pháp lý cuối cùng.
 
+Rà bổ sung 19/12/2026 cho 0.1.2/code3: nội dung policy EN/VI đóng gói và Markdown được sinh cùng nguồn; liên hệ **minhtam1792005@gmail.com** do chủ dự án cung cấp. Xem [policy/store pack](policies/store-submission.md) để đối chiếu khai báo và các mục cần xác nhận production. TTL là giới hạn trong mã, không phải bằng chứng backup/provider đã xóa. Không dùng quyết định chấp nhận rủi ro của nhóm thay quyền cung cấp dịch vụ từ provider.
+
 ## 1) Bảng dữ liệu chính
 
 | Nhóm dữ liệu | Ví dụ / trường dữ liệu | Nguồn | Nơi lưu và xử lý | Bên nhận / truy cập | Thời hạn lưu | Cách xóa | Trạng thái / ghi chú |

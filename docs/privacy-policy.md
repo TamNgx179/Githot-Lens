@@ -1,99 +1,55 @@
-# Chính sách quyền riêng tư Githot Lens
+# Chính sách quyền riêng tư / Privacy policy — Githot Lens
 
-Bản ghi này là bản đầu cho chính sách quyền riêng tư của ứng dụng Githot Lens. Nội dung cần được rà soát lại bởi người phụ trách pháp lý/điều hành trước khi deploy production. Đây không phải lời khuyên pháp lý cuối cùng.
+Version: 2026-12-19. Technical draft for 0.1.2/code3; not a publication or legal/store approval receipt.
 
-## 1) Mục đích thu thập dữ liệu
+Responsible app / Ứng dụng: **Githot Lens**. Contact / Liên hệ: **minhtam1792005@gmail.com** (owner supplied). Chủ dự án xác nhận tên chủ thể vận hành/pháp lý, điều kiện theo khu vực và nội dung cuối trước khi công bố.
 
-Chúng tôi thu thập và xử lý dữ liệu để:
+## Tiếng Việt
 
-- cung cấp chức năng đăng nhập, đăng ký và quản lý tài khoản
-- hỗ trợ Google sign-in, lịch cá nhân, chat AI, tài liệu và thông báo đẩy
-- vận hành các job xử lý, sao chép dữ liệu, đồng bộ lịch và AI pipeline
-- đảm bảo an ninh, ngăn trộm cắp, chống lạm dụng và bảo vệ trải nghiệm người dùng
+### Tài khoản của bạn
 
-## 2) Dữ liệu chúng tôi xử lý
+Lens lưu email và thông tin hồ sơ tùy chọn trong MongoDB. Mật khẩu được băm. Access token ở bộ nhớ, refresh token dùng kho bảo mật Android. Số điện thoại và địa chỉ không gửi tới AI.
 
-Chúng tôi có thể xử lý các loại dữ liệu sau:
+### Tài liệu và AI
 
-- thông tin tài khoản: email, tên hiển thị, số điện thoại, avatar, địa chỉ
-- dữ liệu xác thực: mật khẩu hash, session token, JWT, refresh token, device id
-- dữ liệu Google / OAuth: email Google, id token, refresh token nếu được cấp
-- dữ liệu lịch: tiêu đề, thời gian, mô tả, nguồn lịch, trạng thái đồng bộ
-- dữ liệu chat / tài liệu: nội dung tin nhắn, ảnh, PDF, OCR text, metadata file
-- thông tin kỹ thuật: app version, thiết bị, hệ điều hành, thông tin log lỗi
-- dữ liệu notification: registration token FCM, topic hoặc subscription
+Lịch sử chat, tài liệu và chữ OCR lưu trên máy. Gửi chat hoặc tác vụ cloud sẽ chuyển nội dung đã chọn tới Lens và nhà cung cấp AI được công bố. Server hiện hỗ trợ GPT qua Codex và Google Gemini cho dự phòng và embedding RAG. Gemini miễn phí có thể dùng đầu vào, đầu ra để cải thiện sản phẩm và có người kiểm duyệt xử lý. Không gửi dữ liệu cá nhân, nhạy cảm hoặc bí mật tới Gemini miễn phí. Đồng ý AI không thay thế giới hạn của nhà cung cấp.
 
-## 3) Nơi lưu dữ liệu
+### Lịch và thông báo
 
-Dữ liệu có thể được lưu ở các vị trí sau:
+Cấp quyền Google Calendar tách khỏi đăng nhập. Dữ liệu lịch đã chọn được server xử lý để đồng bộ và ghi thay đổi đã xác nhận; thông tin cấp quyền được mã hóa. Lịch máy dùng quyền Android. Dữ liệu lịch không gửi AI theo mặc định. FCM dùng token cài đặt cho thông báo đã bật. Không có quảng cáo hoặc mã định danh quảng cáo.
 
-- MongoDB của backend Githot Lens
-- Redis để xử lý queue, cache và session tạm
-- SQLite trên thiết bị di động cho dữ liệu local
-- Google Calendar / Android Calendar Provider nếu người dùng chọn nguồn lịch
-- Firebase / dịch vụ push nếu bật FCM
-- AI provider nếu cần xử lý nội dung AI / RAG
+### Lưu giữ và xóa
 
-## 4) Mục đích sử dụng dữ liệu
+Nội dung local được giữ đến khi xóa. Input/checkpoint cloud được dọn khi kết thúc và không quá giới hạn nhận 24 giờ đã cấu hình; kết quả hết hạn sau 24 giờ và không quá 48 giờ từ khi tiếp nhận. Metadata job tối thiểu có thể giữ 30 ngày. Báo cáo AI giữ tối đa 90 ngày; audit admin chỉ metadata tối đa 400 ngày. Nhà cung cấp có thời hạn riêng. Xóa tài khoản trong Hồ sơ để thu hồi truy cập Lens và yêu cầu dọn dữ liệu liên quan. Sự kiện Google/lịch máy và tệp đã xuất vẫn còn. Sự cố có thể làm dọn chậm, không cam kết xóa tức thì log hoặc backup của nhà cung cấp.
 
-- quản lý tài khoản và xác thực người dùng
-- đồng bộ lịch cá nhân và quản lý sự kiện
-- hỗ trợ chat AI, OCR, tài liệu, và RAG
-- gửi thông báo và cập nhật trạng thái công việc
-- bảo mật hệ thống và cải thiện chất lượng dịch vụ
+### Lựa chọn và liên hệ
 
-## 5) Bên nhận dữ liệu
+Bạn có thể sửa thông tin tùy chọn, xóa nội dung local, ngắt Calendar, tắt push hoặc xóa tài khoản Lens. Liên kết chính sách và xóa công khai hiện bên dưới khi đã cấu hình. Yêu cầu riêng tư, xóa ngoài app hoặc hỗ trợ: minhtam1792005@gmail.com. Githot Lens chịu trách nhiệm ứng dụng; hồ sơ phát hành công khai vẫn đang được rà soát.
 
-Dữ liệu chỉ được chia sẻ với:
+## English
 
-- hệ thống backend của Githot Lens
-- dịch vụ Google theo quyền người dùng đã đồng ý
-- dịch vụ push / messaging nếu đã được cấu hình
-- AI provider khi người dùng đồng ý hoặc khi cấu hình bắt buộc để thực hiện tính năng AI
-- bên thứ ba khác chỉ khi có pháp luật yêu cầu hoặc khi người dùng đồng ý rõ ràng
+### Your account
 
-## 6) Thời hạn lưu
+Lens stores your email and optional profile fields in MongoDB. Passwords are hashed. The access token stays in memory; the refresh token uses Android secure storage. Phone and address are not sent to AI.
 
-- dữ liệu tài khoản: lưu trong thời gian tài khoản còn hoạt động; xóa khi tài khoản bị khóa hoặc hủy
-- token/session: xóa khi hết hạn hoặc logout
-- lịch, chat, tài liệu: lưu theo hành vi người dùng và chính sách xử lý dữ liệu của tính năng tương ứng
-- log hệ thống: lưu ngắn hạn, thường theo khoảng 30–90 ngày, trừ khi có lý do pháp lý hoặc kỹ thuật riêng
+### Files and AI
 
-## 7) Quyền của người dùng
+Chat history, documents and OCR text are stored locally. Sending a chat or cloud task transfers selected content to Lens and the disclosed AI provider. The current server supports GPT via Codex and Google Gemini for fallback and RAG embedding. Unpaid Gemini may use inputs and outputs to improve products and human reviewers may process them. Do not submit personal, sensitive or confidential data to unpaid Gemini. AI consent does not override provider restrictions.
 
-Người dùng có quyền:
+### Calendars and alerts
 
-- truy cập dữ liệu cá nhân do họ cung cấp
-- chỉnh sửa hoặc cập nhật hồ sơ
-- yêu cầu xóa tài khoản hoặc dữ liệu liên quan
-- rút lại đồng ý với các tính năng không bắt buộc
-- khiếu nại nếu dữ liệu được xử lý không đúng mục đích
+Google Calendar authorization is separate from sign-in. Selected calendar data is processed by the server for sync and confirmed changes; credentials are encrypted. Device calendars use Android permissions. Calendar data is not sent to AI by default. FCM uses an installation token for enabled notifications. No ads or advertising identifiers are used.
 
-## 8) Cách xóa dữ liệu
+### Retention and deletion
 
-Người dùng có thể yêu cầu xóa tài khoản hoặc dữ liệu liên quan qua các kênh hỗ trợ của ứng dụng hoặc quản trị viên. Khi nhận yêu cầu, hệ thống sẽ:
+Local content remains until deleted. Cloud input/checkpoints are cleaned at completion and no later than the configured 24-hour intake limit; results expire after 24 hours and no later than 48 hours from acceptance. Minimal job metadata may remain 30 days. AI reports are retained up to 90 days; metadata-only admin audits up to 400 days. Provider retention follows its terms. Delete account in Profile to revoke Lens access and request associated cleanup. Google/device events and exported files remain. Cleanup can be delayed by outages and is not an instant deletion promise for provider logs or backups.
 
-- xóa hồ sơ và session liên quan
-- xóa token, cache tương ứng và dữ liệu local nếu có
-- xóa lịch/chat/tài liệu thuộc quyền sở hữu người dùng, nếu phù hợp
-- dọn các log liên quan theo chính sách nội bộ
+### Your choices and contact
 
-Một số dữ liệu có thể được giữ lại ngắn hạn để bảo vệ hệ thống, ngăn gian lận hoặc tuân thủ yêu cầu pháp lý.
+You can edit optional fields, delete local content, disconnect Calendar, disable push or delete your Lens account. Public privacy/deletion links appear below when the operator has configured them. For privacy, deletion outside the app or support, contact minhtam1792005@gmail.com. Githot Lens is responsible for this app; public-release review is still pending.
 
-## 9) Bảo mật
+## References / Nguồn
 
-Chúng tôi áp dụng các biện pháp sau:
+[Data inventory](data-inventory.md), [Store pack and outside-app deletion](policies/store-submission.md), [Google User Data](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en), [Account deletion](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en), [Gemini terms](https://ai.google.dev/gemini-api/terms), [OpenAI terms](https://openai.com/policies/terms-of-use/).
 
-- mã hóa truyền tải HTTPS/TLS
-- lưu mật khẩu ở dạng hash/không plaintext
-- kiểm soát quyền truy cập vào dữ liệu nội bộ
-- không lưu secret vào Git, file .env dùng để chia sẻ hoặc log công khai
-- giới hạn quyền truy cập admin và giám sát sự kiện hệ thống
-
-## 10) Thay đổi chính sách
-
-Chúng tôi có thể cập nhật chính sách này để phản ánh tính năng mới, thay đổi luật hoặc yêu cầu bảo mật. Bất kỳ thay đổi quan trọng nào sẽ được thông báo trước trên ứng dụng hoặc kênh công bố chính thức.
-
-## 11) Liên hệ
-
-Để yêu cầu truy cập, chỉnh sửa, xóa dữ liệu hoặc khiếu nại, vui lòng liên hệ quản trị viên/nhóm phát triển theo kênh hỗ trợ được công bố chính thức của dự án.
+Generated from bundled policy content; review both together. Public URLs, operating regions/backups, support reception and owner approval need independent verification before publication.

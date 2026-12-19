@@ -2,6 +2,26 @@
 
 Trạng thái 13/12/2026: đang chạy trên VPS demo dùng chung theo chế độ `LENS_EDGE=host-proxy` (mục [Công khai qua reverse proxy của máy](#công-khai-qua-reverse-proxy-của-máy-lens_edgehost-proxy)), Docker rootless user `githot`, thư mục `/srv/githot-lens`. Theo dõi hệ thống và xử lý sự cố: [runbook](../docs/runbook-su-co.md). Mục "Lần đầu trên VPS" dưới đây là chế độ Caddy riêng (máy không dùng chung).
 
+## Kiểm policy và yêu cầu xóa sau deploy
+
+Sau khi bản có controller public đã qua CI và deploy, người vận hành đặt hai biến **công khai** trong cấu hình backend đang dùng, giữ nguyên các giá trị khác:
+
+```dotenv
+PUBLIC_PRIVACY_URL=https://api.lens.githot.io.vn/v1/public/privacy
+PUBLIC_DELETION_URL=https://api.lens.githot.io.vn/v1/public/account-deletion
+```
+
+VPS hiện dùng `/srv/githot-lens/secrets/backend.docker.env`; đây là file riêng, không in/copy vào chat hoặc Git. Backend cần được recreate theo luồng deploy hiện có để nhận cấu hình mới; chỉ đổi file không thay environment của container đang chạy. Không ghi đè toàn file hoặc thay khóa để cấu hình hai URL này.
+
+Chạy từ máy local hoặc checkout đã deploy:
+
+```sh
+node scripts/deploy/public-policy-check.mjs https://api.lens.githot.io.vn
+node --test scripts/deploy/tests/public-policy-check.spec.mjs
+```
+
+Probe chỉ GET ba route cố định, không gửi cookie/token, không theo redirect và không thay ENV/tài khoản. Exit 0 khi hai trang HTML public và `account-links` trỏ đúng route; exit 1 nếu 404/chưa cấu hình/sai nội dung/mất mạng, exit 2 nếu origin đầu vào không hợp lệ. Output không chứa raw HTML hoặc lỗi mạng có dữ liệu riêng. Kiểm này không thay việc người phụ trách kiểm nội dung policy, tiếp nhận email xóa và khai báo Play Console. Với bản bàn giao giảng viên, việc nộp/duyệt Play do tài khoản của giảng viên thực hiện.
+
 ## Topology
 
 - `compose.yaml` (dev) + `deploy/compose.prod.yaml` (overlay VPS).

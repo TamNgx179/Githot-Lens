@@ -7,6 +7,23 @@ def lensAlias = lensInput('LENS_UPLOAD_KEY_ALIAS')
 def lensKeyPassword = lensInput('LENS_UPLOAD_KEY_PASSWORD')
 def lensVersionCode = android.defaultConfig.versionCode
 
+// CMake hashes source-directory segments above this bound. Windows Ninja 1.10
+// cannot stat the default codegen object paths in a nested monorepo (>260 chars).
+// Keep this in the prebuild-persistent script, not an edit to node_modules.
+if (System.getProperty('os.name').toLowerCase(java.util.Locale.ROOT).contains('windows')) {
+    def lensNativeId = Integer.toHexString(rootProject.projectDir.absolutePath.hashCode())
+    rootProject.subprojects { nativeProject ->
+        ['com.android.application', 'com.android.library'].each { pluginId ->
+            nativeProject.plugins.withId(pluginId) {
+                def nativeAndroid = nativeProject.extensions.getByName('android')
+                nativeAndroid.defaultConfig.externalNativeBuild.cmake.arguments '-DCMAKE_OBJECT_PATH_MAX=240'
+                def moduleId = nativeProject.path.replace(':', '_')
+                nativeAndroid.externalNativeBuild.cmake.buildStagingDirectory = new File(System.getProperty('java.io.tmpdir'), "lens-cxx/${lensNativeId}/${moduleId}")
+            }
+        }
+    }
+}
+
 android {
     signingConfigs {
         lensRelease {
