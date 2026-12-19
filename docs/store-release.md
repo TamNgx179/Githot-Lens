@@ -8,7 +8,18 @@ Phần hỗ trợ Nam: Help offline EN/VI trong Hồ sơ và trước đăng nh�
 
 Đã build APK và AAB **0.1.2 / versionCode 3**, package `com.githotlens.app`, target SDK 36, ký cùng chứng chỉ upload. Cả hai đạt kiểm ELF 16 KB; APK đạt ZIP alignment, `debuggable=false` và đối chiếu quyền. AAB có `allowBackup=false`, không thành phần DevLauncher/DevMenu và đạt `bundletool validate`. Bản QA cài cập nhật trên Week6 có 1.308 entry nội dung giống APK release, chỉ khác chữ ký. Người dùng đã đăng nhập Google thành công; Help mở/đóng topic và Back đúng, có kiểm tiếng Anh nền sáng, tiếng Việt nền tối; Privacy mở/đóng riêng. Chưa chạy APK ký upload trực tiếp hoặc kiểm lại trên máy 16 KB. Đã xóa 13 APK/AAB cũ, giải phóng 1.896.765.977 byte.
 
-Kiểm tra độc lập đạt: 999 kiểm thử logic mobile, 479 kiểm thử UI trong lượt đầy đủ và 19 kiểm thử UI tập trung sau bổ sung Help trước đăng nhập; 483 kiểm thử API, 27 kiểm thử CLI đánh giá, 77 kiểm thử công cụ phát triển (2 bỏ qua). Lượt `verify` ban đầu dừng tại API vì Docker chưa chạy; API và công cụ phát triển đã chạy lại đạt sau đó, không ghi nhận toàn lệnh `verify` ban đầu là thành công. Template đánh giá thực chạy có 0 quan sát, không phải 10 ca nghiệm thu đã đạt.
+Kiểm tra độc lập đạt: 999 kiểm thử logic mobile và 480 kiểm thử UI trong lượt đầy đủ cuối; 483 kiểm thử API, 27 kiểm thử CLI đánh giá, 77 kiểm thử công cụ phát triển (2 bỏ qua). Lượt `verify` ban đầu dừng tại API vì Docker chưa chạy; API và công cụ phát triển đã chạy lại đạt sau đó, không ghi nhận toàn lệnh `verify` ban đầu là thành công. Template đánh giá thực chạy có 0 quan sát, không phải 10 ca nghiệm thu đã đạt.
+
+Bổ sung nghiệm thu 19/12: Week6 API36/page size4096, Help font130% đã kiểm tiếng Anh nền sáng, tiếng Việt nền tối, mở rộng/cuộn nội dung, Back về Hồ sơ và đọc offline. Không phát hiện clipping nội dung Help; không cần đổi APK. Hai file ký upload nằm **ngay trong project** tại `releases/0.1.2/`, được chuyển từ output ngoài project và đối chiếu SHA-256 không đổi. Không đưa binary hoặc khóa ký vào commit nguồn.
+
+| File bàn giao | SHA-256 |
+| --- | --- |
+| `Githot-Lens-0.1.2-code3.apk` | `4ff47f52e80d928857625313d9b00c71037bda7b82eb918e6c2decbeaba27e0e` |
+| `Githot-Lens-0.1.2-code3.aab` | `56848ee891dfc3065944792ce07e917dfcdae97cf171075bc25f8359d4b7ee4e` |
+
+Theo chủ dự án, giảng viên dùng tài khoản của thầy để nộp store; nhóm bàn giao APK/AAB. Play Console/App access/Data safety, Play App Signing và pre-launch do tài khoản nộp thực hiện, không coi nhóm đã tự nộp/được duyệt. Bằng chứng artifact16KB đã có; runtime16KB của bản0.1.2 vẫn chưa chạy, không dùng bằng chứng bản cũ thay thế. Các điều khoản provider và vận hành dữ liệu vẫn cần đúng trước khi phục vụ công khai.
+
+VPS đã kiểm qua SSH: API healthy và worker chạy image main `5a26954e690c24be4243d9f9c8102274f04f291d`. Probe chỉ GET hiện báo hai trang public404 và account-links chưa cấu hình; chưa deploy nhánh mới nên đây chưa là lỗi của controller mới. Có [lệnh kiểm public policy sau deploy](../deploy/README.md#kiểm-policy-và-yêu-cầu-xóa-sau-deploy) và 6 test tương ứng; bộ deploy44test đạt khi chạy bằng Git Bash. Không đọc/in ENV hoặc credential trên VPS.
 
 Backend có GET `/v1/public/privacy` và `/v1/public/account-deletion`, không cần đăng nhập, không nhận mật khẩu, không xóa bằng GET. Khi deploy xong, người vận hành kiểm HTML HTTPS thật rồi tự đặt `PUBLIC_PRIVACY_URL`/`PUBLIC_DELETION_URL` trỏ đúng hai trang. Không coi URL đã live chỉ vì route có trong source. Bộ phát hành không tự đổi ENV production.
 

@@ -4,7 +4,7 @@
     {
       "id": "UI-01-04",
       "status": "blocked",
-      "evidence": "Tuần8 bổ sung: TypeScript,960logic/429UI tests đạt; thêm edge thay service suite Chat11test đạt. Sửa badge loại nhánh số trang trí khỏi accessibility và Back menu Chat chỉ chặn khi focus. APKQA mới kiểm trên Week6: Back đóng menu/giữ draft, inbox chia ngày, đã đọc trắng/chưa đọc slate, mở lại đúng mẫu và badge giữ1. TalkBack native sau sửa không chạy theo yêu cầu dùng Week6 bình thường; AVD16KB đã dọn, bằng chứng16KB cũ chỉ thuộc artifact trước sửa. Public store chưa mở; xem docs/store-release.md."
+      "evidence": "19/12: mobile999logic480UI đạt. Help trên Week6 đã kiểm font130%, EN/sáng và VI/tối, mở rộng/cuộn/Back về Hồ sơ và offline; không clipping nội dung Help. Inbox/Back có bằng chứng tuần8; TalkBack native sau sửa vẫn chưa chạy theo yêu cầu dùng Week6 bình thường. Giữ blocked cho nghiệm thu public accessibility đầy đủ; không còn treo riêng ca Help chữ lớn. Xem docs/store-release.md."
     },
     {
       "id": "DATA-01",
@@ -34,7 +34,7 @@
     {
       "id": "REL-02",
       "status": "blocked",
-      "evidence": "Chưa khai báo Play Console/App access/Data safety và evidence release."
+      "evidence": "Chủ dự án xác nhận giảng viên dùng tài khoản của thầy để nộp store; nhóm bàn giao APK/AAB ký upload0.1.2/code3 trong project releases/0.1.2, có hashes và store submission draft. Play Console/App access/Data safety, Play App Signing và pre-launch chưa thực hiện; đây là phần của tài khoản nộp, không tính đã được Play chấp thuận."
     }
   ]
 }
