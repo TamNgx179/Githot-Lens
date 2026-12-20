@@ -54,27 +54,33 @@ describe('AdminClient', () => {
     expect(network).toMatchObject({ code: 'NETWORK' });
     expect(errorMessage(new Error('stack trace'))).toBe('Đã có lỗi. Hãy thử lại.');
   });
-  it('asks for the second factor once on MFA_STEP_UP_REQUIRED, then retries the write once', async () => {
-    const { calls, client } = fake(json(201, { accessToken: 'a' }), json(403, { code: 'MFA_STEP_UP_REQUIRED' }), json(200, { ok: true }));
+  it('loads the dashboard and writes directly after password login without MFA calls', async () => {
+    const { calls, client } = fake(json(201, { accessToken: 'a' }), json(200, { roles: ['operator'], canWrite: true }), json(200, { ok: true }));
     await client.login('ops@example.invalid', 'secret');
-    const prompt = vi.fn(async () => true);
-    client.onMfaRequired = prompt;
+    expect(await client.get('/v1/admin/me')).toEqual({ roles: ['operator'], canWrite: true });
     expect(await client.patch('/v1/admin/flags/chat', { enabled: false })).toEqual({ ok: true });
-    expect(prompt).toHaveBeenCalledTimes(1);
-    expect(calls.map(call => call.init.method)).toEqual(['POST', 'PATCH', 'PATCH']);
+    expect(calls.map(call => call.url)).toEqual(['/v1/auth/login', '/v1/admin/me', '/v1/admin/flags/chat']);
   });
-  it('a cancelled or absent MFA prompt surfaces the original error without retrying', async () => {
+  it('surfaces stale-server MFA and role errors without a prompt or duplicate request', async () => {
     const { calls, client } = fake(json(201, { accessToken: 'a' }), json(403, { code: 'MFA_REQUIRED' }), json(403, { code: 'MFA_STEP_UP_REQUIRED' }), json(403, { code: 'ROLE_FORBIDDEN' }));
     await client.login('ops@example.invalid', 'secret');
-    client.onMfaRequired = async () => false;
     expect(await client.get('/v1/admin/status').catch(error => error)).toMatchObject({ code: 'MFA_REQUIRED' });
-    client.onMfaRequired = null;
     expect(await client.post('/v1/admin/ai/providers/codex/resume', {}).catch(error => error)).toMatchObject({ code: 'MFA_STEP_UP_REQUIRED' });
-    const prompt = vi.fn(async () => true);
-    client.onMfaRequired = prompt;
     expect(await client.get('/v1/admin/status').catch(error => error)).toMatchObject({ code: 'ROLE_FORBIDDEN' });
-    expect(prompt).not.toHaveBeenCalled();
     expect(calls).toHaveLength(4);
     expect(errorMessage(new ApiError(429, 'MFA_LOCKED'))).toMatch(/15 phút/);
+  });
+  it('clears the local session on logout even when the server is offline', async () => {
+    const { client } = fake(json(201, { accessToken: 'a' }), new Error('offline'));
+    await client.login('ops@example.invalid', 'secret');
+    await client.logout();
+    expect(client.signedIn).toBe(false);
+  });
+  it('notifies the shell on an expired session without retrying indefinitely', async () => {
+    const { client, calls } = fake(json(201, { accessToken: 'a' }), json(401, {}), json(401, {}));
+    const expired = vi.fn(); client.onSessionExpired = expired;
+    await client.login('qa@example.invalid', 'synthetic');
+    await expect(client.get('/v1/admin/status')).rejects.toMatchObject({ status: 401 });
+    expect(expired).toHaveBeenCalledTimes(1); expect(calls).toHaveLength(3);
   });
 });

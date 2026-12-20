@@ -1,62 +1,29 @@
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
 import { ApiError, errorMessage, type AdminClient, type AdminStatus, type Flag } from '../../api/client';
 import { effectiveLabel, planFlagChange } from './flag-change';
+import { Badge, Empty, ErrorNotice, Icon, Loading, Modal, PageHeading } from '../../shared/Ui';
+import { useRemote } from '../../shared/useRemote';
 
 export function FlagsView({ client, canWrite }: { client: AdminClient; canWrite: boolean }) {
-  const [flags, setFlags] = useState<Flag[] | null>(null);
-  const [gates, setGates] = useState<AdminStatus['features']>({});
-  const [editing, setEditing] = useState<{ key: string; enabled: boolean } | null>(null);
-  const [reason, setReason] = useState(''), [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
-
-  const load = async () => {
-    const [list, status] = await Promise.all([client.get<{ items: Flag[] }>('/v1/admin/flags'), client.get<AdminStatus>('/v1/admin/status').catch(() => null)]);
-    setFlags(list.items); if (status) setGates(status.features);
+  const list = useRemote<{ items: Flag[] }>(client, '/v1/admin/flags'), status = useRemote<AdminStatus>(client, '/v1/admin/status');
+  const [search, setSearch] = useState(''), [filter, setFilter] = useState('all'), [target, setTarget] = useState<Flag | null>(null);
+  const [reason, setReason] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
+  const writing = useRef(false);
+  const items = list.data?.items ?? [], filtered = items.filter(flag => (filter === 'all' || (filter === 'on') === flag.enabled) && (flag.label + ' ' + flag.key).toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi')));
+  const save = async () => {
+    if (!target || writing.current) return;
+    const plan = planFlagChange(target, !target.enabled, reason);
+    if ('error' in plan) { setError(plan.error); return; }
+    writing.current = true; setBusy(true); setError(''); setMessage('');
+    try { await client.patch(`/v1/admin/flags/${encodeURIComponent(plan.key)}`, plan.body); setTarget(null); setReason(''); setMessage(`Đã cập nhật ${target.label}. Các tiến trình nhận cờ trong khoảng 5 giây.`); await Promise.all([list.reloadFresh(), status.reloadFresh()]); }
+    catch (cause) { const text = errorMessage(cause); setError(text); if (cause instanceof ApiError && cause.code === 'FLAG_REVISION_CONFLICT') { setTarget(null); setMessage(text); await Promise.all([list.reloadFresh(), status.reloadFresh()]); } }
+    finally { writing.current = false; setBusy(false); }
   };
-  useEffect(() => { load().catch(error => setMessage({ kind: 'error', text: errorMessage(error) })); }, []);
-
-  const save = async (flag: Flag) => {
-    if (!editing) return;
-    const plan = planFlagChange(flag, editing.enabled, reason);
-    if ('error' in plan) { setMessage({ kind: 'error', text: plan.error }); return; }
-    setBusy(true); setMessage(null);
-    try {
-      await client.patch(`/v1/admin/flags/${encodeURIComponent(plan.key)}`, plan.body);
-      setEditing(null); setReason('');
-      setMessage({ kind: 'ok', text: `Đã lưu "${flag.label}". API và worker áp dụng trong khoảng 5 giây.` });
-      await load();
-    } catch (error) {
-      setMessage({ kind: 'error', text: errorMessage(error) });
-      // 409: the pending action was planned against an old value; close it and show the new value.
-      if (error instanceof ApiError && error.code === 'FLAG_REVISION_CONFLICT') { setEditing(null); setReason(''); }
-      await load().catch(() => undefined);
-    } finally { setBusy(false); }
-  };
-
-  if (!flags) return <section aria-busy="true"><h2>Cờ tính năng</h2>{message ? <p role="alert" className="error">{message.text}</p> : <p>Đang tải…</p>}</section>;
-  return <section>
-    <h2>Cờ tính năng</h2>
-    <p className="muted">Cờ chỉ tắt bớt việc mới tốn phí/online. Không bật được tính năng chưa cấu hình, không bỏ qua đăng nhập, quyền sở hữu, đồng ý hay xác nhận của người dùng. Dọn dẹp, xem trạng thái, xóa dữ liệu luôn hoạt động.</p>
-    {message && <p role={message.kind === 'error' ? 'alert' : 'status'} className={message.kind}>{message.text}</p>}
-    <div className="table-wrap"><table>
-      <thead><tr><th>Tính năng</th><th>Cờ</th><th>Hiệu lực</th><th>Thay đổi gần nhất</th>{canWrite && <th></th>}</tr></thead>
-      <tbody>{flags.map(flag => <tr key={flag.key}>
-        <td><strong>{flag.label}</strong><br /><span className="muted small">{flag.description}</span></td>
-        <td><span className={flag.enabled ? 'pill on' : 'pill off'}>{flag.enabled ? 'Bật' : 'Tắt'}</span><br /><span className="muted small">rev {flag.revision}</span></td>
-        <td className="small">{effectiveLabel(gates[flag.key])}</td>
-        <td className="small">{flag.updatedAt ? <>{new Date(flag.updatedAt).toLocaleString('vi-VN')}<br /><span className="muted">{flag.reason}</span></> : <span className="muted">Mặc định</span>}</td>
-        {canWrite && <td>{editing?.key === flag.key
-          ? <form className="inline-form" onSubmit={event => { event.preventDefault(); void save(flag); }}>
-            <label>Lý do {editing.enabled ? 'bật' : 'tắt'}
-              <input value={reason} onChange={event => setReason(event.target.value)} minLength={5} maxLength={300} required autoFocus disabled={busy} />
-            </label>
-            <div className="row"><button type="submit" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu'}</button>
-              <button type="button" className="secondary" disabled={busy} onClick={() => { setEditing(null); setReason(''); }}>Hủy</button></div>
-          </form>
-          : <button type="button" className={flag.enabled ? 'danger' : ''} onClick={() => { setEditing({ key: flag.key, enabled: !flag.enabled }); setReason(''); setMessage(null); }}>
-            {flag.enabled ? 'Tắt' : 'Bật lại'}
-          </button>}</td>}
-      </tr>)}</tbody>
-    </table></div>
-  </section>;
+  return <><PageHeading title="Cờ tính năng" actions={<button type="button" className="secondary" disabled={list.loading} onClick={() => { void list.reload(); void status.reload(); }}><Icon name="refresh" />Làm mới</button>} />
+    <section className="panel"><div className="list-toolbar"><label className="search-field"><Icon name="search" /><span className="sr-only">Tìm tính năng</span><input placeholder="Tìm tính năng…" value={search} onChange={event => setSearch(event.target.value)} /></label><label className="filter-select"><span>Trạng thái cờ</span><select value={filter} onChange={event => setFilter(event.target.value)}><option value="all">Tất cả</option><option value="on">Đang bật</option><option value="off">Đang tắt</option></select></label></div>
+    {message && <div className="notice" role="status">{message}</div>}{list.error && <ErrorNotice retry={() => void list.reload()}>{list.error}</ErrorNotice>}
+    {status.error && <div className="notice warn">Không đọc được hiệu lực cấu hình. Giá trị cờ vẫn được hiển thị riêng.</div>}
+    {!list.data ? !list.error && <Loading /> : !filtered.length ? <Empty title={search || filter !== 'all' ? 'Không tìm thấy tính năng' : 'Chưa có cờ tính năng'} description="Thử đổi bộ lọc hoặc làm mới." /> : <div className="table-wrap"><table className="responsive-table"><thead><tr><th>Tính năng</th><th>Cờ</th><th>Hiệu lực</th><th>Cập nhật</th><th>Thao tác</th></tr></thead><tbody>{filtered.map(flag => { const gate = status.error ? undefined : status.data?.features[flag.key]; return <tr key={flag.key}><td data-label="Tính năng"><strong>{flag.label}</strong><code>{flag.key}</code><details className="row-details"><summary>Chi tiết</summary><p>{flag.description}</p></details></td><td data-label="Cờ"><Badge tone={flag.enabled ? 'ok' : 'neutral'}>{flag.enabled ? 'Bật' : 'Tắt'}</Badge><small className="block muted">rev {flag.revision}</small></td><td data-label="Hiệu lực"><Badge tone={!gate ? 'warn' : gate.configured && gate.flag ? 'ok' : 'neutral'}>{effectiveLabel(gate)}</Badge></td><td data-label="Cập nhật">{flag.updatedAt ? <><time dateTime={flag.updatedAt} title={new Date(flag.updatedAt).toLocaleString('vi-VN')}>{new Date(flag.updatedAt).toLocaleDateString('vi-VN')}</time><p className="small muted wrap-cell">{flag.reason || '—'}</p></> : <span className="muted">Mặc định</span>}</td><td data-label="Thao tác">{canWrite ? <button type="button" className="secondary compact" onClick={() => { setTarget(flag); setReason(''); setError(''); }}>{flag.enabled ? 'Tắt cờ' : 'Bật cờ'}</button> : <span className="muted">Chỉ đọc</span>}</td></tr>; })}</tbody></table></div>}</section>
+    {target && <Modal title={`${target.enabled ? 'Tắt' : 'Bật'} ${target.label}`} busy={busy} onClose={() => setTarget(null)}><form onSubmit={event => { event.preventDefault(); void save(); }}><div className="change-preview"><Badge tone={target.enabled ? 'ok' : 'neutral'}>{target.enabled ? 'Bật' : 'Tắt'}</Badge><Icon name="arrow" /><Badge tone={target.enabled ? 'neutral' : 'ok'}>{target.enabled ? 'Tắt' : 'Bật'}</Badge><span>Revision {target.revision}</span></div><label>Lý do thay đổi<textarea autoFocus value={reason} onChange={event => setReason(event.target.value)} minLength={5} maxLength={300} required disabled={busy} rows={3} placeholder="Từ 5–300 ký tự, không dán dữ liệu người dùng" /></label>{error && <ErrorNotice>{error}</ErrorNotice>}<p className="small muted">Thao tác được ghi audit. Nếu cờ vừa đổi ở nơi khác, cần tải lại trước khi lưu.</p><div className="dialog-actions"><button type="button" className="secondary" disabled={busy} onClick={() => setTarget(null)}>Hủy</button><button type="submit" disabled={busy || reason.trim().length < 5}>{busy ? 'Đang lưu…' : 'Xác nhận thay đổi'}</button></div></form></Modal>}
+  </>;
 }
