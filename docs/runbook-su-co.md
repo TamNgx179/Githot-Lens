@@ -31,7 +31,7 @@ Trang admin (khi bật `LENS_ADMIN_UI`): **Tình trạng** cho Mongo, heartbeat 
 | Chat/AI trả lỗi tạm dừng, job `failed` với `AI_QUOTA_EXHAUSTED` | Admin → Tình trạng → cổng provider (`blocked`, `retryAt`) | Mục 5 |
 | Không nhận thông báo "kết quả sẵn sàng" | Admin: push 24 giờ (`sent/failed/skipped`); `FCM_ENABLED`; cờ `jobReadyPush` | Mục 6 |
 | Một tính năng biến mất trong app | Admin → Cờ tính năng: `configured` (env) và `flag` | Cờ tắt có audit cho biết ai/lý do. Mongo lỗi > 30 s → mọi cờ đọc `false` (fail closed) — sửa Mongo trước |
-| Admin không vào được: `MFA_LOCKED` | Audit `mfa.lock` | Đợi 15 phút. Mất điện thoại → mục 7 |
+| Admin không vào được | Phiên đăng nhập, vai trò tài khoản | Đăng nhập lại, kiểm tra vai trò được cấp; xem mục 7 |
 | Ổ đĩa > 90% | `df -h /`; `docker system df` (không prune) | Mục 8 |
 | Account cleanup `attention` > 0 | Admin Tình trạng | Thuộc phần Tâm (thu hồi Google); ghi lại, không xóa tay bản ghi |
 | Build Android bị Play từ chối vì 16 KB | `npm run release:artifact -- <apk/aab>` | Mục 9 |
@@ -75,7 +75,7 @@ node scripts/deploy/quota-status.mjs --compose-env … --check; echo $?         
 Công cụ chỉ đọc Redis qua container backend, đầu ra không có owner id/prompt/secret. Cảnh báo: `PROVIDER_BUDGET_HIGH` (≥ 80% `AI_PROVIDER_CALLS_PER_DAY`), `PROVIDER_PAUSED` (cổng đang chặn), `PROVIDER_QUOTA_ERRORS` (provider trả 429/hết lượt hôm nay), `BUDGET_UNSET`, `AI_PROVIDER_UNSET`. File `--out` dùng trực tiếp cho `scripts/dev/ai-cost-report.mjs`.
 
 - Cổng `RATE_LIMITED` tự mở khi hết `retryAt`. `QUOTA_EXHAUSTED` không rõ giờ mở: tạm dừng tới khi operator mở, tối đa 24 giờ.
-- Đã xác nhận quota được cấp lại (ví dụ sang ngày mới, đã nạp thêm): Admin → Tình trạng → **Mở lại** (cần MFA trong 15 phút, lý do 5–200 ký tự, ghi audit `ai.resume`).
+- Đã xác nhận quota được cấp lại (ví dụ sang ngày mới, đã nạp thêm): Admin → Tình trạng → **Mở lại** (cần quyền operator/owner, lý do 5–200 ký tự, ghi audit `ai.resume`).
 - Mở lại khi chưa có quota chỉ làm provider trả 429 lần nữa và cổng đóng lại.
 - Codex hết lượt plan lâu (demo sắp diễn ra): đổi tạm `AI_PROVIDER=gemini` trong `backend.docker.env` (sao lưu trước), `$C up -d --no-deps --force-recreate backend worker`, kiểm readiness. Chỉ dùng dữ liệu demo khi chạy trên Gemini Free. Đổi lại `codex` sau khi plan được cấp lại.
 - Muốn tăng/giảm hạn mức của Lens: `AI_PROVIDER_CALLS_PER_DAY` (mỗi model/ngày, cả hệ thống) và `AI_USER_CALLS_PER_DAY` (mỗi người/ngày) trong `backend.docker.env`, rồi recreate như trên. Hiện đặt 300 và 30.
@@ -86,19 +86,21 @@ Công cụ chỉ đọc Redis qua container backend, đầu ra không có owner 
 2. `failed` tăng → log worker; token hỏng/hết hạn được gỡ tự động, thiết bị phải mở app để đăng ký lại.
 3. Người dùng: đã bật thông báo trong app, quyền Android `POST_NOTIFICATIONS`, chưa đăng xuất. Hoàn tất quá 15 phút không gửi muộn (thiết kế).
 
-## 7. MFA quản trị
+## 7. Đăng nhập quản trị
 
-- Lần đầu vào `/admin/` mỗi tài khoản admin phải bật TOTP. Mỗi phiên đăng nhập nhập mã một lần (hiệu lực 12 giờ); thay đổi cờ/triage/mở provider cần mã trong 15 phút gần nhất.
-- 5 mã sai liên tiếp → khóa 15 phút (audit `mfa.lock`). Lệch giờ điện thoại cũng gây sai mã: bật giờ tự động.
-- Mất thiết bị / nghi lộ: xác minh người yêu cầu ngoài kênh (gọi trực tiếp), rồi trong container backend:
+- Vào `/admin/`, đăng nhập email/mật khẩu của tài khoản Lens đã được cấp vai trò. Không cần ứng dụng Authenticator, đăng ký TOTP hoặc nhập mã lại khi thay đổi cờ/triage/mở provider.
+- `401`: phiên hết hạn hoặc bị thu hồi, đăng nhập lại. `ROLE_FORBIDDEN`: kiểm tra vai trò; viewer chỉ đọc, operator/owner được ghi. Không cấp vai trò từ giao diện đăng ký hoặc hồ sơ.
+- Lỗi origin: kiểm tra origin admin nằm trong `WEB_ORIGINS`; không tắt CSRF hoặc kiểm tra phiên để khắc phục.
+- Nghi lộ tài khoản: thu hồi vai trò bằng `grant-role.mjs --revoke` và thu hồi phiên qua quy trình tài khoản hiện có.
+- Dữ liệu và endpoint MFA cũ chỉ giữ tương thích; không còn quyết định quyền dùng admin. Không cần reset hoặc xóa dữ liệu này khi cập nhật. Nếu trình duyệt còn hiện màn MFA, tải lại trang sau khi backend và admin bundle mới đã triển khai cùng phiên bản.
 
-  ```bash
-  $C exec backend node scripts/admin/reset-mfa.mjs --email <email> --by "<người thực hiện>" --reason "<lý do>"           # dry run
-  $C exec backend node scripts/admin/reset-mfa.mjs --email <email> --by "<người thực hiện>" --reason "<lý do>" --confirm
-  ```
+### Dashboard vận hành
 
-  Ghi audit `mfa.reset`; người đó đăng ký lại ở lần vào tiếp theo. Nghi lộ tài khoản: thu hồi vai trò trước bằng `grant-role.mjs --revoke`.
-- Đổi `JWT_ACCESS_SECRET` làm mọi phiên đăng xuất **và** không giải mã được secret TOTP cũ (`MFA_SECRET_UNREADABLE`) → reset MFA cho từng admin.
+- **Tổng quan** đọc `/v1/admin/status`, tự cập nhật mỗi 15 giây; có thể tạm dừng hoặc làm mới. Khi mất kết nối, giao diện giữ bản đọc thành công gần nhất và báo dữ liệu có thể đã cũ. Mỗi phần không đọc được hiển thị riêng, không quy thành số 0.
+- Theo dõi API/MongoDB/heartbeat worker, AI usage 7 ngày UTC và lỗi provider, tác vụ cloud còn giữ, thông báo tác vụ sẵn sàng 24 giờ, RAG và cleanup tài khoản. Đây là số liệu ứng dụng, không phải CPU/RAM/ổ đĩa hay SLA của VPS.
+- **Rate limit Calendar** phân biệt budget nội bộ Lens trong 60 giây với rate/quota Google. Hiển thị mức dùng chung của dự án và policy mỗi kết nối; không liệt kê danh tính kết nối. Mốc thử lại chỉ hiển thị khi xác định được; quota chưa biết reset vẫn ghi “Chưa rõ”. Không có nút reset/bỏ limiter từ admin.
+- Bộ đếm Calendar ghi tổng hợp theo ngày UTC và nguồn `lens`/`google`, chỉ gồm `RATE_LIMITED`/`QUOTA_PAUSED`; Redis giữ các bucket 8 ngày. Mốc bắt đầu là lần quan sát đầu tiên trên bản có instrumentation, không truy hồi lịch sử cũ. Đây là telemetry theo khả năng ghi nhận; lỗi ghi telemetry không làm thay đổi quyết định admission hoặc lỗi gốc. Redis reset/mất dữ liệu sẽ bắt đầu mốc ghi nhận mới.
+- **Feature flags** hiển thị cờ và hiệu lực cấu hình riêng. Đổi cờ cần lý do, dùng revision để tránh ghi đè thay đổi đồng thời. **Báo cáo AI** chỉ hiển thị đoạn người dùng đã chủ động gửi; xử lý cần lý do. **Audit** chỉ đọc, phân trang; tìm kiếm áp dụng trên các bản ghi đã tải.
 
 ## 8. Ổ đĩa đầy
 

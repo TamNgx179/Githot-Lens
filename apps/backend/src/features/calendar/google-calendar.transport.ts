@@ -22,6 +22,12 @@ export async function readGoogleJson(response: Response, write = false): Promise
 @Injectable()
 export class GoogleCalendarTransport {
   constructor(private readonly config: CalendarConfig, private readonly quota: CalendarQuota) {}
+  private async failure(status: number, reason: string, retryAfter: string | null, write = false) {
+    const failure = classifyGoogle(status, reason, retryAfter, write);
+    try { await this.quota.recordObservation('google', failure.code); }
+    catch { /* Observability must not replace a provider error or its Retry-After. */ }
+    return failure;
+  }
   /** Google revocation affects the application grant across clients/scopes. Account deletion only. */
   async revoke(token: string) {
     if (!token) throw new CalendarFailure('PROVIDER_INVALID');
@@ -34,7 +40,7 @@ export class GoogleCalendarTransport {
     // invalid_token cannot prove that every grant/client was revoked; keep an honest attention outcome.
     if (response.status !== 200) {
       if (response.status === 400 && body.error === 'invalid_token') throw new CalendarFailure('PROVIDER_REVOKE_UNCONFIRMED');
-      throw classifyGoogle(response.status, typeof body.error === 'string' ? body.error : '', response.headers.get('Retry-After'));
+      throw await this.failure(response.status, typeof body.error === 'string' ? body.error : '', response.headers.get('Retry-After'));
     }
   }
   async token(userId: string, fields: Record<string, string>) {
@@ -47,7 +53,7 @@ export class GoogleCalendarTransport {
     const body: any = await readGoogleJson(response);
     if (!response.ok) {
       if (body.error === 'invalid_grant') throw new CalendarFailure('RECONNECT_REQUIRED', 401);
-      throw classifyGoogle(response.status, body.error || '', response.headers.get('Retry-After'));
+      throw await this.failure(response.status, body.error || '', response.headers.get('Retry-After'));
     }
     if (!body.access_token) throw new CalendarFailure('PROVIDER_INVALID');
     return body;
@@ -67,7 +73,7 @@ export class GoogleCalendarTransport {
         ...(body ? { body: JSON.stringify(body) } : {}) });
     } catch { throw new CalendarFailure('PROVIDER_TEMPORARY', 503, 0, method !== 'GET'); }
     const result: any = await readGoogleJson(response, method !== 'GET');
-    if (!response.ok) throw classifyGoogle(response.status, result.error?.errors?.[0]?.reason || '', response.headers.get('Retry-After'), method !== 'GET');
+    if (!response.ok) throw await this.failure(response.status, result.error?.errors?.[0]?.reason || '', response.headers.get('Retry-After'), method !== 'GET');
     return result;
   }
 }

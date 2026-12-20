@@ -1,33 +1,15 @@
-import { useEffect, useState } from 'react';
-import { errorMessage, type AdminClient, type AuditItem, type Page } from '../../api/client';
-
-const ACTIONS: Record<string, string> = { 'flag.update': 'Đổi cờ', 'report.triage': 'Xử lý báo cáo', 'role.update': 'Đổi vai trò (CLI)', 'ai.resume': 'Mở lại AI provider' };
-const describe = (value: Record<string, unknown>) => Object.entries(value).map(([key, item]) => `${key}=${String(item)}`).join(', ');
-
-/** Metadata-only trail (who/what/when/why); never user content. */
+import { useState } from 'react';
+import type { AdminClient, AuditItem } from '../../api/client';
+import { Empty, ErrorNotice, Icon, Loading, PageHeading } from '../../shared/Ui';
+import { usePages } from '../../shared/useRemote';
+const ACTIONS: Record<string, string> = { 'flag.update': 'Đổi cờ tính năng', 'report.triage': 'Xử lý báo cáo', 'role.update': 'Đổi vai trò (CLI)', 'ai.resume': 'Mở lại AI provider', 'mfa.enable': 'Bật MFA (cũ)', 'mfa.reset': 'Reset MFA (cũ)', 'mfa.lock': 'Khóa mã MFA (cũ)' };
 export function AuditView({ client }: { client: AdminClient }) {
-  const [items, setItems] = useState<AuditItem[]>([]), [next, setNext] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true), [error, setError] = useState('');
-  const load = async (cursor?: string) => {
-    setLoading(true);
-    try {
-      const page = await client.get<Page<AuditItem>>('/v1/admin/audit' + (cursor ? `?before=${encodeURIComponent(cursor)}` : ''));
-      setItems(previous => cursor ? [...previous, ...page.items] : page.items); setNext(page.next); setError('');
-    } catch (cause) { setError(errorMessage(cause)); } finally { setLoading(false); }
-  };
-  useEffect(() => { void load(); }, []);
-  return <section>
-    <h2>Nhật ký audit</h2>
-    {error && <p role="alert" className="error">{error}</p>}
-    {!loading && !items.length && !error && <p className="muted">Chưa có thay đổi nào.</p>}
-    {!!items.length && <div className="table-wrap"><table>
-      <thead><tr><th>Thời điểm</th><th>Người thực hiện</th><th>Hành động</th><th>Đối tượng</th><th>Trước → Sau</th><th>Lý do</th></tr></thead>
-      <tbody>{items.map(item => <tr key={item.id}>
-        <td className="small">{new Date(item.at).toLocaleString('vi-VN')}</td><td className="mono small">{item.actorId}</td>
-        <td>{ACTIONS[item.action] ?? item.action}</td><td className="mono small">{item.target}</td>
-        <td className="small">{describe(item.before)} → {describe(item.after)}</td><td className="small">{item.reason}</td>
-      </tr>)}</tbody>
-    </table></div>}
-    {next && <button type="button" className="secondary" disabled={loading} onClick={() => void load(next)}>{loading ? 'Đang tải…' : 'Tải thêm'}</button>}
-  </section>;
+  const page = usePages<AuditItem>(client, '/v1/admin/audit'), [search, setSearch] = useState('');
+  const items = page.items.filter(item => [item.action, ACTIONS[item.action], item.target, item.actorId, item.reason].join(' ').toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi')));
+  return <><PageHeading title="Nhật ký audit" actions={<button type="button" className="secondary" disabled={page.loading} onClick={() => void page.reload()}><Icon name="refresh" />Làm mới</button>} />
+    <section className="panel"><div className="list-toolbar"><label className="search-field"><Icon name="search" /><span className="sr-only">Tìm trong nhật ký đã tải</span><input placeholder="Tìm nhật ký đã tải…" value={search} onChange={event => setSearch(event.target.value)} /></label></div>
+    {page.error && <ErrorNotice retry={() => void page.reload()}>{page.error}</ErrorNotice>}
+    {page.loading && !page.data ? <Loading /> : !items.length && !page.error ? <Empty title={search ? 'Không có bản ghi phù hợp' : 'Chưa có thay đổi'} description={search ? 'Thử từ khóa khác hoặc tải thêm.' : ''} /> : <ol className="audit-list">{items.map(item => <li key={item.id}><div className="audit-body"><div className="audit-heading"><h3>{ACTIONS[item.action] ?? item.action}</h3><time>{new Date(item.at).toLocaleString('vi-VN')}</time></div><div className="audit-meta"><code>{item.target}</code></div><p>{item.reason || '—'}</p><details><summary>Chi tiết thay đổi</summary><dl className="audit-details"><div><dt>Người thực hiện</dt><dd><code>{item.actorId}</code></dd></div><div><dt>Trước</dt><dd><pre>{JSON.stringify(item.before, null, 2)}</pre></dd></div><div><dt>Sau</dt><dd><pre>{JSON.stringify(item.after, null, 2)}</pre></dd></div></dl></details></div></li>)}</ol>}
+    {page.moreError && <ErrorNotice retry={() => void page.more()}>{page.moreError}</ErrorNotice>}{page.next && <div className="pagination"><span>Nhật ký được tải theo từng trang</span><button type="button" className="secondary" disabled={page.moreBusy || page.loading} onClick={() => void page.more()}>{page.moreBusy ? 'Đang tải…' : 'Tải thêm'}</button></div>}</section>
+  </>;
 }

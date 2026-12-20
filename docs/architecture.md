@@ -13,7 +13,7 @@ Sơ đồ dùng cùng bố cục phân vùng với AI-SCAM: clients → cổng H
 | Thành phần | Trách nhiệm | Source chính |
 | --- | --- | --- |
 | Android | UI Chat/Tài liệu/Lịch/Hồ sơ, SQLite theo owner, native bridge, nhận thông báo | `apps/mobile/src/app/`, `apps/mobile/src/features/`, `apps/mobile/modules/` |
-| Admin web | MFA, feature flags, audit, provider status và usage | `apps/admin/src/` |
+| Admin web | Đăng nhập, RBAC, feature flags, audit, provider status và usage | `apps/admin/src/` |
 | NestJS API | Authentication, authorization, validation, chat streaming, job intake, Calendar và inbox | `apps/backend/src/app.module.ts`, `apps/backend/src/features/` |
 | Worker | Một consumer chung: Calendar, tài liệu/RAG, cancel/cleanup, FCM completion outbox | `apps/worker/src/main.mjs`, `apps/worker/src/consumer.mjs` |
 | MongoDB | Users/phiên, jobs/outbox, cache lịch, inbox, RAG index và cleanup | Các schema trong `apps/backend/src/features/` |
@@ -32,7 +32,7 @@ Controller nhận request đã xác thực, DTO kiểm đầu vào, service gi�
 | Chính sách thiết bị | Native device readings + DevicePolicy | RAM/low-memory, pin/battery-saver, thermal, foreground; điều chỉnh xử lý local |
 | Native lịch / Google | Calendar Provider, ContentObserver, alarm/receiver, Play Services Auth, Nitro Google Sign-In | Đọc/ghi lịch, lịch lặp được hỗ trợ, reminder, lifecycle và Google identity |
 | API | Node 22, NestJS 12, Express, TypeScript, class-validator/transformer, RxJS | Modules, controller/service/DTO, REST và SSE; Sharp xử lý ảnh backend |
-| Auth và quyền | JWT, Argon2, google-auth-library, cookie-parser, express-rate-limit, RBAC, TOTP MFA | Email/Google login, user/session, refresh/logout, profile, admin step-up, owner và rate limit |
+| Auth và quyền | JWT, Argon2, google-auth-library, cookie-parser, express-rate-limit, RBAC | Email/Google login, user/session, refresh/logout, profile, admin theo vai trò, owner và rate limit |
 | Mail | Nodemailer + SMTP | Xác minh/reset và liên kết hành động tài khoản |
 | AI sinh nội dung | AiGateway, Codex/Gemini adapters; Groq còn source | Chat/đề xuất lịch, provider gate, budget/quota, timeout, tools và fallback opt-in |
 | RAG | Gemini embeddings, chunking/retriever, cosine ranking, Mongo index | Version/provenance, citations, model/dimensions, TTL/cleanup; không có vector DB tách riêng |
@@ -40,7 +40,7 @@ Controller nhận request đã xác thực, DTO kiểm đầu vào, service gi�
 | Dữ liệu server | MongoDB 7 replica set + Mongoose 9; Redis 7.4 | Users/session, jobs/outbox, cache lịch, RAG, inbox, flags/audit/reports, quota và queue |
 | Google Calendar | OAuth, Calendar API, watch/webhook, reconcile | Quyền riêng với identity, sync cache, receipt và unknown-result recovery |
 | Thông báo | firebase-admin/FCM, Expo Notifications, native alarms | Job-ready push, token thiết bị, inbox/badge/read state; reminder lịch máy riêng |
-| Admin web | React 19, Vite 8, TypeScript | MFA, flags, status/release/usage, audit và báo cáo nội dung AI |
+| Admin web | React 19, Vite 8, TypeScript | Đăng nhập email/mật khẩu, flags, status/release/usage, audit và báo cáo nội dung AI |
 | Hạ tầng | VPS, Docker rootless, Compose, GHCR, volumes, host proxy hoặc Caddy 2 | API/worker/private data, TLS/SSE, secret mount và candidate deployment |
 | CI / kiểm thử | GitHub Actions, Jest, React Native Testing Library, Vitest, Supertest, JUnit/Kotlin, instrumentation | PR/main checks, Docker test dependencies cô lập, native/artifact checks và smoke |
 | Android build / release | Expo prebuild, Gradle, Kotlin, Hermes/native ABI, APK/AAB signing | Manifest, package/version, upload key, ELF/ZIP alignment 16 KB và release gates |
@@ -173,7 +173,11 @@ Quy trình rollback và sự cố vẫn được ghi trong [runbook](runbook-su-
 
 GitHub Actions kiểm PR, rồi chạy lại CI trên `main`. CI đạt mới kích hoạt CD: build image, candidate readiness, chuyển API/worker và public smoke test. Readiness API không chứng minh Google/AI/FCM hoạt động. Pipeline backend không tự nộp APK/AAB lên Play Store.
 
-Admin dùng hệ danh tính chung, RBAC và MFA/step-up cho thao tác quản trị. Dữ liệu local, server và cloud có phạm vi khác nhau; xem [data inventory](data-inventory.md), [privacy policy](privacy-policy.md) và [store release](store-release.md).
+Admin dùng hệ danh tính chung, phiên đăng nhập và RBAC cho thao tác quản trị, không yêu cầu MFA/step-up. Viewer chỉ đọc; operator/owner được ghi theo quyền của từng API. Endpoint và dữ liệu MFA cũ được giữ để tương thích, không chặn dashboard hoặc thao tác quản trị. Dữ liệu local, server và cloud có phạm vi khác nhau; xem [data inventory](data-inventory.md), [privacy policy](privacy-policy.md) và [store release](store-release.md).
+
+Admin web dùng sidebar/menu mobile và các màn Tổng quan, Feature flags, Báo cáo AI, Audit. Dashboard đọc `/v1/admin/status` định kỳ 15 giây, có pause/manual refresh và giữ số liệu cũ kèm cảnh báo khi lỗi. Biểu đồ AI lấy các bucket 7 ngày UTC thực tế; cloud jobs là các bản ghi còn giữ, FCM là kết quả thông báo tác vụ trong 24 giờ. Không có telemetry tài nguyên máy chủ hoặc điều khiển deploy từ UI.
+
+`CalendarQuota.monitoring()` đọc budget dự án từ Redis mà không reserve request, không thay đổi breaker và không duyệt bucket của từng người dùng. Instrumentation ghi các tổng lỗi rate/quota theo nguồn Lens hoặc Google vào bucket ngày UTC có TTL 8 ngày. Không ghi token, người dùng, nội dung lịch hay lỗi thô của provider. `AdminStatusService` lấy snapshot qua module tùy chọn; chưa cấu hình/lỗi Redis trả trạng thái thiếu dữ liệu. Telemetry không thay đổi thuật toán admission/backoff hoặc tự đoán thời điểm reset Google.
 
 Source: [compose.yaml](../compose.yaml), [deploy guide](../deploy/README.md), [verify.yml](../.github/workflows/verify.yml), [deploy.yml](../.github/workflows/deploy.yml).
 

@@ -1,8 +1,8 @@
 /**
  * Admin API client. Uses the existing Lens web session (no second password system): login/refresh
  * with `X-Lens-Client: web`; the refresh token lives only in the httpOnly `__Secure-` cookie and the
- * access token only in memory. A 401 triggers one refresh, then one retry. A 403 asking for the admin
- * second factor (MFA_REQUIRED / MFA_STEP_UP_REQUIRED) calls `onMfaRequired` once, then retries once.
+ * access token only in memory. A 401 triggers one refresh, then one retry. A 403 is surfaced without
+ * repeating the operation or prompting for a second factor.
  */
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, readonly body: Record<string, unknown> = {}) { super(code); }
@@ -12,8 +12,7 @@ export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 export class AdminClient {
   private accessToken: string | null = null;
   private refreshing: Promise<boolean> | null = null;
-  /** Set by the UI: asks the operator for a TOTP code; resolves true once /v1/admin/mfa/verify succeeded. */
-  onMfaRequired: (() => Promise<boolean>) | null = null;
+  onSessionExpired: (() => void) | null = null;
   constructor(private readonly fetchImpl: Fetch = (input, init) => fetch(input, init), private readonly base = '') {}
 
   get signedIn() { return this.accessToken !== null; }
@@ -40,21 +39,18 @@ export class AdminClient {
   patch<T>(path: string, body: unknown) { return this.call<T>(path, { method: 'PATCH', body: JSON.stringify(body) }); }
   post<T>(path: string, body: unknown) { return this.call<T>(path, { method: 'POST', body: JSON.stringify(body) }); }
 
-  private async call<T>(path: string, init: RequestInit): Promise<T> {
-    try { return await this.authorized<T>(path, init); }
-    catch (error) {
-      if (!isMfaPrompt(error) || !this.onMfaRequired || !await this.onMfaRequired()) throw error;
-      return await this.authorized<T>(path, init);
-    }
+  private call<T>(path: string, init: RequestInit): Promise<T> {
+    return this.authorized<T>(path, init);
   }
 
   private async authorized<T>(path: string, init: RequestInit): Promise<T> {
-    if (!this.accessToken && !await this.refresh()) throw new ApiError(401, 'SESSION_INVALID');
+    if (!this.accessToken && !await this.refresh()) { this.onSessionExpired?.(); throw new ApiError(401, 'SESSION_INVALID'); }
     try { return await this.raw(path, init, true) as T; }
     catch (error) {
       if (!(error instanceof ApiError) || error.status !== 401) throw error;
-      if (!await this.refresh()) throw error;
-      return await this.raw(path, init, true) as T;
+      if (!await this.refresh()) { this.onSessionExpired?.(); throw error; }
+      try { return await this.raw(path, init, true) as T; }
+      catch (retryError) { if (retryError instanceof ApiError && retryError.status === 401) { this.accessToken = null; this.onSessionExpired?.(); } throw retryError; }
     }
   }
 
@@ -71,9 +67,8 @@ export class AdminClient {
   }
 }
 
-export const isMfaPrompt = (error: unknown) => error instanceof ApiError && error.status === 403 && (error.code === 'MFA_REQUIRED' || error.code === 'MFA_STEP_UP_REQUIRED');
 export type MfaState = 'setup-required' | 'required' | 'verified';
-export type AdminMe = { userId: string; roles: string[]; canWrite: boolean; mfa: MfaState; mfaFreshUntil: string | null };
+export type AdminMe = { userId: string; roles: string[]; canWrite: boolean };
 export type MfaSetup = { secret: string; otpauthUri: string; expiresInSeconds: number };
 export type Flag = { key: string; label: string; description: string; enabled: boolean; revision: number; updatedAt: string | null; updatedBy: string | null; reason: string | null };
 export type AuditItem = { id: string; at: string; actorId: string; action: string; target: string; before: Record<string, unknown>; after: Record<string, unknown>; reason: string };
@@ -84,6 +79,9 @@ export type ProviderGateStatus = { id: string; model: string; role: 'primary' | 
   reason: 'RATE_LIMITED' | 'QUOTA_EXHAUSTED' | null; retryAt: string | null };
 export type AiUsageDay = { date: string; provider: string; model: string; calls: number; completed: number; usageMissing: number;
   inputTokens: number; outputTokens: number; latencyMsSum: number; embedBatches: number; embedTexts: number; errors: Record<string, number> };
+export type CalendarLimits = { configured: boolean; ok: boolean; policy?: { projectPerMinute: number; connectionPerMinute: number };
+  used?: number; quotaPaused?: boolean; blocked?: boolean; retryAt?: string | null; observedSince?: string | null;
+  history?: { date: string; lensRate: number; lensQuota: number; googleRate: number; googleQuota: number }[] };
 export type AdminStatus = {
   generatedAt: string;
   release: { image: string | null; apiStartedAt: string; node: string };
@@ -94,6 +92,8 @@ export type AdminStatus = {
   reports: { ok: boolean; open: number | null };
   features: Record<string, FeatureGate>;
   rag?: { ok: boolean; live: number | null; expiredPendingCleanup: number | null };
+  accountCleanup?: { ok: boolean; pending: number | null; attention: number | null };
+  rateLimits?: { calendar: CalendarLimits };
   ai: { provider: string | null; fallback?: string | null; gate?: ProviderGateStatus[] | null; usage?: AiUsageDay[] | null };
 };
 
