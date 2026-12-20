@@ -18,7 +18,7 @@ import { disablePush, pushController } from '../../notifications/services/push';
 import { pushStateMessage } from '../../notifications/services/push-copy';
 import { useProfile } from '../hooks/useProfile';
 import { SecurityDialog } from '../components/SecurityDialog';
-import { PolicyDialog } from '../components/PolicyDialog';
+
 import type { MainStackParams } from '../../../app/navigation/navigation.types';
 
 import { useResponsiveLayout } from '../../../shared/layout/useResponsiveLayout';
@@ -30,7 +30,7 @@ export function ProfileScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParams>>();
   const { profile, setProfile, loading, error, load } = useProfile();
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [permission, setPermission] = useState(false);
-  const [remove, setRemove] = useState(false), [changePassword, setChangePassword] = useState(false), [policy, setPolicy] = useState<'privacy' | 'terms' | null>(null);
+  const [remove, setRemove] = useState(false), [changePassword, setChangePassword] = useState(false);
   const lock = useRef(false), alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -118,8 +118,8 @@ export function ProfileScreen() {
       <Text variant="titleSmall" style={styles.heading}>{t('ABOUT & PRIVACY', 'THÔNG TIN & RIÊNG TƯ')}</Text>
       <View style={section}>
         {row(t('Help & FAQ', 'Hướng dẫn & FAQ'), 'help-circle-outline', () => navigation.navigate('Help'))}<Divider />
-        {row(t('Privacy policy', 'Chính sách riêng tư'), 'shield-check-outline', () => setPolicy('privacy'))}<Divider />
-        {row(t('Terms of use', 'Điều khoản sử dụng'), 'file-document-outline', () => setPolicy('terms'))}
+        {row(t('Privacy policy', 'Chính sách riêng tư'), 'shield-check-outline', () => navigation.navigate('Policy', { policy: 'privacy' }))}<Divider />
+        {row(t('Terms of use', 'Điều khoản sử dụng'), 'file-document-outline', () => navigation.navigate('Policy', { policy: 'terms' }))}
       </View>
       <Text variant="titleSmall" style={styles.heading}>{t('ACCOUNT', 'TÀI KHOẢN')}</Text>
       <View style={section}>
@@ -131,10 +131,10 @@ export function ProfileScreen() {
         ]))}
       </View>
       <Button mode="contained" icon="delete-outline" buttonColor={destructiveColors.background} textColor={destructiveColors.foreground} contentStyle={{ minHeight: layout.compact ? 48 : 52 }} disabled={busy || !profile || loading || error} onPress={() => setRemove(true)}>{t('Delete account', 'Xóa tài khoản')}</Button>
-      <Text variant="bodySmall" style={{ textAlign: 'center', color: theme.colors.onSurfaceVariant }}>Githot Lens 0.1.2</Text>
+      <Text variant="bodySmall" style={{ textAlign: 'center', color: theme.colors.onSurfaceVariant }}>Githot Lens 0.1.3</Text>
     </ScrollView>
     <SecurityDialog action={remove ? 'delete' : changePassword && profile?.canChangePassword === true ? 'password' : null} hasPassword={profile?.hasPassword === true} onClose={() => { setRemove(false); setChangePassword(false); }} />
-    <PolicyDialog policy={policy} onClose={() => setPolicy(null)} />
+
     <Snackbar visible={Boolean(message)} onDismiss={() => setMessage('')} duration={6000} style={{ bottom: 8 }}>{message}</Snackbar>
   </>;
 }
