@@ -41,7 +41,7 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 - Offline: lịch sử, xử lý local/lịch thủ công; AI chờ gửi khi foreground và có mạng.
 - Job tài liệu cloud có consent riêng, tiếp nhận bền vững, trạng thái/hủy/xóa và lấy kết quả sau khi mở lại.
 - Push FCM tùy chọn; foreground refetch vẫn dùng khi push không đến.
-- Admin nội bộ: RBAC/MFA, boolean flags, metrics/audit/release chỉ đọc. CD manual/auto rollback và tối đa 5 image Lens.
+- Admin nội bộ: đăng nhập email/mật khẩu, phiên và RBAC; không yêu cầu MFA. Boolean flags, metrics/audit/release chỉ đọc. CD manual/auto rollback và tối đa 5 image Lens.
 
 ### Ngoài phạm vi
 
@@ -208,7 +208,7 @@ Với **cloud document/RAG**, giới hạn là tối đa **3 executions tổng c
 | AC-09 | ≥12 job: một consumer, ≤3 active, dư waiting; instance thứ hai chặn. Crash/Redis outage/deploy không mất accepted hoặc hồi sinh deleted result. |
 | AC-10 | Retry ≤3, quota/budget/deadline/TTL cưỡng chế; cancel/delete/cleanup/race có test. Worker không chạy trong API process. |
 | AC-11 | FCM kiểm Android thật về quyền/token/session/opt-in; lock screen không PII, push lỗi có refetch. Mock không đủ để đánh dấu đạt. |
-| AC-12 | Admin role/MFA/session/revision âm tính; flag audit/freshness/fail closed; không rollback admin hoặc flag bypass bảo mật. |
+| AC-12 | Admin role/session/revision âm tính; không yêu cầu MFA cho đọc/ghi; flag audit/freshness/fail closed; không rollback admin hoặc flag bypass bảo mật. |
 | AC-13 | CD manual rollback và fault tests mount/start/post-switch/restore fail; ≤5 image Lens, không xóa hạ tầng/volume, có journal/health thật. |
 | AC-14 | ≥100 phiên/3 nhóm máy, ≥98% không crash; 0 ghi lịch trái phép/consent bypass; bằng chứng/log không secret hoặc PII. |
 | AC-15 | Report AI và deletion email/Google đầy đủ; policy/web deletion, data safety/quyền khớp, AAB ký và Google Play gates. Nộp store phải có biên nhận. |

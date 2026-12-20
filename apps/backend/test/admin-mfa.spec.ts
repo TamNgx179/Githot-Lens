@@ -39,7 +39,7 @@ describe('TOTP primitives (RFC 6238 / RFC 4226 vectors)', () => {
   });
 });
 
-describe('Phát week 6: admin MFA, step-up for sensitive actions and audit (real Mongo replica set)', () => {
+describe('Password-session admin access and legacy MFA compatibility (real Mongo replica set)', () => {
   let app: INestApplication, mongo: MongoMemoryReplSet, db: driver.Db, clock: number;
   const http = () => request(app.getHttpServer());
   const mfa = () => app.get(AdminMfaService);
@@ -70,12 +70,16 @@ describe('Phát week 6: admin MFA, step-up for sensitive actions and audit (real
   afterAll(async () => { await app?.close(); await mongo?.stop(); });
   beforeEach(() => { clock = Date.now(); mfa().now = () => clock; });
 
-  it('an admin without a factor can only see who they are and enroll; every other admin route is refused', async () => {
+  it('an admin without a factor can read every admin view and write with role, reason and revision checks', async () => {
     const operator = await admin();
-    expect((await http().get('/v1/admin/me').set(as(operator.accessToken)).expect(200)).body).toMatchObject({ roles: ['operator'], mfa: 'setup-required', mfaFreshUntil: null });
+    const me = (await http().get('/v1/admin/me').set(as(operator.accessToken)).expect(200)).body;
+    expect(me).toEqual({ userId: operator.user.id, roles: ['operator'], canWrite: true });
     for (const path of ['/v1/admin/status', '/v1/admin/flags', '/v1/admin/audit', '/v1/admin/reports'])
-      expect((await http().get(path).set(as(operator.accessToken)).expect(403)).body).toMatchObject({ code: 'MFA_SETUP_REQUIRED' });
-    expect((await flagPatch(operator.accessToken, 0).expect(403)).body).toMatchObject({ code: 'MFA_SETUP_REQUIRED' });
+      await http().get(path).set(as(operator.accessToken)).expect(200);
+    await flagPatch(operator.accessToken, 0).expect(200);
+    await flagPatch(operator.accessToken, 0).expect(409);
+    await http().patch('/v1/admin/flags/ragAnswer').set(as(operator.accessToken)).send({ enabled: true, expectedRevision: 1 }).expect(400);
+    expect(await db.collection('admin_audit').findOne({ action: 'flag.update', actorId: operator.user.id })).toBeTruthy();
     // Ordinary users never reach enrollment.
     const user = await admin(['user']);
     await http().post('/v1/admin/mfa/setup').set(as(user.accessToken)).expect(403);
@@ -91,7 +95,7 @@ describe('Phát week 6: admin MFA, step-up for sensitive actions and audit (real
     expect(JSON.stringify(stored)).not.toContain(setup.secret);
     expect((await http().post('/v1/admin/mfa/enable').set(as(operator.accessToken)).send({ code: '000000' }).expect(403)).body.code).toMatch(/^MFA_CODE_/);
     await http().post('/v1/admin/mfa/enable').set(as(operator.accessToken)).send({ code: totp(setup.secret, clock) }).expect(200);
-    expect((await http().get('/v1/admin/me').set(as(operator.accessToken)).expect(200)).body.mfa).toBe('verified');
+    expect((await http().get('/v1/admin/mfa').set(as(operator.accessToken)).expect(200)).body.state).toBe('verified');
     await http().get('/v1/admin/status').set(as(operator.accessToken)).expect(200);
     // A stolen password + session cannot swap the factor for the attacker's own.
     expect((await http().post('/v1/admin/mfa/setup').set(as(operator.accessToken)).expect(409)).body).toMatchObject({ code: 'MFA_ALREADY_ENABLED' });
@@ -107,12 +111,12 @@ describe('Phát week 6: admin MFA, step-up for sensitive actions and audit (real
     expect((await http().post('/v1/admin/mfa/enable').set(as(operator.accessToken)).send({ code: totp(setup.secret, clock) }).expect(409)).body).toMatchObject({ code: 'MFA_SETUP_EXPIRED' });
   });
 
-  it('the factor is bound to the session: a new login must verify again, and a used code cannot be replayed', async () => {
+  it('a new password login uses admin without verifying the retained legacy factor', async () => {
     const operator = await admin();
     const secret = await enroll(operator.accessToken);
     const second = (await http().post('/v1/auth/login').set('X-Lens-Client', 'mobile').send({ email: operator.user.email, password }).expect(201)).body;
-    expect((await http().get('/v1/admin/me').set(as(second.accessToken)).expect(200)).body.mfa).toBe('required');
-    expect((await http().get('/v1/admin/status').set(as(second.accessToken)).expect(403)).body).toMatchObject({ code: 'MFA_REQUIRED' });
+    expect((await http().get('/v1/admin/mfa').set(as(second.accessToken)).expect(200)).body.state).toBe('required');
+    await http().get('/v1/admin/status').set(as(second.accessToken)).expect(200);
     // Same 30 s step as the enrollment code: replay.
     expect((await http().post('/v1/admin/mfa/verify').set(as(second.accessToken)).send({ code: totp(secret, clock) }).expect(403)).body).toMatchObject({ code: 'MFA_CODE_REUSED' });
     advance(30_000);
@@ -122,21 +126,20 @@ describe('Phát week 6: admin MFA, step-up for sensitive actions and audit (real
     expect((await http().post('/v1/admin/mfa/verify').set(as(second.accessToken)).send({ code }).expect(403)).body).toMatchObject({ code: 'MFA_CODE_REUSED' });
   });
 
-  it('writes need a code from the last 15 minutes (step-up); reads keep working for 12 hours', async () => {
+  it('stale legacy factor timestamps never block reads or authorized writes', async () => {
     const operator = await admin();
-    const secret = await enroll(operator.accessToken);
-    await flagPatch(operator.accessToken, 0).expect(200);
+    await enroll(operator.accessToken);
+    const revision = (await db.collection('feature_flags').findOne({ _id: 'ragAnswer' as never }))?.revision ?? 0;
+    await flagPatch(operator.accessToken, revision).expect(200);
     advance(ADMIN_MFA_STEP_UP_MS + 1000);
     await http().get('/v1/admin/flags').set(as(operator.accessToken)).expect(200);
-    expect((await flagPatch(operator.accessToken, 1).expect(403)).body).toMatchObject({ code: 'MFA_STEP_UP_REQUIRED' });
-    expect((await http().patch('/v1/admin/reports/R-0000000000').set(as(operator.accessToken)).send({ status: 'reviewed' }).expect(403)).body).toMatchObject({ code: 'MFA_STEP_UP_REQUIRED' });
-    expect((await http().post('/v1/admin/ai/providers/codex/resume').set(as(operator.accessToken)).send({ reason: 'Step-up test' }).expect(403)).body).toMatchObject({ code: 'MFA_STEP_UP_REQUIRED' });
-    // The rejected write changed nothing.
-    expect((await db.collection('feature_flags').findOne({ _id: 'ragAnswer' as never }))?.revision).toBe(1);
-    await http().post('/v1/admin/mfa/verify').set(as(operator.accessToken)).send({ code: totp(secret, clock) }).expect(200);
-    await flagPatch(operator.accessToken, 1).expect(200);
+    await flagPatch(operator.accessToken, revision + 1).expect(200);
+    // Invalid writes reach domain validation instead of an MFA prompt.
+    await http().patch('/v1/admin/reports/R-0000000000').set(as(operator.accessToken)).send({ status: 'invalid' }).expect(400);
+    await http().post('/v1/admin/ai/providers/codex/resume').set(as(operator.accessToken)).send({ reason: '' }).expect(400);
     advance(ADMIN_MFA_SESSION_MS);
-    expect((await http().get('/v1/admin/flags').set(as(operator.accessToken)).expect(403)).body).toMatchObject({ code: 'MFA_REQUIRED' });
+    await http().get('/v1/admin/flags').set(as(operator.accessToken)).expect(200);
+    await flagPatch(operator.accessToken, revision + 2).expect(200);
   });
 
   it('five wrong codes lock verification for 15 minutes, even for the right code, and the lock is audited', async () => {
@@ -149,6 +152,11 @@ describe('Phát week 6: admin MFA, step-up for sensitive actions and audit (real
     advance(30_000);
     expect((await http().post('/v1/admin/mfa/verify').set(as(operator.accessToken)).send({ code: totp(secret, clock) }).expect(429)).body).toMatchObject({ code: 'MFA_LOCKED' });
     expect(await db.collection('admin_audit').findOne({ action: 'mfa.lock', target: operator.user.id })).toBeTruthy();
+    const locked = await db.collection('admin_mfa').findOne({ _id: operator.user.id as never });
+    await http().get('/v1/admin/status').set(as(operator.accessToken)).expect(200);
+    const revision = (await db.collection('feature_flags').findOne({ _id: 'ragAnswer' as never }))?.revision ?? 0;
+    await flagPatch(operator.accessToken, revision).expect(200);
+    expect(await db.collection('admin_mfa').findOne({ _id: operator.user.id as never })).toEqual(locked);
     advance(ADMIN_MFA_LOCK_MS);
     await http().post('/v1/admin/mfa/verify').set(as(operator.accessToken)).send({ code: totp(secret, clock) }).expect(200);
   });
