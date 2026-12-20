@@ -81,6 +81,7 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
   });
   async function account() { return (await request(app.getHttpServer()).post('/v1/auth/register').set('X-Lens-Client', 'mobile')
     .send({ email: `test-${randomUUID()}@example.com`, password: 'Synthetic-calendar-password-2026!' }).expect(201)).body; }
+  const http = () => request(app.getHttpServer());
   const post = (path: string, token: string, body: object = {}) => request(app.getHttpServer()).post('/v1/calendar/' + path).auth(token, { type: 'bearer' }).send(body);
   async function connect(a: any) {
     const start = (await post('connections/start', a.accessToken).expect(201)).body;
@@ -633,6 +634,59 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     const redis = await quota.connect(); expect(await redis.zcard('lens-calendar:rolling:project')).toBe(4);
     expect(await redis.zcard('lens-calendar:rolling:user:a')).toBeLessThanOrEqual(3); expect(await redis.zcard('lens-calendar:rolling:user:b')).toBeLessThanOrEqual(3);
   });
+  it('monitors real project budget and records local rejections without spending or enumerating account buckets', async () => {
+    Object.assign(config, { connectionPerMinute: 3, projectPerMinute: 4 });
+    expect(await quota.monitoring()).toMatchObject({ configured: true, ok: true, used: 0, observedSince: null });
+    await quota.reserve('synthetic-private-account', 3);
+    await expect(quota.reserve('synthetic-private-account')).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+    await quota.reserve('another-account');
+    await expect(quota.reserve('third-account')).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+    const redis = await quota.connect(), before = await redis.zrange('lens-calendar:rolling:project', 0, -1, 'WITHSCORES');
+    const snapshot = await quota.monitoring();
+    expect(snapshot).toMatchObject({ configured: true, ok: true, used: 4, blocked: true, quotaPaused: false, policy: { projectPerMinute: 4, connectionPerMinute: 3 } });
+    expect(snapshot.retryAt).toEqual(expect.any(String));
+    expect(snapshot.history?.reduce((n, day) => n + day.lensRate, 0)).toBe(2);
+    expect(await redis.zrange('lens-calendar:rolling:project', 0, -1, 'WITHSCORES')).toEqual(before);
+    expect(JSON.stringify(snapshot)).not.toContain('synthetic-private-account');
+    expect(await redis.ttl('lens-calendar:observability:' + new Date().toISOString().slice(0, 10))).toBeGreaterThan(7 * 86400);
+  });
+  it('observes actual Google boundary errors separately and preserves retry/unknown-write semantics', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: { errors: [{ reason: 'rateLimitExceeded' }] } }), { status: 429, headers: { 'Retry-After': '90' } });
+    try {
+      const realTransport = new GoogleCalendarTransport(config, quota);
+      await expect(realTransport.call('synthetic-owner', 'synthetic-token', 'calendars/test/events', 'POST', {})).rejects.toMatchObject({ code: 'RATE_LIMITED', retryAfterMs: 90000, unknown: true });
+      const snapshot = await quota.monitoring();
+      expect(snapshot.history?.reduce((n, day) => n + day.googleRate, 0)).toBe(1);
+      expect(snapshot.history?.reduce((n, day) => n + day.lensRate, 0)).toBe(0);
+      expect(JSON.stringify(snapshot)).not.toMatch(/synthetic-token|synthetic-owner|calendars\/test/);
+    } finally { globalThis.fetch = original; }
+  });
+  it('keeps unknown quota reset unknown and never resets breaker or persistent legacy budgets', async () => {
+    Object.assign(config, { projectPerMinute: 3 }); const redis = await quota.connect();
+    await redis.set('lens-calendar:project-minute', '3');
+    expect(await quota.monitoring()).toMatchObject({ ok: true, used: 3, blocked: true, quotaPaused: false, retryAt: null });
+    await quota.pauseProject();
+    expect(await quota.monitoring()).toMatchObject({ ok: true, blocked: true, quotaPaused: true, retryAt: null });
+    expect(await redis.pttl('lens-calendar:breaker')).toBe(-1); expect(await redis.get('lens-calendar:project-minute')).toBe('3');
+  });
+  it('reports corrupt telemetry as unavailable and cannot turn a denied request into an admitted one', async () => {
+    Object.assign(config, { projectPerMinute: 3, connectionPerMinute: 3 });
+    await quota.reserve('owner', 3); const redis = await quota.connect();
+    await redis.set('lens-calendar:observability:' + new Date().toISOString().slice(0, 10), 'wrong-type');
+    await expect(quota.reserve('owner')).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+    expect(await quota.monitoring()).toMatchObject({ configured: true, ok: false });
+    expect(await redis.zcard('lens-calendar:rolling:project')).toBe(3);
+  });
+  it('exposes rate monitoring only through an authenticated admin status without personal data', async () => {
+    const viewer = await account();
+    await http().get('/v1/admin/status').expect(401);
+    await http().get('/v1/admin/status').set('Authorization', 'Bearer ' + viewer.accessToken).expect(403);
+    await service.users.updateOne({ _id: viewer.user.id }, { $set: { roles: ['user', 'viewer'] } });
+    const body = (await http().get('/v1/admin/status').set('Authorization', 'Bearer ' + viewer.accessToken).expect(200)).body;
+    expect(body.rateLimits.calendar).toMatchObject({ configured: true, ok: true, used: 0 });
+    expect(JSON.stringify(body)).not.toContain(viewer.user.id);
+  });
   it('expires only old rolling units and availability never spends a provider request', async () => {
     Object.assign(config, { connectionPerMinute: 3, projectPerMinute: 4 });
     await quota.reserve('rolling', 3); const redis = await quota.connect();
@@ -1056,6 +1110,8 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     expect(recoveryDelay(2, 0, () => .99)).toBeGreaterThan(240000);
     expect(reconcileDelay(() => 0)).toBe(675000); expect(reconcileDelay(() => 1)).toBe(1125000);
     const encrypted = config.encrypt({ refreshToken: 'synthetic' }); expect(config.decrypt(encrypted)).toEqual({ refreshToken: 'synthetic' });
-    expect(() => config.decrypt(encrypted.slice(0, -2) + 'xx')).toThrow();
+    const parts = encrypted.split('.');
+    parts[2] = (parts[2][0] === 'A' ? 'B' : 'A') + parts[2].slice(1);
+    expect(() => config.decrypt(parts.join('.'))).toThrow();
   });
 });

@@ -6,6 +6,7 @@ import { Redis } from 'ioredis';
 import { FeatureFlagsService } from '../../feature-flags/services/feature-flags.service.js';
 import { AiGateway } from '../../ai/ai-gateway.service.js';
 import { AdminAuditService } from './admin-audit.service.js';
+import { CalendarQuota } from '../../calendar/calendar.quota.js';
 
 const JOB_STATES = ['uploading', 'waiting_handler', 'dispatch_pending', 'queued', 'processing', 'succeeded', 'failed', 'cancelled', 'deletion_pending', 'deleted', 'expired'] as const;
 const DAY = 86_400_000;
@@ -23,14 +24,15 @@ export class AdminStatusService implements OnModuleDestroy {
   onModuleDestroy() { this.redis?.disconnect(); }
 
   async status() {
-    const [database, worker, jobs, push, reports, flags, rag, gate, accountCleanup, usage] = await Promise.all([
-      this.database(), this.worker(), this.jobs(), this.push(), this.reports(), this.flags.snapshot(), this.rag(), this.gate(), this.accountCleanup(), this.usage(),
+    const [database, worker, jobs, push, reports, flags, rag, gate, accountCleanup, usage, calendarLimits] = await Promise.all([
+      this.database(), this.worker(), this.jobs(), this.push(), this.reports(), this.flags.snapshot(), this.rag(), this.gate(), this.accountCleanup(), this.usage(), this.calendarLimits(),
     ]);
     const env = process.env;
     return {
       version: 1, generatedAt: new Date().toISOString(),
       release: { image: env.LENS_RELEASE_IMAGE || null, apiStartedAt: startedAt.toISOString(), node: process.version },
       database, worker, jobs, push, reports, rag, accountCleanup,
+      rateLimits: { calendar: calendarLimits },
       // `configured` is the deployment (env) gate; `flag` is the admin kill switch. Effective = both.
       features: {
         chat: { configured: env.LENS_CHAT_ENABLED === 'true', flag: flags.chat },
@@ -44,6 +46,14 @@ export class AdminStatusService implements OnModuleDestroy {
       // `usage`: last 7 UTC days of counts per provider/model (no user or content); null = no AI module or store down.
       ai: { provider: env.AI_PROVIDER || null, fallback: env.AI_FALLBACK_PROVIDER || null, gate, usage },
     };
+  }
+
+  private async calendarLimits() {
+    let quota: CalendarQuota;
+    try { quota = this.modules.get(CalendarQuota, { strict: false }); }
+    catch { return { configured: false, ok: false }; }
+    try { return await quota.monitoring(); }
+    catch { return { configured: true, ok: false }; }
   }
 
   private async accountCleanup() {
