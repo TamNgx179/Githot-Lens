@@ -1,6 +1,6 @@
 # Chính sách quyền riêng tư / Privacy policy — Githot Lens
 
-Version: 2026-12-19. Technical draft for 0.1.2/code3; not a publication or legal/store approval receipt.
+Version: 2026-12-21. Technical draft; not a publication or legal/store approval receipt.
 
 Responsible app / Ứng dụng: **Githot Lens**. Contact / Liên hệ: **minhtam1792005@gmail.com** (owner supplied). Chủ dự án xác nhận tên chủ thể vận hành/pháp lý, điều kiện theo khu vực và nội dung cuối trước khi công bố.
 
@@ -17,6 +17,10 @@ Lịch sử chat, tài liệu và chữ OCR lưu trên máy. Gửi chat hoặc t
 ### Lịch và thông báo
 
 Cấp quyền Google Calendar tách khỏi đăng nhập. Dữ liệu lịch đã chọn được server xử lý để đồng bộ và ghi thay đổi đã xác nhận; thông tin cấp quyền được mã hóa. Lịch máy dùng quyền Android. Dữ liệu lịch không gửi AI theo mặc định. FCM dùng token cài đặt cho thông báo đã bật. Không có quảng cáo hoặc mã định danh quảng cáo.
+
+### Chẩn đoán của SDK
+
+Nhận dạng OCR chạy trên máy. Riêng SDK ML Kit có thể gửi thông tin thiết bị và ứng dụng, mã định danh cài đặt, số đo hiệu năng và sự kiện chẩn đoán tới Google. OCR trên máy không đồng nghĩa SDK không gửi dữ liệu chẩn đoán. Dịch vụ thông báo cũng xử lý mã định danh cài đặt để gửi push. Các mã kỹ thuật này không được coi là dữ liệu vô danh.
 
 ### Lưu giữ và xóa
 
@@ -40,6 +44,10 @@ Chat history, documents and OCR text are stored locally. Sending a chat or cloud
 
 Google Calendar authorization is separate from sign-in. Selected calendar data is processed by the server for sync and confirmed changes; credentials are encrypted. Device calendars use Android permissions. Calendar data is not sent to AI by default. FCM uses an installation token for enabled notifications. No ads or advertising identifiers are used.
 
+### SDK diagnostics
+
+OCR recognition runs on your device. Separately, the ML Kit SDK may send device and app information, installation identifiers, performance metrics and diagnostic events to Google. On-device OCR does not mean that the SDK sends no diagnostic data. Notification services also process installation identifiers for push delivery. These technical identifiers are not treated as anonymous data.
+
 ### Retention and deletion
 
 Local content remains until deleted. Cloud input/checkpoints are cleaned at completion and no later than the configured 24-hour intake limit; results expire after 24 hours and no later than 48 hours from acceptance. Minimal job metadata may remain 30 days. AI reports are retained up to 90 days; metadata-only admin audits up to 400 days. Provider retention follows its terms. Delete account in Profile to revoke Lens access and request associated cleanup. Google/device events and exported files remain. Cleanup can be delayed by outages and is not an instant deletion promise for provider logs or backups.
@@ -50,6 +58,6 @@ You can edit optional fields, delete local content, disconnect Calendar, disable
 
 ## References / Nguồn
 
-[Data inventory](data-inventory.md), [Store pack and outside-app deletion](policies/store-submission.md), [Google User Data](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en), [Account deletion](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en), [Gemini terms](https://ai.google.dev/gemini-api/terms), [OpenAI terms](https://openai.com/policies/terms-of-use/).
+[Data inventory](data-inventory.md), [Store pack and outside-app deletion](policies/store-submission.md), [Google User Data](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en), [Account deletion](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en), [ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure), [Firebase data disclosure](https://firebase.google.com/docs/android/play-data-disclosure), [Gemini terms](https://ai.google.dev/gemini-api/terms), [OpenAI terms](https://openai.com/policies/terms-of-use/).
 
 Generated from bundled policy content; review both together. Public URLs, operating regions/backups, support reception and owner approval need independent verification before publication.

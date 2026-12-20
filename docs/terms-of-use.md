@@ -1,6 +1,6 @@
 # Điều khoản sử dụng / Terms of use — Githot Lens
 
-Version: 2026-12-19. Technical draft for 0.1.2/code3; not a publication or legal/store approval receipt.
+Version: 2026-12-21. Technical draft; not a publication or legal/store approval receipt.
 
 Responsible app / Ứng dụng: **Githot Lens**. Contact / Liên hệ: **minhtam1792005@gmail.com** (owner supplied). Chủ dự án xác nhận tên chủ thể vận hành/pháp lý, điều kiện theo khu vực và nội dung cuối trước khi công bố.
 
@@ -42,6 +42,6 @@ Contact Githot Lens at minhtam1792005@gmail.com. Material changes to processing 
 
 ## References / Nguồn
 
-[Data inventory](data-inventory.md), [Store pack and outside-app deletion](policies/store-submission.md), [Google User Data](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en), [Account deletion](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en), [Gemini terms](https://ai.google.dev/gemini-api/terms), [OpenAI terms](https://openai.com/policies/terms-of-use/).
+[Data inventory](data-inventory.md), [Store pack and outside-app deletion](policies/store-submission.md), [Google User Data](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en), [Account deletion](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en), [ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure), [Firebase data disclosure](https://firebase.google.com/docs/android/play-data-disclosure), [Gemini terms](https://ai.google.dev/gemini-api/terms), [OpenAI terms](https://openai.com/policies/terms-of-use/).
 
 Generated from bundled policy content; review both together. Public URLs, operating regions/backups, support reception and owner approval need independent verification before publication.

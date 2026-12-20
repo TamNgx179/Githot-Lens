@@ -8,7 +8,8 @@ const METRICS = ['durationMs', 'peakMemoryMb', 'bytesTransferred', 'batteryPerce
 const COLUMNS = ['caseId', 'runId', 'status', ...METRICS];
 const STATUSES = ['passed', 'failed', 'blocked'];
 const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
-function assert(test, message) { if (!test) throw new Error(message); }
+class ValidationError extends Error {}
+function assert(test, message) { if (!test) throw new ValidationError(message); }
 function keys(value, allowed, label) { assert(object(value) && Object.keys(value).every(key => allowed.includes(key)), `${label}: unsupported fields`); }
 function text(value, label, max = 2000) { assert(typeof value === 'string' && value.trim().length > 0 && value.length <= max, `${label}: required text`); }
 
@@ -93,11 +94,12 @@ export function evaluate(manifest, observations) {
   const counts = rows => Object.fromEntries(STATUSES.map(status => [status, rows.filter(row => row.status === status).length]));
   const byCase = new Map([...ids].map(id => [id, []]));
   for (const row of observations) byCase.get(row.caseId).push(row);
-  const cases = [...ids].sort().map(caseId => {
+  // Input identifiers can contain names or phone numbers. Publish only ordinal aliases.
+  const cases = [...ids].map((caseId, index) => {
     const rows = byCase.get(caseId);
-    return { caseId, observations: rows.length, ...counts(rows), missing: rows.length === 0 };
+    return { caseId: `case-${String(index + 1).padStart(5, '0')}`, observations: rows.length, ...counts(rows), missing: rows.length === 0 };
   });
-  return { schemaVersion: 1, plannedCases: ids.size, observedCases: cases.filter(row => !row.missing).length,
+  return { schemaVersion: 2, plannedCases: ids.size, observedCases: cases.filter(row => !row.missing).length,
     observations: observations.length, ...counts(observations), complete: cases.every(row => !row.missing),
     allObservedPassed: observations.length > 0 && observations.every(row => row.status === 'passed'),
     metrics: Object.fromEntries(METRICS.map(metric => [metric, summarize(observations.filter(row => metric in row).map(row => row[metric]))])), cases };
@@ -118,9 +120,9 @@ export function main(args) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try { console.log(JSON.stringify(main(process.argv.slice(2)), null, 2)); }
   catch (error) {
-    // Parsing errors can echo input fragments. Only validation messages are safe.
+    // Native/parser errors can echo file paths or private input. Only our fixed messages are safe.
     console.error(error instanceof SyntaxError ? 'Evaluation rejected: invalid JSON' :
-      error.code ? 'Evaluation rejected: cannot read input file' : `Evaluation rejected: ${error.message}`);
+      error instanceof ValidationError ? `Evaluation rejected: ${error.message}` : 'Evaluation rejected: cannot read or process input file');
     process.exitCode = 1;
   }
 }
