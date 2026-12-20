@@ -125,11 +125,12 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
   const [helpOpen, setHelpOpen] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [linkToken, setLinkToken] = useState('');
   const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
+  const editedFields = useRef<Partial<Record<AuthField, boolean>>>({});
   const [hasPassword, setHasPassword] = useState<boolean | null>(null), [reauthToken, setReauthToken] = useState('');
   const lock = useRef(false), mounted = useRef(true), identity = useRef(profile?.id);
   identity.current = profile?.id;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const changeMode = (next: Mode) => { setMode(next); setPassword(''); setConfirm(''); setCurrent(''); setReauthToken(''); setError(''); setFieldErrors({}); setNotice(''); focusedField.current = null; fieldFrames.current = {}; clearTimeout(revealTimer.current); scroll.current?.scrollTo({ y: 0, animated: false }); if (next !== 'reset' && next !== 'verify') setLinkToken(''); };
+  const changeMode = (next: Mode) => { editedFields.current = {}; setMode(next); setPassword(''); setConfirm(''); setCurrent(''); setReauthToken(''); setError(''); setFieldErrors({}); setNotice(''); focusedField.current = null; fieldFrames.current = {}; clearTimeout(revealTimer.current); scroll.current?.scrollTo({ y: 0, animated: false }); if (next !== 'reset' && next !== 'verify') setLinkToken(''); };
   const run = async (action: () => Promise<void>) => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError('');
@@ -209,11 +210,14 @@ function AuthView({ profile, sessionStatus, actionUrl, onActionHandled }: { prof
     onMeasured: (frame: { y: number; height: number }) => { fieldFrames.current[field] = frame; },
     error: fieldErrors[field],
     onBlur: () => {
+      // Native focus changes (including Google sign-in) are not form input.
+      if (!editedFields.current[field] && !fieldErrors[field]) return;
       const issues = validateAuthFields(mode, email, password, confirm);
       if (field === 'current' && !current) issues.current = 'Enter your current password.';
       setFieldErrors(previous => ({ ...previous, [field]: issues[field] }));
     },
     onChange: (value: string) => {
+      editedFields.current[field] = true;
       ({ email: setEmail, password: setPassword, confirm: setConfirm, current: setCurrent })[field](value);
       const issues = validateAuthFields(mode, field === 'email' ? value : email, field === 'password' ? value : password, field === 'confirm' ? value : confirm);
       if (field === 'current' && !value) issues.current = 'Enter your current password.';

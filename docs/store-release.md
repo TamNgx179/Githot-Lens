@@ -2,7 +2,24 @@
 
 Đọc [store coding rules](store-coding-rules.md) trước code. `npm run verify` kiểm source/rules; `npm run release:check` chặn phát hành theo [audit hiện tại](release-readiness.json). Fail release là có chủ ý khi thiếu bằng chứng; không đổi trạng thái chỉ để pass CI. UI/rules refactor chưa thay nghiệm thu native/Play Console.
 
-## Rà phát hành 19/12/2026
+## Bản cập nhật 0.1.3 / versionCode 4
+
+APK và AAB ký upload nằm trong `releases/0.1.3/`. Email chưa chỉnh sửa không báo lỗi khi focus/blur; nhập sai hoặc gửi form trống vẫn được kiểm tra. Privacy và Terms mở thành trang native riêng, dùng nội dung đóng gói, không tải hoặc mở các nút liên kết ngoài. Help vẫn dùng được trước đăng nhập.
+
+Đã chạy typecheck, 999 kiểm thử logic và 478 kiểm thử UI. Trên Week6: đăng nhập Google, mở Privacy/Terms, cuộn và Back về Hồ sơ; kiểm tiếng Anh nền sáng và tiếng Việt nền tối với chữ 130%. Đã trả cỡ chữ về 100%. Bản QA có 1.308 entry nội dung giống APK release, chỉ khác chữ ký.
+
+APK ký upload đã cài và cold start trên máy API 36 dùng page size thực **16.384 byte**. Đã mở Help/Privacy trước đăng nhập và kiểm chuyển focus giữa hai ô trống không báo đỏ; không có crash trong log quan sát. Preferences khởi tạo SQLite trước màn đăng nhập; lượt này không nghiệm thu lại thao tác ghi lịch, OCR hoặc Google trên máy 16 KB. Đã xóa máy thử và image 16 KB sau kiểm thử theo yêu cầu; giữ nguyên máy Week6. Đã dọn hai artifact 0.1.2 và các bản build trùng, giữ hai file bàn giao 0.1.3.
+
+APK/AAB đạt kiểm cấu trúc ELF 16 KB; APK đạt kiểm alignment, quyền và cờ release. AAB đạt `bundletool validate` và xác minh chữ ký JAR. Cả hai dùng chứng chỉ upload SHA-256 `46f0dac02667353e55914005ec8880fbcc8294c5af11170202ad74b47366216e`. Việc này không thay cho kết quả pre-launch hoặc phê duyệt của Google Play.
+
+| File bàn giao | SHA-256 |
+| --- | --- |
+| `Githot-Lens-0.1.3-code4.apk` | `4d15ede40d11aadf5a8a24dc233b8673f023ab61b7c8ebae6c55641fb93b598b` |
+| `Githot-Lens-0.1.3-code4.aab` | `b439f8ab9f7a8e6ad35de5f1fb367699534a7cc8688743120cfdd93dd830f3d9` |
+
+Admin của Phát đã có trong image trên VPS. Đã bật phục vụ `/admin/` và thêm origin API vào danh sách hiện có; trang trả HTTP 200, API `/v1/admin/status` khi chưa đăng nhập vẫn trả 401. Không đổi tài khoản, role hay MFA. Chưa nghiệm thu thao tác quản trị bằng tài khoản có quyền trong lượt này.
+
+## Lịch sử rà phát hành 19/12/2026 (0.1.2)
 
 Phần hỗ trợ Nam: Help offline EN/VI trong Hồ sơ và trước đăng nhập; CLI kiểm và tổng hợp quan sát JSON/CSV với [10 kịch bản tổng hợp](evaluation/README.md), không điền kết quả giả; policy EN/VI dùng chung nguồn app và Markdown. [Store submission pack](policies/store-submission.md) có mô tả, Data safety, disclosure, App access và hướng dẫn xóa ngoài app. Email hỗ trợ do chủ dự án cung cấp: **minhtam1792005@gmail.com**.
 

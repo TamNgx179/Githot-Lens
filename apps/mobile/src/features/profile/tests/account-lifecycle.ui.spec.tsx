@@ -35,6 +35,26 @@ beforeEach(async()=>{
  jest.spyOn(Linking,'getInitialURL').mockResolvedValue(null);
 });
 afterEach(()=>{cleanup();jest.clearAllMocks();jest.restoreAllMocks();});
+it('keeps pristine auth fields neutral on focus/blur, but validates edits and empty submission', async () => {
+ await mockManager.logout();
+ const login = jest.spyOn(mockManager, 'login');
+ await render(show(<AuthScreen/>));
+ const email = screen.getByLabelText('Email');
+ await fireEvent(email, 'focus'); await fireEvent(email, 'blur');
+ expect(screen.queryByText('Enter your email address.')).toBeNull();
+ await fireEvent.changeText(email, 'invalid'); await fireEvent(email, 'blur');
+ expect(screen.getByText('Enter a valid email address.')).toBeTruthy();
+ await fireEvent.changeText(email, 'valid@example.invalid');
+ expect(screen.queryByText('Enter a valid email address.')).toBeNull();
+ await fireEvent.changeText(email, ''); await fireEvent(email, 'blur');
+ expect(screen.getByText('Enter your email address.')).toBeTruthy();
+ await fireEvent.press(screen.getByRole('button', { name: 'Sign up' }));
+ await fireEvent(screen.getByLabelText('Email'), 'blur');
+ expect(screen.queryByText('Enter your email address.')).toBeNull();
+ await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
+ expect(screen.getByText('Enter your email address.')).toBeTruthy();
+ expect(login).not.toHaveBeenCalled();
+});
 it('keeps destructive confirmation and Cancel without sending a request',async()=>{
  await render(show(<ProfileHarness/>));await screen.findByText('Delete account?');
  expect(screen.getByText(/Your Google account and device calendar events will be kept/)).toBeTruthy();

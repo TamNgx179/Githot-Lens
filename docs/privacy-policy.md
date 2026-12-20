@@ -24,7 +24,7 @@ Nội dung local được giữ đến khi xóa. Input/checkpoint cloud được
 
 ### Lựa chọn và liên hệ
 
-Bạn có thể sửa thông tin tùy chọn, xóa nội dung local, ngắt Calendar, tắt push hoặc xóa tài khoản Lens. Liên kết chính sách và xóa công khai hiện bên dưới khi đã cấu hình. Yêu cầu riêng tư, xóa ngoài app hoặc hỗ trợ: minhtam1792005@gmail.com. Githot Lens chịu trách nhiệm ứng dụng; hồ sơ phát hành công khai vẫn đang được rà soát.
+Bạn có thể sửa thông tin tùy chọn, xóa nội dung local, ngắt Calendar, tắt push hoặc xóa tài khoản Lens. Yêu cầu riêng tư, xóa ngoài app hoặc hỗ trợ: minhtam1792005@gmail.com. Githot Lens chịu trách nhiệm ứng dụng; hồ sơ phát hành công khai vẫn đang được rà soát.
 
 ## English
 
@@ -46,7 +46,7 @@ Local content remains until deleted. Cloud input/checkpoints are cleaned at comp
 
 ### Your choices and contact
 
-You can edit optional fields, delete local content, disconnect Calendar, disable push or delete your Lens account. Public privacy/deletion links appear below when the operator has configured them. For privacy, deletion outside the app or support, contact minhtam1792005@gmail.com. Githot Lens is responsible for this app; public-release review is still pending.
+You can edit optional fields, delete local content, disconnect Calendar, disable push or delete your Lens account. For privacy, deletion outside the app or support, contact minhtam1792005@gmail.com. Githot Lens is responsible for this app; public-release review is still pending.
 
 ## References / Nguồn
 

@@ -1,0 +1,25 @@
+import React from 'react';
+import { Linking } from 'react-native';
+import { PaperProvider } from 'react-native-paper';
+import { render, screen } from '@testing-library/react-native';
+import { PolicyScreen } from '../screens/PolicyScreen';
+import { loadPublicAccountLinks } from '../services/public-account-links';
+jest.mock('../services/public-account-links', () => ({ loadPublicAccountLinks: jest.fn() }));
+jest.mock('../../../shared/preferences/PreferencesProvider', () => ({ usePreferences: () => ({ t: (en: string, vi: string) => mockVi ? vi : en }) }));
+jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
+let mockVi = false;
+afterEach(() => { jest.restoreAllMocks(); jest.clearAllMocks(); });
+it.each([false, true])('renders both bundled pages offline without browser or related actions, Vietnamese=%s', async vi => {
+  mockVi = vi;
+  const open = jest.spyOn(Linking, 'openURL');
+  const page = (policy: 'privacy' | 'terms') => <PaperProvider><PolicyScreen route={{ params: { policy } }} /></PaperProvider>;
+  const view = await render(page('privacy'));
+  expect(screen.getByTestId('policy-page')).toBeTruthy();
+  expect(screen.getByText(vi ? 'Tài khoản của bạn' : 'Your account')).toBeTruthy();
+  expect(screen.queryAllByRole('button')).toHaveLength(0);
+  await view.rerender(page('terms'));
+  expect(screen.getByText(vi ? 'Sử dụng Lens' : 'Using Lens')).toBeTruthy();
+  expect(screen.queryAllByRole('button')).toHaveLength(0);
+  expect(loadPublicAccountLinks).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+});
