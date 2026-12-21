@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mobileSourceIssues, mrIssues, releaseIssues } from '../store-rules.mjs';
 test('public identity allowed; server/dynamic secrets rejected without echoing values', () => {
   assert.deepEqual(mobileSourceIssues('process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID'), []);
-  assert.deepEqual(mobileSourceIssues('process.env.EXPO_PUBLIC_RELEASE_CHANNEL'), []);
+  assert(mobileSourceIssues('process.env.EXPO_PUBLIC_RELEASE_CHANNEL').length);
   assert(mobileSourceIssues('process.env.EXPO_PUBLIC_UNREVIEWED').length);
   assert(mobileSourceIssues('process.env.SMTP_PASS').length);
   assert(mobileSourceIssues('process.env[variable]').length);

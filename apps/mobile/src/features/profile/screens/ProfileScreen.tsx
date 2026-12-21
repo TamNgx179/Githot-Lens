@@ -23,7 +23,6 @@ import type { MainStackParams } from '../../../app/navigation/navigation.types';
 
 import { useResponsiveLayout } from '../../../shared/layout/useResponsiveLayout';
 import { TimezoneSetting } from '../../../shared/preferences/TimezoneSetting';
-import { UpdateCard } from '../../updates/UpdateCard';
 
 export function ProfileScreen() {
   const { manager, user } = useAuth(), { t, mode, language, setMode, setLanguage } = usePreferences(), theme = useTheme();
@@ -132,7 +131,6 @@ export function ProfileScreen() {
         ]))}
       </View>
       <Button mode="contained" icon="delete-outline" buttonColor={destructiveColors.background} textColor={destructiveColors.foreground} contentStyle={{ minHeight: layout.compact ? 48 : 52 }} disabled={busy || !profile || loading || error} onPress={() => setRemove(true)}>{t('Delete account', 'Xóa tài khoản')}</Button>
-      <UpdateCard />
     </ScrollView>
     <SecurityDialog action={remove ? 'delete' : changePassword && profile?.canChangePassword === true ? 'password' : null} hasPassword={profile?.hasPassword === true} onClose={() => { setRemove(false); setChangePassword(false); }} />
 
