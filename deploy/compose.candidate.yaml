@@ -19,7 +19,6 @@ services:
       # Read-only: candidate không được xoay vòng refresh token Codex của bản active.
       - ${CODEX_AUTH_DIR:-/opt/githot-lens/secrets/codex}:/run/secrets/codex:ro
       - ${FIREBASE_CREDENTIALS_DIR:-/opt/githot-lens/secrets/firebase}:/run/secrets/firebase:ro
-      - ${LENS_ANDROID_RELEASE_DIR:-/opt/githot-lens/downloads}:/srv/lens-downloads:ro
     mem_limit: ${LENS_CANDIDATE_MEM:-256m}
     restart: 'no'
     healthcheck:

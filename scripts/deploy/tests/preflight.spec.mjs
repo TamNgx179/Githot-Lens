@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { adminUiIssues, backendEnvIssues, codexFileIssues, composeEnvIssues, composeIssues, firebaseFileIssues, parseEnv, publicUrlIssues } from '../preflight.mjs';
 
 const prodCompose = () => ({
@@ -167,4 +168,14 @@ test('admin web needs its exact HTTPS origin in WEB_ORIGINS and is refused in tu
   assert.deepEqual(adminUiIssues({ LENS_ADMIN_UI: 'true', WEB_ORIGINS: 'https://api.lens.vn' }, { LENS_EDGE: 'host-proxy', LENS_DOMAIN: 'api.lens.vn' }), []);
   assert.match(adminUiIssues({ LENS_ADMIN_UI: 'true', WEB_ORIGINS: 'https://other.lens.vn' }, { LENS_EDGE: 'caddy', LENS_DOMAIN: 'api.lens.vn' }).join(), /WEB_ORIGINS/);
   assert.match(adminUiIssues({ LENS_ADMIN_UI: 'true' }, { LENS_EDGE: 'tunnel', LENS_DOMAIN: 'tunnel.invalid' }).join(), /tunnel/);
+});
+
+
+test('production and candidate retain credentials without an APK-directory dependency', () => {
+  for (const file of ['compose.prod.yaml', 'compose.candidate.yaml']) {
+    const overlay = readFileSync(new URL(`../../../deploy/${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(overlay, /LENS_ANDROID_RELEASE_DIR|\/srv\/lens-downloads|\/opt\/githot-lens\/downloads/);
+    assert.match(overlay, /CODEX_AUTH_DIR/);
+    assert.match(overlay, /FIREBASE_CREDENTIALS_DIR/);
+  }
 });
