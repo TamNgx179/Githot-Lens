@@ -42,7 +42,28 @@ export interface DocumentImportOptions {
 
 /** Private copy of the largest file plus a reserve, mirroring the native disk guard. */
 const DISK_RESERVE_BYTES = 64 * 1024 * 1024;
-const STOP_CODES = new Set(['SESSION_CHANGED', 'CANCELLED', 'DEVICE_PAUSED', 'DISK_FULL', 'OUT_OF_MEMORY']);
+const STOP_CODES = new Set(['SESSION_CHANGED', 'CANCELLED', 'DEVICE_PAUSED', 'DEVICE_HOT', 'APP_BACKGROUND', 'DISK_FULL', 'OUT_OF_MEMORY']);
+
+/**
+ * What the user can usefully do after an import stopped with `code`:
+ * - `continue`: resume from the checkpoint now (stopped by the user or by leaving the app);
+ * - `cool-down`: resume only after the device is no longer too hot (policy pauses again otherwise);
+ * - `choose-again`: the original file must be picked again;
+ * - `retry`: a transient failure where trying again can help;
+ * - `none`: the file itself cannot be processed (type, size, pages, password…); retrying cannot help.
+ */
+export type ImportRecovery = 'continue' | 'cool-down' | 'choose-again' | 'retry' | 'none';
+const CONTINUE = new Set(['CANCELLED', 'APP_BACKGROUND', 'DEVICE_PAUSED']);
+const CHOOSE_AGAIN = new Set(['SOURCE_CHANGED', 'SOURCE_UNAVAILABLE', 'PERMISSION_DENIED', 'SOURCE_UNREADABLE', 'INVALID_URI', 'RESUME_ONE_FILE']);
+const PERMANENT = new Set(['UNSUPPORTED_TYPE', 'EMPTY_FILE', 'PDF_INVALID', 'IMAGE_INVALID', 'PDF_LOCKED', 'FILE_TOO_LARGE', 'IMAGE_TOO_LARGE',
+  'INVALID_PAGE_COUNT', 'TEXT_TOO_LONG', 'NATIVE_UNAVAILABLE', 'ATTACHMENTS_INVALID', 'DUPLICATE_ATTACHMENT']);
+export function importRecovery(code: string | undefined): ImportRecovery {
+  if (code === 'DEVICE_HOT') return 'cool-down';
+  if (code && CONTINUE.has(code)) return 'continue';
+  if (code && CHOOSE_AGAIN.has(code)) return 'choose-again';
+  if (code && PERMANENT.has(code)) return 'none';
+  return 'retry';
+}
 
 /**
  * Imports up to three picked files one after another (AC-25: sequential, no hidden partial

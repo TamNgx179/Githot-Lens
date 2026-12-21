@@ -5,7 +5,9 @@ import { IconButton, ProgressBar, Text, useTheme } from 'react-native-paper';
 import { Button } from '../../../shared/components/DepthControls';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { DocumentError } from '../types/document.types';
-import type { DocumentImportController, ImportItem, PickedFile } from '../services/document-import-controller';
+import { importRecovery, type DocumentImportController, type ImportItem, type PickedFile } from '../services/document-import-controller';
+import type { DeviceStatusSnapshot } from '../services/device-state-reader';
+import { DeviceStatusBanner } from './DeviceStatusBanner';
 import { KeyboardSafeDialog } from '../../../shared/components/KeyboardSafeDialog';
 import { DocumentFileIcon } from './DocumentFileIcon';
 import { DocumentProcessingIndicator } from './DocumentProcessingIndicator';
@@ -31,10 +33,16 @@ export interface DocumentImportPanelProps {
   resumeDocument?: { documentId: string; version: number; name: string; pagesDone: number; pageCount: number } | null;
   saveText?(file: ImportFile, text: string): Promise<void>;
   pickerRef?: Ref<{ open(): void; resume(): void }>;
+  /** Local device reading: one-line warning while processing, and the cool-down check for a heat pause. */
+  readDeviceStatus?(): Promise<DeviceStatusSnapshot>;
+  /** How often a heat-paused file re-checks whether the device cooled down. */
+  deviceCheckMs?: number;
 }
 
+const HOT = new Set(['severe', 'critical', 'emergency', 'shutdown']);
+
 /** Foreground local extraction. Resumption is explicit and keeps original file/checkpoint IDs. */
-export function DocumentImportPanel({ tools, scope, onSettled, onImported, resumeDocument, pickerRef, saveText }: DocumentImportPanelProps) {
+export function DocumentImportPanel({ tools, scope, onSettled, onImported, resumeDocument, pickerRef, saveText, readDeviceStatus, deviceCheckMs = 15_000 }: DocumentImportPanelProps) {
   const { t } = usePreferences();
   const theme = useTheme();
   const [items, setItems] = useState<ImportItem[]>([]);
@@ -52,6 +60,23 @@ export function DocumentImportPanel({ tools, scope, onSettled, onImported, resum
   settled.current = onSettled;
   const resumeTarget = useRef(resumeDocument);
   resumeTarget.current = resumeDocument;
+  /** null = unknown. Only a fresh reading below the pause level re-enables Continue after a heat pause. */
+  const [cooled, setCooled] = useState<boolean | null>(null);
+  const hotPause = items.some((item) => item.errorCode === 'DEVICE_HOT' && item.status !== 'ready' && item.status !== 'processing');
+  useEffect(() => {
+    if (!hotPause || !readDeviceStatus) { setCooled(null); return; }
+    let mounted = true;
+    setCooled(false);
+    const check = async () => {
+      try {
+        const reading = await readDeviceStatus();
+        if (mounted) setCooled(reading.state.thermal !== null && !HOT.has(reading.state.thermal));
+      } catch { if (mounted) setCooled(false); }
+    };
+    void check();
+    const timer = setInterval(() => { void check(); }, deviceCheckMs);
+    return () => { mounted = false; clearInterval(timer); };
+  }, [hotPause, readDeviceStatus, deviceCheckMs]);
 
   useEffect(() => {
     const version = ++generation.current;
@@ -167,6 +192,17 @@ export function DocumentImportPanel({ tools, scope, onSettled, onImported, resum
     }
   });
 
+  /** Re-pick the original file for an item whose source is no longer readable; the processor re-checks its bytes. */
+  const chooseAgain = (item: ImportItem) => execute(async (active, version) => {
+    const picked = (await tools.pickFiles(true)).filter((file): file is PickedFile => file.kind === 'pdf' || file.kind === 'image');
+    if (generation.current !== version || stopRequested.current || picked.length === 0) return;
+    if (picked.length !== 1) throw new DocumentError('RESUME_ONE_FILE');
+    const file = { ...picked[0], id: item.fileId };
+    files.current = [...files.current.filter((candidate) => candidate.id !== item.fileId), file];
+    if (item.documentId) await active.resume(file, item.documentId);
+    else await active.importAll([file]);
+  });
+
   const resume = (item: ImportItem) => execute(async (active) => {
     const file = files.current.find((candidate) => candidate.id === item.fileId);
     if (!file) throw new DocumentError('SOURCE_UNAVAILABLE');
@@ -186,6 +222,19 @@ export function DocumentImportPanel({ tools, scope, onSettled, onImported, resum
     // The processor re-inspects bytes, checksum, kind and page count against the saved record.
     await active.resume(files.current[0], target.documentId);
   });
+
+  /** Only actions that can help: none for permanent file problems, a cool-down gate for heat. */
+  const recoveryAction = (item: ImportItem) => {
+    const recovery = item.errorCode ? importRecovery(item.errorCode) : item.status === 'waiting' ? 'continue' : 'retry';
+    if (recovery === 'none') return null;
+    if (recovery === 'choose-again') return <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void chooseAgain(item)}>
+      {t('Choose file again', 'Chọn lại tệp')}</Button>;
+    if (recovery === 'cool-down' && readDeviceStatus && cooled !== true) return <Button contentStyle={{ minHeight: 48 }} disabled>
+      {t('Continue after cooling down', 'Tiếp tục khi máy mát')}</Button>;
+    return <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void resume(item)}>
+      {recovery === 'retry' ? t('Try again', 'Thử lại') : item.documentId ? t('Continue', 'Tiếp tục') : t('Process', 'Xử lý')}
+    </Button>;
+  };
 
   useImperativeHandle(pickerRef, () => ({ open: () => void reviewFiles(), resume: () => void resumeSaved() }));
   const activeItems = items.filter(item => item.status !== 'ready');
@@ -221,6 +270,7 @@ export function DocumentImportPanel({ tools, scope, onSettled, onImported, resum
             <DocumentProcessingIndicator label={t('Processing file', 'Đang xử lý tệp')} />
           </View>
           <Text variant="titleSmall">{selection?.name ?? items[0]?.name}</Text>
+          {readDeviceStatus && <DeviceStatusBanner readStatus={readDeviceStatus} active={busy} />}
           <ProgressBar indeterminate={!progressItems.some(item => item.pageCount)} progress={progress}
             style={{ height: 8, borderRadius: 4 }}
             accessibilityRole="progressbar" accessibilityLabel={t('File processing progress', 'Tiến độ xử lý tệp')}
@@ -241,6 +291,7 @@ export function DocumentImportPanel({ tools, scope, onSettled, onImported, resum
           onPress={() => void reviewFiles()}>{t('Replace', 'Thay tệp')}</Button>
       </>}
     </KeyboardSafeDialog>}
+    {readDeviceStatus && !pickerRef && <DeviceStatusBanner readStatus={readDeviceStatus} active={busy} />}
     {!pickerRef && busy && <DocumentProcessingIndicator label={t('Processing files', 'Đang xử lý tệp')} />}
     {!pickerRef && busy && <Button contentStyle={{ minHeight: 48 }} disabled={stopping} onPress={() => {
       stopRequested.current = true; setStopping(true); controller.current?.cancel();
@@ -248,16 +299,17 @@ export function DocumentImportPanel({ tools, scope, onSettled, onImported, resum
     {!pickerRef && stopping && <Text accessibilityLiveRegion="polite">{t('Stopping. Saved pages are kept.', 'Đang dừng. Các trang đã lưu vẫn được giữ.')}</Text>}
     {!!error && !selection && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{error}</Text>}
     {(!pickerRef ? items : busy ? [] : activeItems).map((item) => <View key={item.fileId} style={{ ...surfaceDepth(theme.dark, 'card'), padding: 12, gap: 8, borderRadius: 12, backgroundColor: theme.colors.surface }}>
-      <Text variant="titleSmall">{item.name}</Text>
-      <Text accessibilityLiveRegion="polite">{importStatus(item, t)}</Text>
+      <Text variant="titleSmall" numberOfLines={2}>{item.name}</Text>
+      <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.onSurfaceVariant }}>
+        <Text style={{ color: theme.colors.onSurface }}>{importStatus(item, t)}</Text>{item.pagesDone > 0
+          ? <Text>{` · ${t(`${item.pagesDone}${item.pageCount ? `/${item.pageCount}` : ''} pages`, `${item.pagesDone}${item.pageCount ? `/${item.pageCount}` : ''} trang`)}`}</Text> : null}
+      </Text>
       {item.status === 'processing' && !!item.pageCount && <ProgressBar progress={Math.min(1, item.pagesDone / item.pageCount)}
         accessibilityRole="progressbar" accessibilityLabel={item.name}
         accessibilityValue={{ min: 0, max: item.pageCount, now: Math.min(item.pagesDone, item.pageCount) }} />}
-      <Text>{t(`Saved pages: ${item.pagesDone}${item.pageCount ? `/${item.pageCount}` : ''}`, `Trang đã lưu: ${item.pagesDone}${item.pageCount ? `/${item.pageCount}` : ''}`)}</Text>
-      {!!item.errorCode && <Text style={{ color: theme.colors.error }}>{importError(item.errorCode, t)}</Text>}
-      {item.status !== 'ready' && item.status !== 'processing' && <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void resume(item)}>
-        {item.documentId ? t('Continue', 'Tiếp tục') : t('Process', 'Xử lý')}
-      </Button>}
+      {!!item.errorCode && item.status !== 'ready' && <Text style={{ color: importRecovery(item.errorCode) === 'continue' ? theme.colors.onSurfaceVariant : theme.colors.error }}>
+        {importError(item.errorCode, t)}</Text>}
+      {item.status !== 'ready' && item.status !== 'processing' && recoveryAction(item)}
     </View>)}
   </View>;
 }
@@ -288,8 +340,8 @@ export function importError(code: string, t: Translate): string {
     case 'PDF_INVALID': return t('The PDF is damaged or incomplete. Export it again and retry.', 'PDF bị hỏng hoặc không đầy đủ. Hãy xuất lại tệp rồi thử lại.');
     case 'IMAGE_INVALID': return t('The image is damaged or cannot be read.', 'Ảnh bị hỏng hoặc không đọc được.');
     case 'PDF_LOCKED': return t('The PDF is password protected. Remove the password first.', 'PDF có mật khẩu. Hãy gỡ mật khẩu trước.');
-    case 'FILE_TOO_LARGE': return t('File is larger than 25 MB.', 'Tệp lớn hơn 25 MB.');
-    case 'IMAGE_TOO_LARGE': return t('Image resolution is too large to process safely.', 'Ảnh có độ phân giải quá lớn để xử lý an toàn.');
+    case 'FILE_TOO_LARGE': return t('File is larger than 25 MB. Choose a smaller file.', 'Tệp lớn hơn 25 MB. Hãy chọn tệp nhỏ hơn.');
+    case 'IMAGE_TOO_LARGE': return t('Image resolution is too large to process safely. Use a smaller image.', 'Ảnh có độ phân giải quá lớn để xử lý an toàn. Hãy dùng ảnh nhỏ hơn.');
     case 'INVALID_PAGE_COUNT': return t('PDF must have 1–50 pages.', 'PDF phải có từ 1 đến 50 trang.');
     case 'PERMISSION_DENIED': case 'SOURCE_UNREADABLE': case 'INVALID_URI': return t('Lens cannot read this file. Choose it again from the file picker.', 'Lens không đọc được tệp này. Hãy chọn lại từ trình chọn tệp.');
     case 'OCR_TIMEOUT': case 'OCR_FAILED': return t('Text recognition failed on this page. Saved pages are kept.', 'Nhận dạng chữ trang này bị lỗi. Trang đã lưu vẫn giữ.');
@@ -297,7 +349,9 @@ export function importError(code: string, t: Translate): string {
     case 'TEXT_TOO_LONG': return t('Text exceeds 50,000 characters.', 'Văn bản vượt quá 50.000 ký tự.');
     case 'DISK_FULL': return t('Not enough storage.', 'Không đủ bộ nhớ.');
     case 'OUT_OF_MEMORY': return t('Not enough RAM. Close other apps.', 'Thiếu RAM. Hãy đóng bớt ứng dụng.');
-    case 'DEVICE_PAUSED': return t('Paused due to device state. Continue when ready.', 'Tạm dừng do trạng thái máy. Tiếp tục khi sẵn sàng.');
+    case 'DEVICE_HOT': return t('Device is too hot. Processing paused to protect it; continue after it cools down.', 'Máy đang quá nóng. Đã tạm dừng để bảo vệ máy; tiếp tục khi máy mát.');
+    case 'APP_BACKGROUND': return t('Paused while Lens was in the background. Saved pages are kept.', 'Đã tạm dừng khi Lens chạy nền. Trang đã lưu vẫn giữ.');
+    case 'DEVICE_PAUSED': return t('Paused. Saved pages are kept; continue when ready.', 'Đã tạm dừng. Trang đã lưu vẫn giữ; tiếp tục khi sẵn sàng.');
     case 'SOURCE_CHANGED': case 'SOURCE_UNAVAILABLE': return t('Original file changed or missing. Choose it again.', 'Tệp gốc đã đổi hoặc mất, hãy chọn lại.');
     case 'CANCELLED': return t('Stopped. Tap continue when ready.', 'Đã dừng. Bấm tiếp tục khi sẵn sàng.');
     default: return t('Could not process this file. Saved pages are kept.', 'Không xử lý được tệp. Trang đã lưu vẫn giữ.');
