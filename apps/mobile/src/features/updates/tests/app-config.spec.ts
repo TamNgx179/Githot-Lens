@@ -24,12 +24,12 @@ describe('Android build identity', () => {
     expect(config.version).toBe(ANDROID_BUILD.versionName);
     expect(config.android.package).toBe(ANDROID_BUILD.packageName);
     expect(config.android.versionCode).toBe(ANDROID_BUILD.versionCode);
-    expect(config.extra.releaseChannel).toBe('play');
+    expect(config.extra?.releaseChannel).toBeUndefined();
   }, 60000);
 
-  it('only an explicit direct channel enables the direct updater', () => {
-    expect(loadExpoConfig('direct').extra.releaseChannel).toBe('direct');
-    expect(loadExpoConfig('sideload').extra.releaseChannel).toBe('play');
+  it('ignores the retired direct-channel setting', () => {
+    expect(loadExpoConfig('direct').extra?.releaseChannel).toBeUndefined();
+    expect(loadExpoConfig('sideload').extra?.releaseChannel).toBeUndefined();
   }, 60000);
 
   it('loads release identity from a clean checkout without generated Android files', () => {

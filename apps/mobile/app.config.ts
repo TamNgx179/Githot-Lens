@@ -5,7 +5,6 @@ import ANDROID_BUILD from './src/features/updates/android-build.json';
 const config: ExpoConfig = {
   name: 'Githot Lens', slug: 'githot-lens', scheme: 'githotlens',
   version: ANDROID_BUILD.versionName, orientation: 'portrait',
-  extra: { releaseChannel: process.env.EXPO_PUBLIC_RELEASE_CHANNEL === 'direct' ? 'direct' : 'play' },
   icon: './assets/branding/icon.png',
   platforms: ['android', 'web'], // web chỉ preview; không phát hành web/iOS
   android: { package: ANDROID_BUILD.packageName, versionCode: ANDROID_BUILD.versionCode,

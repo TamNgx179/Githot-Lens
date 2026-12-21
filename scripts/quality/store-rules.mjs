@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 export function mobileSourceIssues(source) {
   const issues = [];
-  const allowed = new Set(['EXPO_PUBLIC_API_URL', 'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID', 'EXPO_PUBLIC_RELEASE_CHANNEL']);
+  const allowed = new Set(['EXPO_PUBLIC_API_URL', 'EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID']);
   for (const [, name] of source.matchAll(/process\.env\.([A-Z][A-Z0-9_]*)/g)) {
     if (!allowed.has(name)) issues.push(`Mobile env ngoài allowlist: ${name}`);
   }
