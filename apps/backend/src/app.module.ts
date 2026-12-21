@@ -16,6 +16,7 @@ import { PlatformAdminModule } from './features/platform-admin/platform-admin.mo
 import { FeatureFlagsModule } from './features/feature-flags/feature-flags.module.js';
 import { ReportsModule } from './features/reports/reports.module.js';
 import { FeatureIntegrationModule } from './feature-integration.module.js';
+import { AppUpdatesModule } from './features/app-updates/app-updates.module.js';
 @Module({ imports: [ConfigurationModule, DatabaseModule, AuthModule, UsersModule, RbacModule, HealthModule, PlatformAdminModule, FeatureFlagsModule,
-  NotificationsModule, JobReadyPushModule, ReportsModule, CalendarModule, DocumentJobsModule, CloudJobsModule, RagModule, FeatureIntegrationModule.register()], providers: [AuthIndexesService] })
+  NotificationsModule, JobReadyPushModule, ReportsModule, CalendarModule, DocumentJobsModule, CloudJobsModule, RagModule, AppUpdatesModule, FeatureIntegrationModule.register()], providers: [AuthIndexesService] })
 export class AppModule {}

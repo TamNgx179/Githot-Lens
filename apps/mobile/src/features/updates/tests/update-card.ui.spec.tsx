@@ -1,0 +1,41 @@
+import React from 'react';
+import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react-native';
+import { PaperProvider } from 'react-native-paper';
+import { UpdateCard } from '../UpdateCard';
+jest.mock('../../../shared/preferences/PreferencesProvider', () => ({ usePreferences: () => ({ t: (en: string) => en }) }));
+const origin = 'https://api.example.invalid', hash = 'b'.repeat(64);
+const update = { versionCode: 6, versionName: '0.1.5', apkUrl: `${origin}/download/apk/6-${hash}.apk`, sha256: hash, sizeBytes: 100 };
+afterEach(cleanup);
+it('checks explicitly then offers a download and handles cancelled/failed browser without losing the installed app', async () => {
+  const check = jest.fn(async () => update), open = jest.fn(async () => {});
+  await render(<PaperProvider><UpdateCard channel="direct" baseUrl={origin} check={check} openUrl={open} /></PaperProvider>);
+  expect(check).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Check for updates' }));
+  await screen.findByText('Version 0.1.5 is available.');
+  await fireEvent.press(screen.getByRole('button', { name: 'Download update' }));
+  expect(open).toHaveBeenCalledWith(update.apkUrl);
+  await screen.findByText('Continue in Downloads to install the update.');
+  open.mockRejectedValueOnce(new Error('cancelled'));
+  await fireEvent.press(screen.getByRole('button', { name: 'Download update' }));
+  await screen.findByText('Could not check for updates. Try again.');
+});
+it('Play opens only the store and never fetches the direct manifest', async () => {
+  const check = jest.fn(async () => null), open = jest.fn(async () => {});
+  await render(<PaperProvider><UpdateCard channel="play" check={check} openUrl={open} /></PaperProvider>);
+  await fireEvent.press(screen.getByRole('button', { name: 'Open Google Play' }));
+  expect(check).not.toHaveBeenCalled(); expect(open).toHaveBeenCalledWith(expect.stringContaining('play.google.com'));
+});
+it('announces current/error states and ignores old work after reconfiguration', async () => {
+  const check = jest.fn(async () => null);
+  const view = await render(<PaperProvider><UpdateCard channel="direct" baseUrl={origin} check={check} /></PaperProvider>);
+  await fireEvent.press(screen.getByRole('button', { name: 'Check for updates' })); await screen.findByText('You are up to date.');
+  let resolve!: (value: typeof update) => void;
+  const pending = jest.fn(() => new Promise<typeof update>(yes => { resolve = yes; }));
+  await view.rerender(<PaperProvider><UpdateCard channel="direct" baseUrl={origin} check={pending} /></PaperProvider>);
+  await fireEvent.press(screen.getByRole('button', { name: 'Check for updates' }));
+  await waitFor(() => expect(pending).toHaveBeenCalled());
+  await view.rerender(<PaperProvider><UpdateCard channel="play" check={check} /></PaperProvider>);
+  await act(async () => resolve(update));
+  expect(screen.queryByRole('button', { name: 'Download update' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Open Google Play' })).toBeTruthy();
+});

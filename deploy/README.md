@@ -40,6 +40,11 @@ Probe chỉ GET ba route cố định, không gửi cookie/token, không theo re
    `cp ~/.codex/auth.json /opt/githot-lens/secrets/codex/auth.json && chmod 600 …`. Trong `backend.env`:
    `AI_PROVIDER=codex`, `CODEX_MODEL=<model>`, `CODEX_AUTH_FILE=/run/secrets/codex/auth.json`.
    Không dùng chung một auth.json cho nhiều máy: refresh token bị xoay vòng.
+   Từ bản app 0.1.4, chat gửi ngay không có popup xác nhận và chỉ gửi nội dung riêng tư tới provider
+   được khai báo. Chủ dự án đã duyệt Codex (21/12/2026), nên `backend.env` cần thêm
+   `CHAT_PRIVATE_DATA_PROVIDERS=codex`. Nếu thiếu dòng này, app báo "chưa gửi được" cho mọi câu hỏi.
+   Hỏi theo tài liệu cần thêm `LENS_RAG_INDEX_ENABLED=true` và `LENS_RAG_ANSWERING_ENABLED=true`.
+   Không thêm `gemini` khi chưa xác nhận gói trả phí (BR-44). Deploy backend này cùng lúc với APK 0.1.4.
 6. Preflight rồi chạy:
 
 ```bash
@@ -178,3 +183,19 @@ tạm thời (chỉ với request có consent). Theo dõi lượt dùng: `node s
 - Worker đọc outbox `document_job_completions` mỗi 5 giây khi giữ singleton. `FCM_ENABLED=false` hoặc cờ `jobReadyPush` tắt → đánh dấu `skipped` (không gửi dồn sau); hoàn tất cũ hơn 15 phút → `stale`; lỗi FCM chỉ đánh dấu `failed`, không đổi trạng thái job.
 - Bật FCM: service account của **đúng Firebase project mà `google-services.json` của APK dùng** (role *Firebase Cloud Messaging API Admin*), đặt trong `FIREBASE_CREDENTIALS_DIR` (compose env), chown cho uid 1000 của container như thư mục Codex, `chmod 600`. backend.env: `FCM_ENABLED=true`, `GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/firebase/<file>.json`. Thư mục mount read-only vào backend + worker + candidate; preflight kiểm đường dẫn, file trên host và quyền. Recreate backend + worker, rồi bật cờ `jobReadyPush` trong admin.
 - `LENS_RELEASE_IMAGE` do compose đặt từ `LENS_BACKEND_IMAGE`, chỉ để admin hiển thị bản đang chạy.
+
+## Android download page and updates
+
+The backend serves `/download`, `/download/latest.json` and the exact APK named by that manifest. The public directory is mounted read-only; it must contain only reviewed APKs and manifest metadata. Do not mount the repository's `releases/`, an AAB directory or a secrets directory. The same raw HTTP routes work behind the existing Caddy or host proxy, including the tunnel overlay. No proxy change or directory listing is required.
+
+Prepare a dedicated directory on the build machine using a signed release APK:
+
+```powershell
+node scripts/release/publish-android.mjs --apk releases/0.1.4/Githot-Lens-0.1.4-code5.apk --directory releases/public-android --origin https://api.lens.githot.io.vn --signer-sha256 PUBLIC_CERTIFICATE_SHA256
+```
+
+The script uses the official Android SDK `aapt2` and `apksigner.jar` (set `AAPT2`, `APKSIGNER_JAR` and `JAVA_HOME` if needed). It checks release identity, manifest, alignment and signature against the supplied **public** certificate fingerprint, copies a stable APK snapshot, computes its hash, then atomically publishes `latest.json`. A previous publication requires the same signer and a higher `versionCode`; a lock prevents concurrent publishers. A stale `.publish.lock` after a crash needs operator inspection before removal. It never reads the signing key or password.
+
+Provision `LENS_ANDROID_RELEASE_DIR` on the VPS before deploying the new Compose configuration. Transfer the APK first, verify its size/hash against the prepared manifest, and replace `latest.json` last. The directory is dedicated to these public files, readable by the backend user. Keep old immutable APKs as needed; only the current manifest's exact APK is advertised/served. Until a verified APK is present, the page reports unavailable and the manifest returns 503. No upload endpoint is exposed.
+
+For APK distribution, build with `EXPO_PUBLIC_RELEASE_CHANNEL=direct`. Profile offers an explicit check, then opens the HTTPS download in the browser. Android handles source permission and installation confirmation. Keep the package and compatible signing certificate, raise `versionCode`, and install over the existing app to retain local data. The default `play` build only opens Google Play; it never downloads an APK or requests `REQUEST_INSTALL_PACKAGES`. The old 0.1.3 build needs the external `/download` link for its first upgrade. Do not uninstall to work around a certificate mismatch.

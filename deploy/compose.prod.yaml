@@ -24,6 +24,8 @@ services:
       - ${CODEX_AUTH_DIR:-/opt/githot-lens/secrets/codex}:/run/secrets/codex
       # Service account Firebase (ADC cho FCM): backend.env đặt GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/firebase/<file>.json.
       - ${FIREBASE_CREDENTIALS_DIR:-/opt/githot-lens/secrets/firebase}:/run/secrets/firebase:ro
+      # Dedicated public APKs + latest.json only. Never mount the project's private releases tree.
+      - ${LENS_ANDROID_RELEASE_DIR:-/opt/githot-lens/downloads}:/srv/lens-downloads:ro
     networks: [private, outbound, edge]
   worker:
     image: ${LENS_BACKEND_IMAGE:-githot-lens-backend:latest}
