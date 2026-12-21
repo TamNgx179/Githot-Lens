@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Text } from 'react-native-paper';
+import { View } from 'react-native';
+import { IconButton, Text } from 'react-native-paper';
 import { Button } from '../shared/components/DepthControls';
 import { ClayEmptyState } from '../shared/components/ClayEmptyState';
 import { ListLoading } from '../shared/components/ListLoading';
@@ -12,7 +13,7 @@ import type { MainTabParams } from './navigation/navigation.types';
 import { randomUUID } from 'expo-crypto';
 import { ChatScreen } from '../features/chat/screens/ChatScreen';
 import { DocumentsScreen } from '../features/documents/screens/DocumentsScreen';
-import { DocumentRagPanel } from '../features/documents/components/DocumentRagPanel';
+import { GoogleCalendarIcon } from '../features/calendar/components/GoogleCalendarIcon';
 import { createCalendarAction, type CalendarDraftReview } from '../features/calendar/contracts';
 import { createToolProposalReviewer } from '../features/chat/services/tool-proposal-review';
 import { usePreferences } from '../shared/preferences/PreferencesProvider';
@@ -27,9 +28,6 @@ import { CloudPurposeGate } from './CloudPurposeGate';
 export function ConnectedChatScreen() {
   const root = useLocalFeatures(), navigation = useNavigation<BottomTabNavigationProp<MainTabParams>>();
   const { t } = usePreferences();
-  const chatOnline = root.integration?.online;
-  const attachmentTools = useMemo(() => chatOnline ? { service: chatOnline.rag, requestConsent: root.requestIndexConsent } : undefined,
-    [chatOnline, root.requestIndexConsent]);
   const [report, setReport] = useState<ReportableAnswer | null>(null);
   const [pendingCalendar, setPendingCalendar] = useState<CalendarDraftReview | null>(null);
   const [library, setLibrary] = useState<{ items: LocalDocument[]; loading: boolean; error: boolean } | null>(null);
@@ -63,22 +61,25 @@ export function ConnectedChatScreen() {
   useForegroundChatQueue(root.features, root.integration?.online);
   const review = useMemo(() => createToolProposalReviewer({ createRequestId: randomUUID, calendar: createCalendarAction({
     currentSession: () => root.features?.isCurrent() ? `${root.features.ownerId}:${root.features.epoch}` : null,
-    openReview: setPendingCalendar,
+    openReview: request => {
+      if (!root.features?.isCurrent()) return;
+      if (request.destination) {
+        root.setCalendarReview(request);
+        navigation.navigate('Calendar');
+      } else setPendingCalendar(request);
+    },
   }) }), [root.features, navigation]);
   return <LocalFeatureBoundary title={t('Chat', 'Trò chuyện')}>{root.features && <ChatScreen service={root.features.chat} requestConsent={root.requestConsent}
     isFocused={navigation.isFocused}
     canPickDeviceFile={!!importTools}
     onChooseAttachment={source => { if (source === 'device') picker.current?.open(); else void openLibrary(); }}
-    ragSelection={root.ragSelection ? { documentId: root.ragSelection.documentId, version: root.ragSelection.version, name: root.ragSelection.name } : null}
+    ragSelection={root.ragSelection ? { documentId: root.ragSelection.documentId, version: root.ragSelection.version,
+      name: root.ragSelection.name, pages: root.ragSelection.pages ? [...root.ragSelection.pages] : undefined } : null}
     onClearRagSelection={() => root.setRagSelection(null)}
     canAskDocument={async selection => !!root.integration?.online && (await root.integration.online.capabilities()).ragAnswer &&
-      await root.integration.online.rag.canAsk(selection.documentId, selection.version,
-        root.ragSelection?.documentId === selection.documentId && root.ragSelection.version === selection.version ? root.ragSelection.pages : undefined)}
-    renderAttachmentSetup={selection => root.features && attachmentTools && root.ragSelection?.documentId === selection.documentId &&
-      root.ragSelection.version === selection.version && root.ragSelection.pages?.length
-      ? <DocumentRagPanel compact prepareOnly documents={root.features.documents} tools={attachmentTools} documentId={selection.documentId}
-        version={selection.version} name={root.ragSelection.name} pages={root.ragSelection.pages} />
-      : null}
+      await root.integration.online.rag.canAsk(selection.documentId, selection.version, selection.pages)}
+    onPrepareDocument={root.prepareChatDocument}
+    onCancelPreparation={root.cancelDocumentPreparation}
     onOpenCitation={(selection, source) => { root.setOpenPage({ ...selection, page: source.page }); navigation.navigate('Documents' as never); }}
     onReviewToolProposal={review}
     onReportAnswer={turn => setReport({ turnId: turn.id, answer: turn.answer, model: turn.model })} />}
@@ -88,10 +89,11 @@ export function ConnectedChatScreen() {
       }} saveText={async (file, content) => {
         if (root.features?.isCurrent()) attach(await root.features.documents.importText(file.name, content, file.kind === 'markdown' ? 'markdown' : 'text'));
       }} />}
-    {library && <KeyboardSafeDialog visible busy={false} placement="bottom" onClose={closeLibrary} actions={
-      <Button onPress={closeLibrary}>{t('Close', 'Đóng')}</Button>
-    }>
-      <Text accessibilityRole="header" variant="titleLarge">{t('Lens documents', 'Tài liệu trong Lens')}</Text>
+    {library && <KeyboardSafeDialog visible busy={false} placement="bottom" onClose={closeLibrary} actions={null}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Text accessibilityRole="header" variant="titleLarge" style={{ flex: 1 }}>{t('Lens documents', 'Tài liệu trong Lens')}</Text>
+        <IconButton icon="close" accessibilityLabel={t('Close document picker', 'Đóng trình chọn tài liệu')} onPress={closeLibrary} style={{ width: 48, height: 48, margin: 0 }} />
+      </View>
       {library.loading ? <ListLoading label={t('Loading documents…', 'Đang tải tài liệu…')} />
         : library.error ? <Button onPress={() => void openLibrary()}>{t('Retry loading documents', 'Thử tải lại tài liệu')}</Button>
         : !library.items.length ? <ClayEmptyState compact kind="documents" title={t('No ready documents.', 'Chưa có tài liệu sẵn sàng.')}
@@ -106,7 +108,7 @@ export function ConnectedChatScreen() {
       <Button onPress={() => setPendingCalendar(null)}>{t('Cancel', 'Hủy')}</Button>
     }>
       <Text accessibilityRole="header" variant="titleLarge">{t('Where should this event go?', 'Bạn muốn lưu vào lịch nào?')}</Text>
-      {(['google', 'device'] as const).map(destination => <Button key={destination} icon="calendar-outline" mode="outlined" onPress={() => {
+      {(['google', 'device'] as const).map(destination => <Button key={destination} icon={destination === 'google' ? () => <GoogleCalendarIcon size={24} /> : 'calendar-outline'} mode="outlined" onPress={() => {
         if (!root.features?.isCurrent()) return;
         root.setCalendarReview({ ...pendingCalendar, destination });
         setPendingCalendar(null);

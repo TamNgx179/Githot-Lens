@@ -42,4 +42,8 @@ describe('device warnings', () => {
     const all = deviceWarnings(snapshot({ thermal: 'severe', lowMemory: true, batteryPercent: 5 }, { availableStorageBytes: 1 }));
     expect(all.slice(0, 2).every((warning) => warning.severity === 'blocking')).toBe(true);
   });
+
+  it('puts blocking storage ahead of a merely warm device', () => {
+    expect(codes(snapshot({ thermal: 'moderate' }, { availableStorageBytes: 1 }))).toEqual(['low-storage', 'thermal']);
+  });
 });

@@ -230,3 +230,58 @@ describe('foreground document processor', () => {
   });
 
 });
+
+describe('device pauses are named by cause', () => {
+  const build = (fixture: ReturnType<typeof processorFixture>, states: Array<typeof healthyDevice>, extra: { foregroundGraceMs?: number } = {}) => {
+    const waits: number[] = [];
+    const processor = new DocumentProcessor({ store: fixture.store, session: fixture.identity, createId: () => 'cause', now: () => 1000,
+      sampleDevice: async () => ({ ...(states.length > 1 ? states.shift()! : states[0]) }), wait: async (ms) => { waits.push(ms); }, ...extra });
+    return { processor, waits };
+  };
+
+  it('does not fail a file because the app is still returning from the system file picker', async () => {
+    const fixture = processorFixture();
+    try {
+      const { processor, waits } = build(fixture, [{ ...healthyDevice, foreground: false }, { ...healthyDevice, foreground: false }, healthyDevice]);
+      const source = nativeSource(2);
+      const document = await processor.process('Picked.pdf', source);
+      expect(document.status).toBe('ready');
+      expect(document.errorCode).toBeUndefined();
+      expect(waits.length).toBeGreaterThan(0);
+      // Once foreground, work stays within the existing policy; no limit is lifted for the wait.
+      expect(source.extractPage).toHaveBeenNthCalledWith(1, 1, expect.objectContaining({ pageConcurrency: 1 }), expect.any(AbortSignal));
+    } finally { fixture.close(); }
+  });
+
+  it('pauses with APP_BACKGROUND when the app really stays in the background, without extracting', async () => {
+    const fixture = processorFixture();
+    try {
+      const { processor, waits } = build(fixture, [{ ...healthyDevice, foreground: false }]);
+      const source = nativeSource(2);
+      const document = await processor.process('Picked.pdf', source);
+      expect(document).toMatchObject({ status: 'paused', errorCode: 'APP_BACKGROUND', nextPage: 1 });
+      expect(source.extractPage).not.toHaveBeenCalled();
+      expect(waits.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(1500);
+    } finally { fixture.close(); }
+  });
+
+  it('pauses at once with DEVICE_HOT under severe heat and never waits it out', async () => {
+    const fixture = processorFixture();
+    try {
+      const { processor, waits } = build(fixture, [{ ...healthyDevice, thermal: 'severe' }]);
+      const source = nativeSource(2);
+      const document = await processor.process('Hot.pdf', source);
+      expect(document).toMatchObject({ status: 'paused', errorCode: 'DEVICE_HOT' });
+      expect(source.extractPage).not.toHaveBeenCalled();
+      expect(waits).toEqual([]);
+    } finally { fixture.close(); }
+  });
+
+  it('reports heat, not background, when both apply', async () => {
+    const fixture = processorFixture();
+    try {
+      const { processor } = build(fixture, [{ ...healthyDevice, thermal: 'critical', foreground: false }]);
+      expect(await processor.process('Hot.pdf', nativeSource(1))).toMatchObject({ status: 'paused', errorCode: 'DEVICE_HOT' });
+    } finally { fixture.close(); }
+  });
+});

@@ -3,7 +3,7 @@ import { ClayEmptyState } from '../../../shared/components/ClayEmptyState';
 import { surfaceDepth } from '../../../shared/components/surface-depth';
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, BackHandler, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, TextInput as NativeTextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, TextInput as NativeTextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HelperText, Icon, IconButton, List, ProgressBar, Text, useTheme } from 'react-native-paper';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
@@ -11,12 +11,12 @@ import { KeyboardSafeDialog } from '../../../shared/components/KeyboardSafeDialo
 import { Button, TextInput } from '../../../shared/components/DepthControls';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import type { ChatService } from '../services/chat-service';
-import { segmentAnswer } from '../services/citation-display';
+import { markdownAnswer, type MarkdownSpan } from '../services/markdown-segments';
 import { chatErrorLabel } from '../services/chat-error-copy';
 import { CHAT_LIMITS } from '../services/chat-policy';
 import { CALENDAR_INSTRUCTIONS, composeSubmission, displayPrompt, groupDigits } from '../services/composer-prompt';
 import { canAskAgain, canReport, proposalErrorLabel, proposalLabel, turnStatusLabel } from '../services/chat-turn-copy';
-import type { ChatConsent, ChatRagSelection, ChatSourceRef, ChatToolProposal, ChatTurn, Conversation, ConversationSummary } from '../types/chat.types';
+import { cloneSelection, type ChatConsent, type ChatRagSelection, type ChatSourceRef, type ChatToolProposal, type ChatTurn, type Conversation, type ConversationSummary } from '../types/chat.types';
 
 export interface ChatScreenProps {
   service: ChatService;
@@ -28,7 +28,7 @@ export interface ChatScreenProps {
    * Document version the next question is about, chosen in Documents and confirmed indexed
    * (RagIndexService.canAsk). Null/undefined means ordinary chat.
    */
-  ragSelection?: (ChatRagSelection & { name: string }) | null;
+  ragSelection?: ChatRagSelection | null;
   /** Clears the selection; switching to ordinary chat is always the user's explicit choice (BR-26). */
   onClearRagSelection?: () => void;
   canPickDeviceFile?: boolean;
@@ -42,18 +42,26 @@ export interface ChatScreenProps {
   onReviewToolProposal?: (proposal: ChatToolProposal) => void | Promise<void>;
   /** Resolves only after the platform clipboard has accepted the plain text. */
   copyText?: (text: string) => Promise<void>;
-  /** Recheck the selected document version/index before queuing or sending a document question. */
+  /** @deprecated Kept for host compatibility; the long setup panel is no longer rendered. The chip shows progress. */
   renderAttachmentSetup?: (selection: ChatRagSelection) => ReactNode;
+  /** Read-only recheck of the attached document version/index before queuing or sending a document question. */
   canAskDocument?: (selection: ChatRagSelection) => Promise<boolean>;
-  /** Opens the AI-answer report flow (Phát, reports feature); chat sends nothing itself. */
+  /**
+   * Host prepares the attached document (exact pages, index consent, indexing) when it is not ready yet.
+   * Resolves true only when the document can be asked; false keeps the composer as typed and creates no turn.
+   */
+  onPrepareDocument?: (selection: ChatRagSelection) => Promise<boolean>;
+  /** Stops an in-flight `onPrepareDocument` when the user presses Stop. */
+  onCancelPreparation?: () => void;
+  /** Opens the AI-answer report flow (Phát, reports feature); chat sends nothing itself. Offered from the answer's long-press menu. */
   onReportAnswer?: (turn: ChatTurn) => void;
 }
 
 type Snapshot = { service: ChatService; conversations: ConversationSummary[]; selected: Conversation | null };
-type Composer = { text: string; calendar?: boolean; rag?: ChatRagSelection & { name?: string } };
+type Composer = { text: string; calendar?: boolean; rag?: ChatRagSelection };
 
 /** Integration-ready screen. It does not create a transport, credential or database. */
-export function ChatScreen({ service, isFocused, requestConsent, ragSelection, onClearRagSelection, onChooseAttachment, canPickDeviceFile = true, onOpenCitation, onReviewToolProposal, copyText, canAskDocument, onReportAnswer, renderAttachmentSetup }: ChatScreenProps) {
+export function ChatScreen({ service, isFocused, requestConsent, ragSelection, onClearRagSelection, onChooseAttachment, canPickDeviceFile = true, onOpenCitation, onReviewToolProposal, copyText, canAskDocument, onPrepareDocument, onCancelPreparation, onReportAnswer }: ChatScreenProps) {
   const theme = useTheme();
   const { t } = usePreferences();
   const insets = useSafeAreaInsets();
@@ -67,18 +75,24 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
   const [rowMenu, setRowMenu] = useState<string | null>(null);
   const [historyEdit, setHistoryEdit] = useState<{ id: string; kind: 'title' | 'project'; text: string } | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
+  /** True from pressing Send until the turn settles; the send button is the Stop control meanwhile. */
+  const [sending, setSending] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [answerMenu, setAnswerMenu] = useState<string | null>(null);
   useEffect(() => {
-    if (!toolsOpen) return;
+    if (!toolsOpen && !answerMenu) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (isFocused && !isFocused()) return false;
-      setToolsOpen(false);
+      setToolsOpen(false); setAnswerMenu(null);
       return true;
     });
     return () => subscription.remove();
-  }, [toolsOpen, isFocused]);
+  }, [toolsOpen, answerMenu, isFocused]);
   const transcript = useRef<ScrollView>(null);
   const followTranscript = useRef(true);
   const [error, setError] = useState('');
+  // A send failure is already shown on its own turn (reason + retry), so the screen banner stays hidden for it.
+  const [errorOnTurn, setErrorOnTurn] = useState(false);
   const [fieldError, setFieldError] = useState(false);
   const [notice, setNotice] = useState('');
   const reloadId = useRef(0);
@@ -93,11 +107,14 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selectedId;
   const selected = snapshot?.service === service && snapshot.selected?.id === selectedId ? snapshot.selected : undefined;
+  const lastTurn = selected?.turns.at(-1);
+  const unfinishedLast = !!lastTurn && (lastTurn.status === 'queued' || canAskAgain(lastTurn.status));
   const composer = drafts.service === service ? drafts.values.get(selectedId) : selectedId === null ? { text: '' } : undefined;
   const prompt = composer?.text ?? '';
   const submission = composeSubmission(prompt, composer?.calendar, t(...CALENDAR_INSTRUCTIONS));
   const { calendar: calendarMode, message } = submission;
-  const calendarBlue = theme.dark ? '#9EC5FF' : '#174F96';
+  const calendarBlue = theme.dark ? '#9EC5FF' : '#1A73E8';
+  const folderAmber = theme.dark ? '#F2C46B' : '#B7791F';
   const currentRag = composer?.rag;
   /** True while the screen, its lifecycle generation and its service are unchanged since `generation` was read. */
   const isCurrent = (generation: number): boolean =>
@@ -108,7 +125,7 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
     (savedDraft.rag?.documentId ?? null) === (currentRag?.documentId ?? null) && (savedDraft.rag?.version ?? null) === (currentRag?.version ?? null);
   const updateComposer = (id: string | null, value: Composer) => setDrafts((previous) => {
     const values = new Map(previous.service === service ? previous.values : [[null, { text: '' }] as const]);
-    values.set(id, { ...value, ...(value.rag ? { rag: { ...value.rag } } : {}) });
+    values.set(id, { ...value, ...(value.rag ? { rag: cloneSelection(value.rag) } : {}) });
     return { service, values };
   });
 
@@ -135,6 +152,7 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
     setRowMenu(null);
     setHistoryEdit(null);
     setToolsOpen(false);
+    setSending(false); setPreparing(false); setAnswerMenu(null);
     setError('');
     setNotice('');
     setFieldError(false);
@@ -161,22 +179,23 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
       if (previous.service === service && previous.values.has(selected.id)) return previous;
       const values = new Map(previous.service === service ? previous.values : [[null, { text: '' }] as const]);
       const saved = selected.composerDraft;
-      values.set(selected.id, { text: saved?.text ?? '', ...(saved?.rag ? { rag: { ...saved.rag } } : {}) });
+      values.set(selected.id, { text: saved?.text ?? '', ...(saved?.rag ? { rag: cloneSelection(saved.rag) } : {}) });
       return { service, values };
     });
   }, [service, selectedId, selected?.id]);
 
-  const incomingRag = ragSelection ? `${ragSelection.documentId}:${ragSelection.version}:${ragSelection.name}` : '';
+  const incomingRag = ragSelection ? `${ragSelection.documentId}:${ragSelection.version}:${ragSelection.name ?? ''}:${ragSelection.pages?.join(',') ?? ''}` : '';
   useEffect(() => {
-    if (ragSelection) updateComposer(selectedId, { text: prompt, calendar: composer?.calendar, rag: { ...ragSelection } });
+    if (ragSelection) updateComposer(selectedId, { text: prompt, calendar: composer?.calendar, rag: cloneSelection(ragSelection) });
   }, [service, incomingRag]);
 
-  const run = async (operation: () => Promise<void>) => {
+  const run = async (operation: () => Promise<void>, sending = false) => {
     if (lock.current) return;
     const generation = lifecycle.current;
     lock.current = true;
     setBusy(true);
     setError('');
+    setErrorOnTurn(sending);
     setNotice('');
     try { await operation(); }
     catch (cause) {
@@ -224,9 +243,15 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
     if (!submission.valid) { setFieldError(true); return; }
     const generation = lifecycle.current;
     if (currentRag && canAskDocument && !await canAskDocument(currentRag)) {
-      if (!renderAttachmentSetup) throw new Error('DOCUMENT_NOT_READY');
-      setError(t('Prepare the attached document before saving the question.', 'Hãy chuẩn bị tài liệu đính kèm trước khi lưu câu hỏi.'));
-      return;
+      if (!isCurrent(generation)) return;
+      // Hosts without preparation keep the previous contract: never silently fall back to ordinary chat.
+      if (!onPrepareDocument) throw new Error('DOCUMENT_NOT_READY');
+      setPreparing(true);
+      let ready = false;
+      try { ready = await onPrepareDocument(cloneSelection(currentRag)); }
+      finally { if (isCurrent(generation)) setPreparing(false); }
+      // Not prepared (declined, cancelled or failed): keep the question as typed and create no turn.
+      if (!ready || !isCurrent(generation)) return;
     }
     if (!isCurrent(generation)) return;
     const conversation = selected ?? await service.create();
@@ -235,7 +260,7 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
       updateComposer(conversation.id, { text: prompt, ...(currentRag ? { rag: currentRag } : {}) });
       updateComposer(null, { text: '' }); setSelection({ service, id: conversation.id });
     }
-    const turn = await service.queue(conversation.id, submission.submitted, currentRag ? { documentId: currentRag.documentId, version: currentRag.version } : undefined,
+    const turn = await service.queue(conversation.id, submission.submitted, currentRag ? cloneSelection(currentRag) : undefined,
       selected?.revision, calendarMode ? message : undefined);
     if (isCurrent(generation)) {
       setSelection({ service, id: conversation.id });
@@ -250,10 +275,13 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
     await withConsent(turn, id, consent => service.send(id, turn.id, consent), direct);
   };
 
-  const approve = async (turn: ChatTurn) => {
+  /** Explicit user retry of the latest unanswered question: same text, same conversation, new consent. */
+  const resend = async (turn: ChatTurn) => {
     if (!selected) return;
     const id = selected.id;
-    await withConsent(turn, id, consent => service.approve(id, turn.id, consent));
+    if (turn.status === 'queued') return send(turn, id);
+    const again = await service.retry(id, turn.id);
+    await send(again, id, !again.rag);
   };
 
   const reviewProposal = (proposal: ChatToolProposal) => void run(async () => {
@@ -296,6 +324,35 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
       ]);
   };
 
+  const documentName = (rag?: ChatRagSelection) => rag?.name
+    ?? (rag && currentRag?.documentId === rag.documentId ? currentRag.name : undefined) ?? t('Document', 'Tài liệu');
+  const answerActions = (turn: ChatTurn) => !!copyText || (!!onReportAnswer && canReport(turn.status));
+  const copyAnswer = (turn: ChatTurn) => void run(async () => {
+    if (!copyText) return;
+    const generation = lifecycle.current;
+    try {
+      await copyText(turn.answer);
+      if (isCurrent(generation)) setNotice(t('Copied.', 'Đã sao chép.'));
+    } catch {
+      if (isCurrent(generation)) setError(t('Could not copy. Try again.', 'Không sao chép được, hãy thử lại.'));
+    }
+  });
+  const renderSpan = (span: MarkdownSpan, key: number, turn: ChatTurn) => span.kind === 'citation'
+    ? <Text key={key} accessibilityRole="link" style={{ color: theme.colors.primary, textDecorationLine: 'underline' }}
+      onPress={onOpenCitation && turn.rag ? () => onOpenCitation(cloneSelection(turn.rag!), { ...span.source }) : undefined}>
+      {` [${span.label}]`}
+    </Text>
+    : <Text key={key} style={{
+      ...(span.bold ? { fontFamily: 'BeVietnamPro-Bold', fontWeight: 'normal' as const } : {}),
+      ...(span.italic ? { fontStyle: 'italic' as const } : {}),
+      ...(span.code ? { fontFamily: Platform.OS === 'android' ? 'monospace' : 'Menlo', backgroundColor: theme.colors.surfaceVariant } : {}),
+    }}>{span.text}</Text>;
+  const responding = sending || !!selected?.turns.some((turn) => turn.status === 'streaming');
+  const stopAnswering = () => {
+    service.cancel(selectedId ?? undefined);
+    onCancelPreparation?.();
+  };
+
   const closeHistory = () => { setHistoryOpen(false); setRowMenu(null); setHistoryEdit(null); setProjectName(null); };
   const projects = [...new Set([...savedProjects, ...conversations.flatMap(chat => chat.project ? [chat.project] : [])])];
   const historySections = [
@@ -322,7 +379,7 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
       scrollEventThrottle={32} contentContainerStyle={{ flexGrow: 1, padding: 12, paddingLeft: insets.left + 12, paddingRight: insets.right + 12, gap: 16, maxWidth: 720, width: '100%', alignSelf: 'center' }}>
       {!requestConsent && <Text>{t('AI is not connected yet.', 'Chưa kết nối AI.')}</Text>}
       {!!notice && <Text accessibilityLiveRegion="polite">{notice}</Text>}
-      {!!error && <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
+      {!!error && !(errorOnTurn && unfinishedLast) && <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
         <Text style={{ color: theme.colors.error }}>{error}</Text>
         <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void load()}>{t('Reload', 'Tải lại')}</Button>
       </View>}
@@ -336,34 +393,40 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
       </View>}
       {selected?.turns.map((turn) => <View key={turn.id} style={{ gap: 10 }}>
         <View style={{ ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.primaryContainer,
-          alignSelf: 'flex-end', maxWidth: '95%', borderRadius: 22, borderBottomRightRadius: 7, padding: 14, gap: 4 }}>
+          alignSelf: 'flex-end', maxWidth: '95%', borderRadius: 22, borderBottomRightRadius: 7, padding: 14, gap: 8 }}>
+          {turn.rag && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', maxWidth: '100%',
+            paddingVertical: 4, paddingHorizontal: 10, borderRadius: 12, backgroundColor: theme.colors.surface }}>
+            <Icon source="file-document-outline" size={16} color={theme.colors.primary} />
+            <Text variant="labelMedium" numberOfLines={1} style={{ flexShrink: 1 }}>{documentName(turn.rag)}</Text>
+          </View>}
           <Text selectable style={{ color: theme.colors.onPrimaryContainer }}>{displayPrompt(turn.prompt).text}</Text>
         </View>
-        {turn.rag && <Text variant="labelMedium">{t(`Document version ${turn.rag.version}`, `Tài liệu bản ${turn.rag.version}`)}</Text>}
         {!!turn.answer && <>
-          <View style={{ ...surfaceDepth(theme.dark, 'card'), alignSelf: 'flex-start', maxWidth: '95%', borderRadius: 22, borderBottomLeftRadius: 7,
-            backgroundColor: theme.colors.surface, padding: 16 }}>
-          {/* Plain Text deliberately does not execute HTML/Markdown or load remote images. */}
-          <Text selectable>
-            {segmentAnswer(turn.answer, turn.citations, (page) => t(`p. ${page}`, `tr. ${page}`)).map((segment, index) => segment.kind === 'text'
-              ? segment.text
-              : <Text key={index} accessibilityRole="link" style={{ color: theme.colors.primary, textDecorationLine: 'underline' }}
-                onPress={onOpenCitation && turn.rag ? () => onOpenCitation({ ...turn.rag! }, segment.source) : undefined}>
-                {` [${segment.label}]`}
+          <Pressable disabled={!answerActions(turn)} onLongPress={() => setAnswerMenu(previous => previous === turn.id ? null : turn.id)}
+            accessibilityHint={answerActions(turn) ? t('Long press for answer options', 'Nhấn giữ để xem tùy chọn câu trả lời') : undefined}
+            accessibilityActions={answerActions(turn) ? [{ name: 'longpress', label: t('Answer options', 'Tùy chọn câu trả lời') }] : undefined}
+            onAccessibilityAction={() => setAnswerMenu(previous => previous === turn.id ? null : turn.id)}
+            style={{ ...surfaceDepth(theme.dark, 'card'), alignSelf: 'flex-start', maxWidth: '95%', borderRadius: 22, borderBottomLeftRadius: 7,
+              backgroundColor: theme.colors.surface, padding: 16 }}>
+            {/* Native Text only: Markdown is reduced to bold/italic/list lines; no HTML, links, images or script run. */}
+            <Text>
+              {markdownAnswer(turn.answer, turn.citations, (page) => t(`p. ${page}`, `tr. ${page}`)).map((line, index) => <Text key={index}>
+                {index > 0 ? '\n' : ''}{'   '.repeat(line.indent ?? 0)}{line.prefix ?? ''}
+                {line.spans.map((span, spanIndex) => renderSpan(span, spanIndex, turn))}
               </Text>)}
-          </Text>
-          </View>
-          {copyText && <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(async () => {
-            const generation = lifecycle.current;
-            try {
-              await copyText(turn.answer);
-              if (isCurrent(generation)) setNotice(t('Copied.', 'Đã sao chép.'));
-            } catch {
-              if (isCurrent(generation)) setError(t('Could not copy. Try again.', 'Không sao chép được, hãy thử lại.'));
-            }
-          })}>{t('Copy', 'Sao chép')}</Button>}
-          {onReportAnswer && canReport(turn.status) && <Button contentStyle={{ minHeight: 48 }} disabled={busy}
-            onPress={() => onReportAnswer({ ...turn })}>{t('Report answer', 'Báo cáo câu trả lời')}</Button>}
+            </Text>
+          </Pressable>
+          {answerMenu === turn.id && <View accessibilityRole="menu" style={{ ...surfaceDepth(theme.dark, 'control'), alignSelf: 'flex-start', minWidth: 200,
+            borderRadius: 16, paddingVertical: 4, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.outlineVariant }}>
+            {copyText && <List.Item accessibilityRole="menuitem" title={t('Copy', 'Sao chép')} titleStyle={{ color: theme.colors.onSurface }}
+              left={props => <List.Icon {...props} color={theme.colors.primary} icon="content-copy" />} disabled={busy}
+              onPress={() => { setAnswerMenu(null); copyAnswer(turn); }} />}
+            {onReportAnswer && canReport(turn.status) && <List.Item accessibilityRole="menuitem" title={t('Report answer', 'Báo cáo câu trả lời')}
+              titleStyle={{ color: theme.colors.onSurface }} left={props => <List.Icon {...props} color={theme.colors.error} icon="flag-outline" />}
+              disabled={busy} onPress={() => { setAnswerMenu(null); onReportAnswer({ ...turn }); }} />}
+          </View>}
+          {copyText && <IconButton icon="content-copy" size={18} accessibilityLabel={t('Copy', 'Sao chép')} disabled={busy}
+            style={{ width: 48, height: 48, margin: 0, marginTop: -6 }} onPress={() => copyAnswer(turn)} />}
         </>}
         {turn.sourceStatus === 'insufficient_sources' && <Text accessibilityLiveRegion="polite">
           {t('The document does not have enough information to answer.', 'Tài liệu không đủ thông tin để trả lời.')}
@@ -371,12 +434,17 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
         {turn.status === 'complete' && turn.sourceStatus === 'ok' && !turn.citations?.length && <Text>
           {t('No source cited. Check before relying on it.', 'Không có nguồn trích dẫn, hãy kiểm tra lại.')}
         </Text>}
-        {!!turn.citations?.length && <View style={{ gap: 8 }}>
-          <Text variant="labelLarge">{t('Sources', 'Nguồn')}</Text>
-          {turn.citations.map((source) => <Button key={source.chunkId} mode="outlined" contentStyle={{ minHeight: 48 }}
-            disabled={!onOpenCitation || !turn.rag} onPress={() => onOpenCitation?.({ ...turn.rag! }, source)}>
-            {t(`Open page ${source.page}`, `Mở trang ${source.page}`)}
-          </Button>)}
+        {!!turn.citations?.length && turn.rag && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {turn.citations.map((source) => <Pressable key={source.chunkId} accessibilityRole="button" disabled={!onOpenCitation}
+            accessibilityLabel={t(`Open ${documentName(turn.rag)}, page ${source.page}`, `Mở ${documentName(turn.rag)}, trang ${source.page}`)}
+            onPress={() => onOpenCitation?.(cloneSelection(turn.rag!), { ...source })}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, maxWidth: '100%', paddingHorizontal: 12, borderRadius: 20,
+              backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.outlineVariant }}>
+            <Icon source="file-document-outline" size={16} color={theme.colors.primary} />
+            <Text variant="labelMedium" numberOfLines={1} style={{ flexShrink: 1 }}>
+              {`${documentName(turn.rag)} · ${t(`p. ${source.page}`, `tr. ${source.page}`)}`}
+            </Text>
+          </Pressable>)}
         </View>}
         {!!turn.toolProposals?.length && <View style={{ gap: 8 }}>
           <Text variant="labelLarge">{t('Suggestions awaiting review', 'Đề xuất chờ xem lại')}</Text>
@@ -388,35 +456,36 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
             </Button>
           </View>)}
         </View>}
-        {turn.status !== 'complete' && <Text accessibilityLiveRegion="polite">{turnStatusLabel(turn.status, t)}</Text>}
-        {(turn.status === 'failed' || turn.status === 'interrupted') && !!chatErrorLabel(turn.errorCode, t) &&
-          <Text style={{ color: theme.colors.onSurfaceVariant }}>{chatErrorLabel(turn.errorCode, t)}</Text>}
-        {canAskAgain(turn.status) && <Button mode="outlined" contentStyle={{ minHeight: 48 }}
-          disabled={busy || !composer} accessibilityHint={t('Copies this question into the question box. Nothing is sent until you send it.', 'Chép câu hỏi này vào ô nhập. Chưa gửi cho đến khi bạn bấm gửi.')}
-          onPress={() => {
-            // BR-08: never resend automatically; the user reviews, consents and sends as a new turn.
-            setNotice(''); setError('');
-            const previous = displayPrompt(turn.prompt);
-            if (prompt.trim() && prompt !== previous.text) {
-              setError(t('Send or clear the question you are writing first.', 'Hãy gửi hoặc xóa câu hỏi đang soạn trước.'));
-              return;
-            }
-            updateComposer(selectedId, { ...previous, ...(turn.rag ? { rag: { ...turn.rag } } : {}) });
-            setNotice(t('Question copied below. Review it, then send.', 'Đã chép câu hỏi xuống ô nhập. Kiểm tra rồi gửi.'));
-          }}>{t('Ask again', 'Hỏi lại')}</Button>}
-        {turn.status === 'queued' && <View style={{ gap: 8 }}>
-          <Button mode="contained" contentStyle={{ minHeight: 48 }} disabled={busy || !requestConsent} onPress={() => void run(() => send(turn))}>{t('Review and send', 'Xem lại và gửi')}</Button>
-          {turn.approval
-            ? <>
-              <Text>{t('Will send when online', 'Sẽ gửi khi có mạng')}</Text>
-              <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(() => service.revokeApproval(selected.id, turn.id))}>{t('Withdraw approval', 'Rút lại đồng ý')}</Button>
-            </>
-            : <Button contentStyle={{ minHeight: 48 }} disabled={busy || !requestConsent} onPress={() => void run(() => approve(turn))}>{t('Send when online', 'Gửi khi có mạng')}</Button>}
-          <Button contentStyle={{ minHeight: 48 }} disabled={busy} onPress={() => void run(() => service.cancelQueued(selected.id, turn.id))}>{t('Cancel question', 'Hủy câu hỏi')}</Button>
+        {turn.status !== 'complete' && turn.status !== 'queued' && !canAskAgain(turn.status) &&
+          <Text accessibilityLiveRegion="polite">{turnStatusLabel(turn.status, t)}</Text>}
+        {canAskAgain(turn.status) && <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', gap: 2, maxWidth: '100%' }}>
+          {/* One short line with the reason, like a message app. Retry resends this same question in place. */}
+          <Icon source={turn.status === 'cancelled' ? 'cancel' : 'alert-circle-outline'} size={16}
+            color={turn.status === 'cancelled' ? theme.colors.onSurfaceVariant : theme.colors.error} />
+          <Text accessibilityLiveRegion="polite" style={{ flexShrink: 1, marginLeft: 4, fontSize: 13, lineHeight: 18,
+            color: turn.status === 'cancelled' ? theme.colors.onSurfaceVariant : theme.colors.error }}>
+            {(turn.status !== 'cancelled' && chatErrorLabel(turn.errorCode, t)) || turnStatusLabel(turn.status, t)}
+          </Text>
+          {turn.id === selected.turns.at(-1)?.id && <IconButton icon="refresh" size={20} iconColor={theme.colors.primary}
+            style={{ margin: 0, width: 44, height: 44 }} accessibilityLabel={t('Try sending again', 'Gửi lại')}
+            disabled={busy || !requestConsent} onPress={() => void run(() => resend(turn), true)} />}
         </View>}
-        {turn.status === 'streaming' && <Button contentStyle={{ minHeight: 48 }} onPress={() => service.cancel()}>{t('Stop', 'Dừng')}</Button>}
+        {turn.status === 'queued' && <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', gap: 2, maxWidth: '100%' }}>
+          {/* One compact line, like a message that has not left the phone. Retrying is the explicit send (BR-08). */}
+          <Icon source={turn.approval ? 'cloud-clock-outline' : 'alert-circle-outline'} size={16}
+            color={turn.approval ? theme.colors.onSurfaceVariant : theme.colors.error} />
+          <Text accessibilityLiveRegion="polite" style={{ flexShrink: 1, marginLeft: 4, fontSize: 13, lineHeight: 18,
+            color: turn.approval ? theme.colors.onSurfaceVariant : theme.colors.error }}>
+            {turn.approval ? t('Will send when connected.', 'Sẽ gửi khi có kết nối.') : t('Not sent. Check your connection.', 'Chưa gửi được. Kiểm tra kết nối.')}
+          </Text>
+          {!turn.approval && <IconButton icon="refresh" size={20} iconColor={theme.colors.primary} style={{ margin: 0, width: 44, height: 44 }}
+            accessibilityLabel={t('Try sending again', 'Gửi lại')} disabled={busy || !requestConsent}
+            onPress={() => void run(() => resend(turn), true)} />}
+          <IconButton icon="close" size={20} iconColor={theme.colors.onSurfaceVariant} style={{ margin: 0, width: 44, height: 44 }}
+            accessibilityLabel={t('Remove unsent question', 'Xóa câu hỏi chưa gửi')} disabled={busy}
+            onPress={() => void run(() => service.cancelQueued(selected.id, turn.id))} />
+        </View>}
       </View>)}
-      {currentRag && renderAttachmentSetup?.(currentRag)}
     </ScrollView>
     <View style={{ width: '100%', maxWidth: 720, alignSelf: 'center', gap: 6,
       paddingLeft: insets.left + 4, paddingRight: insets.right + 4, paddingTop: 8, paddingBottom: 6 }}>
@@ -426,23 +495,29 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
           : `${showCount(submission.length)}/${showCount(submission.limit)}`}
       </HelperText>}
       {toolsOpen && <View accessibilityRole="menu" style={{ ...surfaceDepth(theme.dark, 'control'), marginBottom: 4, borderRadius: 16,
-        paddingVertical: 4, backgroundColor: theme.dark ? '#523925' : '#EBC39C', borderWidth: 1, borderColor: theme.colors.outlineVariant }}>
+        paddingVertical: 4, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.outlineVariant }}>
         {onChooseAttachment && <>
-          <List.Item title={t('Choose a device file', 'Chọn tệp từ thiết bị')} left={props => <List.Icon {...props} color={theme.colors.primary} icon="file-upload-outline" />}
+          <List.Item title={t('Choose a device file', 'Chọn tệp từ thiết bị')} titleStyle={{ color: theme.colors.onSurface }}
+            left={props => <List.Icon {...props} color={theme.colors.primary} icon="file-upload-outline" />}
             accessibilityRole="button" disabled={!canPickDeviceFile} onPress={() => { setToolsOpen(false); onChooseAttachment('device'); }} />
-          <List.Item title={t('Choose a Lens document', 'Dùng tài liệu trong Lens')} left={props => <List.Icon {...props} color={theme.colors.primary} icon="folder-outline" />}
+          <List.Item title={t('Choose a Lens document', 'Dùng tài liệu trong Lens')} titleStyle={{ color: theme.colors.onSurface }}
+            left={props => <List.Icon {...props} color={folderAmber} icon="folder-outline" />}
             accessibilityRole="button" onPress={() => { setToolsOpen(false); onChooseAttachment('library'); }} />
         </>}
-        <List.Item title={t('Create calendar event', 'Tạo lịch')} left={props => <List.Icon {...props} color={theme.colors.primary} icon="calendar-plus" />}
+        <List.Item title={t('Create calendar event', 'Tạo lịch')} titleStyle={{ color: theme.colors.onSurface }}
+          left={props => <List.Icon {...props} color={calendarBlue} icon="calendar-plus" />}
           accessibilityRole="button" onPress={() => { updateComposer(selectedId, { ...composer, text: prompt, calendar: true }); setToolsOpen(false); }} />
       </View>}
       <View style={{ ...surfaceDepth(theme.dark, 'card'), backgroundColor: theme.colors.surface, borderColor: theme.colors.outlineVariant,
         borderWidth: 1, borderRadius: 26, padding: 4 }}>
-        {currentRag && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, paddingLeft: 13 }}>
-          <Icon source="file-document-outline" size={18} color={calendarBlue} />
-          <Text numberOfLines={1} style={{ flex: 1, color: calendarBlue, fontWeight: '600' }}>{currentRag.name ?? currentRag.documentId}</Text>
+        {currentRag && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', maxWidth: '100%',
+          marginLeft: 8, marginTop: 4, paddingLeft: 10, borderRadius: 18, backgroundColor: theme.colors.surfaceVariant }}>
+          {preparing
+            ? <ActivityIndicator size="small" color={theme.colors.primary} accessibilityLabel={t(`Preparing ${documentName(currentRag)}`, `Đang chuẩn bị ${documentName(currentRag)}`)} />
+            : <Icon source="file-document-outline" size={18} color={theme.colors.primary} />}
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.onSurface, ...theme.fonts.labelLarge }}>{documentName(currentRag)}</Text>
           <IconButton icon="close" accessibilityLabel={t('Ask without document', 'Gỡ tài liệu đính kèm')}
-            disabled={busy} style={{ width: 48, height: 48, margin: 0 }} onPress={() => {
+            disabled={busy} style={{ width: 40, height: 40, margin: 0 }} onPress={() => {
               updateComposer(selectedId, { text: prompt, calendar: composer?.calendar });
               onClearRagSelection?.();
             }} />
@@ -461,10 +536,18 @@ export function ChatScreen({ service, isFocused, requestConsent, ragSelection, o
           placeholderTextColor={theme.colors.onSurfaceVariant} style={{ flex: 1, minWidth: 0, minHeight: 48, maxHeight: 110,
             paddingVertical: 12, ...theme.fonts.bodyLarge, color: theme.colors.onSurface }}
           multiline value={prompt} editable={!busy && !!composer} onFocus={() => setToolsOpen(false)} onChangeText={(text) => { updateComposer(selectedId, { ...composer, text }); setFieldError(false); }} />
-        <IconButton icon="arrow-up" mode="contained" containerColor={theme.colors.primary} iconColor={theme.colors.onPrimary}
-          accessibilityLabel={t('Send message', 'Gửi tin nhắn')} style={{ width: 48, height: 48, margin: 0 }}
-          disabled={!message || busy || !composer || (!!selectedId && !selected) || !!selected?.turns.some(turn => turn.status === 'queued' || turn.status === 'streaming')}
-          onPress={() => { followTranscript.current = true; Keyboard.dismiss(); void run(queue); }} />
+        {responding
+          ? <IconButton icon="stop" mode="contained" containerColor={theme.colors.primary} iconColor={theme.colors.onPrimary}
+            accessibilityLabel={t('Stop answering', 'Dừng trả lời')} style={{ width: 48, height: 48, margin: 0 }} onPress={stopAnswering} />
+          : <IconButton icon="arrow-up" mode="contained" containerColor={theme.colors.primary} iconColor={theme.colors.onPrimary}
+            accessibilityLabel={t('Send message', 'Gửi tin nhắn')} style={{ width: 48, height: 48, margin: 0 }}
+            disabled={!message || busy || !composer || (!!selectedId && !selected) || !!selected?.turns.some(turn => turn.status === 'queued')}
+            onPress={() => {
+              followTranscript.current = true; Keyboard.dismiss();
+              const generation = lifecycle.current;
+              setSending(true);
+              void run(queue, true).finally(() => { if (isCurrent(generation)) setSending(false); });
+            }} />}
         </View>
       </View>
     </View>

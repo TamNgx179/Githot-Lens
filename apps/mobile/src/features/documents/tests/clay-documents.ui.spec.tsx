@@ -37,3 +37,19 @@ it('keeps populated content visible and drops the empty state', async () => {
     expect(screen.queryByText('No files yet.')).toBeNull();
   } finally { await view.unmount(); fixture.close(); }
 });
+
+it('shows no device banner on an idle Documents tab, even when the device is hot', async () => {
+  const fixture = documentFixture();
+  const readDeviceStatus = jest.fn(async () => ({
+    state: { totalRamBytes: 8e9, lowMemory: false, batteryPercent: 10, batterySaver: true, thermal: 'severe' as const, foreground: true },
+    availableStorageBytes: 5e9, network: { connected: false, transport: 'none' as const, metered: null },
+  }));
+  const view = await render(<PaperProvider settings={{ icon: () => null }}>
+    <DocumentsScreen service={fixture.service} readDeviceStatus={readDeviceStatus} />
+  </PaperProvider>);
+  try {
+    expect(await screen.findByText('No files yet.')).toBeTruthy();
+    expect(screen.queryByText(/too hot|warm|battery|Offline/i)).toBeNull();
+    expect(readDeviceStatus).not.toHaveBeenCalled();
+  } finally { await view.unmount(); fixture.close(); }
+});

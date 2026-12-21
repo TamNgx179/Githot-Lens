@@ -7,8 +7,8 @@ import type { ChatTurn } from '../features/chat/types/chat.types';
 import type { LocalFeatures } from './local-feature-runtime';
 
 interface QueueOnline {
-  capabilities(): Promise<{ chat: boolean; ragAnswer: boolean; provider: { blocked: boolean } | null }>;
-  rag: { canAsk(documentId: string, version: number): Promise<boolean> };
+  capabilities(): Promise<{ chat: boolean; ragAnswer: boolean; privateChat?: boolean; disclosureVersion?: string; provider: { blocked: boolean; id?: string } | null }>;
+  rag: { canAsk(documentId: string, version: number, pages?: readonly number[]): Promise<boolean> };
 }
 
 /** Sends only explicitly approved turns; never probes/sends while backgrounded or offline. */
@@ -23,7 +23,10 @@ export function useForegroundChatQueue(features: Pick<LocalFeatures, 'chat' | 'i
       canSend: async (turn: ChatTurn) => {
         const capabilities = await online.capabilities();
         if (!ready() || !capabilities.chat || !capabilities.provider || capabilities.provider.blocked) return false;
-        return !turn.rag || capabilities.ragAnswer && await online.rag.canAsk(turn.rag.documentId, turn.rag.version);
+        if ((turn.approval?.dataClass ?? 'private') === 'private' && capabilities.privateChat !== true) return false;
+        if (turn.approval?.providerId && turn.approval.providerId !== capabilities.provider.id) return false;
+        if (turn.approval?.disclosureVersion && turn.approval.disclosureVersion !== capabilities.disclosureVersion) return false;
+        return !turn.rag || capabilities.ragAnswer && await online.rag.canAsk(turn.rag.documentId, turn.rag.version, turn.rag.pages);
       },
     });
     const run = () => { if (ready()) void runner.run().catch(() => undefined); };

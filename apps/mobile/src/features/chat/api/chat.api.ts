@@ -130,7 +130,9 @@ export function createChatHttpTransport(options: ChatHttpTransportOptions): Chat
           requestId: input.requestId,
           conversationId: input.conversationId,
           prompt: input.prompt,
-          consent: { id: input.consentId, disclosureVersion: input.disclosureVersion, dataClass: input.dataClass },
+          ...(input.history?.length ? { history: input.history.map(({ role, text }) => ({ role, text })) } : {}),
+          consent: { id: input.consentId, disclosureVersion: input.disclosureVersion, dataClass: input.dataClass,
+            ...(input.providerId ? { providerId: input.providerId } : {}) },
           ...(input.rag ? { rag: { documentId: input.rag.documentId, version: input.rag.version } } : {}),
         }),
       });

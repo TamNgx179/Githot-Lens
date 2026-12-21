@@ -5,6 +5,11 @@ import { CHAT_LIMITS } from './chat-policy';
  * The stored prompt carries it so the provider sees the instruction; the transcript hides it.
  */
 export const CALENDAR_INSTRUCTIONS = [
+  'Prepare a calendar draft for review. Keep details already given for this event, use the latest corrections and ask only what is missing.',
+  'Chuẩn bị bản nháp lịch để tôi xem lại. Giữ thông tin đã cho về sự kiện này, ưu tiên thay đổi mới nhất và chỉ hỏi phần còn thiếu.',
+] as const;
+
+const LEGACY_HEADERS = [
   'Help me prepare a calendar draft. Ask for missing details, including whether to use Google Calendar or device calendar, and offer a draft for review.',
   'Giúp tôi chuẩn bị bản nháp lịch. Hỏi thông tin còn thiếu, gồm chọn Google Calendar hay lịch trên máy, rồi đưa bản nháp để tôi xem lại.',
 ] as const;
@@ -17,7 +22,7 @@ const COUNTER_MARGIN = 1_000;
 
 /** Strips a known calendar header so the transcript shows what the user typed. */
 export function displayPrompt(prompt: string): { text: string; calendar?: true } {
-  const header = CALENDAR_INSTRUCTIONS.find((line) => prompt.startsWith(`${line}\n`));
+  const header = [...CALENDAR_INSTRUCTIONS, ...LEGACY_HEADERS].find((line) => prompt.startsWith(`${line}\n`));
   return header ? { text: prompt.slice(header.length + 1), calendar: true } : { text: prompt };
 }
 

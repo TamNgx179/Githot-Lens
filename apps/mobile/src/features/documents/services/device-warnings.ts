@@ -28,5 +28,6 @@ export function deviceWarnings(snapshot: DeviceStatusSnapshot): DeviceWarning[] 
   if (state.batteryPercent !== null && state.batteryPercent < LOW_BATTERY_PERCENT) warnings.push({ code: 'low-battery', severity: 'warning' });
   if (state.batterySaver === true) warnings.push({ code: 'battery-saver', severity: 'warning' });
   if (network.connected === false) warnings.push({ code: 'offline', severity: 'warning' });
-  return warnings;
+  // Stable: blocking conditions first, otherwise the order above.
+  return [...warnings.filter((warning) => warning.severity === 'blocking'), ...warnings.filter((warning) => warning.severity !== 'blocking')];
 }

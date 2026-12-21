@@ -93,7 +93,9 @@ describe('chat renders a steered answer safely', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Invoice' })).toBeTruthy());
     await fireEvent.press(screen.getByRole('button', { name: 'Invoice' }));
     await waitFor(() => expect(screen.getByText(/<script>alert\(1\)<\/script>/)).toBeTruthy());
-    expect(screen.getByText(/\[Bấm\]\(javascript:alert\(1\)\)/)).toBeTruthy();
+    // A Markdown link keeps only its label as plain text: the javascript: target is neither shown nor pressable.
+    expect(screen.getByText(/Bấm/)).toBeTruthy();
+    expect(screen.queryByText(/javascript:|evil\.example/)).toBeNull();
     expect(screen.queryByText(/\[\[v9:p1:c1\]\]/)).toBeNull();
 
     const links = screen.getAllByRole('link');

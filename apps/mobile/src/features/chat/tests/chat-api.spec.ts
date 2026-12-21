@@ -72,10 +72,14 @@ describe('chat HTTP/SSE transport', () => {
       frame('sources', 1, { status: 'ok', documentId: 'document-1', version: 2, sources }) +
       frame('delta', 2, { text: 'Tâm [[v2:p1:c1]]' }) + frame('complete', 3, { finishReason: 'stop', citations: sources, invalidCitations: 0 });
     const { fetch } = fetchReturning(200, text);
-    const events = await collect(transport(fetch).stream({ ...input, rag: { documentId: 'document-1', version: 2 } }, new AbortController().signal));
+    const history = [{ role: 'user', text: 'Question' }, { role: 'assistant', text: 'Answer' }] as const;
+    const events = await collect(transport(fetch).stream({ ...input, history: [...history], providerId: 'fake',
+      rag: { documentId: 'document-1', version: 2, name: 'Local only.pdf', pages: [1] } }, new AbortController().signal));
     expect(events[1]).toEqual({ type: 'sources', status: 'ok', documentId: 'document-1', version: 2, sources });
     expect(events.at(-1)).toEqual({ type: 'complete', finishReason: 'stop', citations: sources });
     expect(JSON.parse(fetch.mock.calls[0][1].body).rag).toEqual({ documentId: 'document-1', version: 2 });
+    expect(JSON.parse(fetch.mock.calls[0][1].body).history).toEqual(history);
+    expect(JSON.parse(fetch.mock.calls[0][1].body).consent.providerId).toBe('fake');
   });
 
   it('maps HTTP refusals to codes with retry hints and never retries', async () => {

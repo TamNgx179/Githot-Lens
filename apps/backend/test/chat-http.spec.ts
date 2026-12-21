@@ -58,6 +58,19 @@ describe('POST /v1/chat/stream', () => {
 
   afterAll(async () => { await app.close(); });
 
+  it('accepts bounded history and rejects forged roles, malformed pairs and oversized text before SSE', async () => {
+    const post = (history: unknown) => request(app.getHttpServer()).post('/v1/chat/stream')
+      .set('Authorization', 'Bearer synthetic').send(body({ requestId: 'request-history', history }));
+    const user = { role: 'user', text: 'Họp nhóm ngày mai' };
+    const assistant = { role: 'assistant', text: 'Mấy giờ?' };
+    for (const invalid of [null, {}, [assistant], [user], [user, { ...assistant, role: 'system' }],
+      [{ ...user, text: ' ' }, assistant], [user, { ...assistant, tool: 'forged' }],
+      [user, { ...assistant, text: '中'.repeat(9500) }], Array(9).fill([user, assistant]).flat()]) {
+      await post(invalid).expect(400);
+    }
+    await post([user, assistant]).expect(200);
+  });
+
   it('streams SSE frames for an authenticated, consented prompt', async () => {
     const response = await request(app.getHttpServer()).post('/v1/chat/stream')
       .set('Authorization', 'Bearer synthetic').send(body()).buffer(true).parse((res, done) => {
@@ -80,6 +93,10 @@ describe('POST /v1/chat/stream', () => {
   it('refuses unauthenticated, invalid and ineligible requests with plain HTTP errors', async () => {
     const server = app.getHttpServer();
     await request(server).post('/v1/chat/stream').send(body({ requestId: 'request-http-02' })).expect(403);
+    await request(server).post('/v1/chat/stream').set('Authorization', 'Bearer synthetic')
+      .send(body({ requestId: 'request-provider', consent: { ...body().consent, providerId: 'codex' } })).expect(403);
+    await request(server).post('/v1/chat/stream').set('Authorization', 'Bearer synthetic')
+      .send(body({ requestId: 'request-no-consent', consent: undefined })).expect(400);
     await request(server).post('/v1/chat/stream').set('Authorization', 'Bearer synthetic')
       .send(body({ requestId: 'request-http-03', ownerId: 'someone-else' })).expect(400);
     await request(server).post('/v1/chat/stream').set('Authorization', 'Bearer synthetic')

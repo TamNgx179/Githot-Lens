@@ -1,6 +1,8 @@
 import {
   ChatError,
+  cloneConsent,
   cloneConversation,
+  cloneSelection,
   requireChatSession,
   type ChatConsent,
   type ChatRagSelection,
@@ -13,7 +15,7 @@ import {
   type Conversation,
   type ConversationSummary,
 } from '../types/chat.types';
-import { CHAT_LIMITS, ChatRequestGate, validateConsent, validatePrompt, validateRagSelection } from './chat-policy';
+import { CHAT_LIMITS, ChatRequestGate, historySnapshot, validateConsent, validatePrompt, validateRagSelection } from './chat-policy';
 import { abortableStream } from './abortable-stream';
 
 const CHUNK_ID = /^[A-Za-z0-9:_-]{1,80}$/;
@@ -52,6 +54,7 @@ export interface ChatServiceOptions {
 export class ChatService {
   private active: { controller: AbortController; conversationId: string } | null = null;
   private listeners = new Set<() => void>();
+  private approvalSession?: string;
 
   constructor(private readonly options: ChatServiceOptions) {}
 
@@ -104,11 +107,11 @@ export class ChatService {
   }
 
   /** Saving a composer never grants consent, creates a request ID or calls a provider. */
-  async saveDraft(conversationId: string, text: string, rag?: ChatRagSelection & { name?: string }, expectedRevision?: number): Promise<Conversation> {
-    rag = rag ? { ...rag } : undefined;
+  async saveDraft(conversationId: string, text: string, rag?: ChatRagSelection, expectedRevision?: number): Promise<Conversation> {
     validatePrompt(text);
-    validateRagSelection(rag);
     if (rag?.name !== undefined && (typeof rag.name !== 'string' || rag.name.length > 200)) throw new ChatError('INVALID_DRAFT');
+    validateRagSelection(rag);
+    rag = rag ? cloneSelection(rag) : undefined;
     const conversation = await this.read(conversationId);
     if (expectedRevision !== undefined && conversation.revision !== expectedRevision) throw new ChatError('CONVERSATION_CHANGED');
     if (conversation.turns.some((turn) => turn.status === 'streaming')) throw new ChatError('CHAT_BUSY');
@@ -124,9 +127,9 @@ export class ChatService {
 
   /** `rag` binds the question to one local document version; it is fixed for the life of the turn. */
   async queue(conversationId: string, prompt: string, rag?: ChatRagSelection, expectedRevision?: number, displayPrompt = prompt): Promise<ChatTurn> {
-    rag = rag ? { ...rag } : undefined;
     validatePrompt(prompt);
     validateRagSelection(rag);
+    rag = rag ? cloneSelection(rag) : undefined;
     const conversation = await this.read(conversationId);
     if (expectedRevision !== undefined && conversation.revision !== expectedRevision) throw new ChatError('CONVERSATION_CHANGED');
     if (conversation.turns.length >= CHAT_LIMITS.turnsPerConversation) throw new ChatError('HISTORY_LIMIT');
@@ -134,7 +137,8 @@ export class ChatService {
     const turn: ChatTurn = {
       id: this.options.createId(), requestId: this.options.createId(), prompt,
       answer: '', status: 'queued', createdAt: this.options.now(),
-      ...(rag ? { rag: { documentId: rag.documentId, version: rag.version } } : {}),
+      history: historySnapshot(conversation.turns, rag),
+      ...(rag ? { rag } : {}),
     };
     if (!turn.id || !turn.requestId) throw new ChatError('INVALID_REQUEST_ID');
     await this.commit(conversation, {
@@ -161,11 +165,19 @@ export class ChatService {
       turn = conversation.turns.find((candidate) => candidate.id === turnId);
       if (!turn || turn.status !== 'queued') throw new ChatError('TURN_NOT_PENDING');
       const rag = turn.rag;
-      validateConsent(consent, this.options.session, conversationId, turn.requestId, turn.prompt, this.options.now(), rag);
+      if (consent.approvalSession !== undefined && (consent.approvalSession !== this.approvalSession ||
+        turn.approval?.id !== consent.id || turn.approval.approvalSession !== consent.approvalSession ||
+        turn.approval.disclosureVersion !== consent.disclosureVersion || turn.approval.dataClass !== consent.dataClass ||
+        turn.approval.providerId !== consent.providerId || turn.approval.expiresAt !== consent.expiresAt)) {
+        throw new ChatError('CONSENT_REQUIRED');
+      }
+      validateConsent(consent, this.options.session, conversationId, turn.requestId, turn.prompt, this.options.now(), rag, turn.history);
       this.check(controller.signal);
-      conversation = await this.updateTurn(conversation, turnId, { status: 'streaming', approval: undefined });
+      // Streaming turns cannot be replayed. Release the duplicate snapshot from local storage.
+      conversation = await this.updateTurn(conversation, turnId, { status: 'streaming', approval: undefined, history: undefined });
       started = true;
       this.check(controller.signal);
+      validateConsent(consent, this.options.session, conversationId, turn.requestId, turn.prompt, this.options.now(), rag, turn.history);
       firstTimer = setTimeout(() => timeout('FIRST_RESPONSE_TIMEOUT'), CHAT_LIMITS.firstMs);
       totalTimer = setTimeout(() => timeout('TOTAL_TIMEOUT'), CHAT_LIMITS.totalMs);
       let answer = '';
@@ -176,14 +188,16 @@ export class ChatService {
       const iterator = this.options.transport.stream({
         conversationId, requestId: turn.requestId, prompt: turn.prompt, consentId: consent.id,
         dataClass: consent.dataClass ?? 'private',
+        ...(consent.providerId ? { providerId: consent.providerId } : {}),
         ...(consent.disclosureVersion ? { disclosureVersion: consent.disclosureVersion } : {}),
-        ...(rag ? { rag: { ...rag } } : {}),
+        ...(turn.history?.length ? { history: turn.history.map(({ role, text }) => ({ role, text })) } : {}),
+        ...(rag ? { rag: { documentId: rag.documentId, version: rag.version } } : {}),
       }, controller.signal);
       for await (const event of abortableStream(iterator, controller.signal)) {
         this.check(controller.signal);
         // Expiry gates starting the send only; an accepted stream may outlive the approval window
         // (totalMs > consent lifetime). Scope (owner/turn/prompt/RAG) is still rechecked per event.
-        validateConsent(consent, this.options.session, conversationId, turn.requestId, turn.prompt, Number.NEGATIVE_INFINITY, rag);
+        validateConsent(consent, this.options.session, conversationId, turn.requestId, turn.prompt, Number.NEGATIVE_INFINITY, rag, turn.history);
         if (completed) throw new ChatError('INVALID_STREAM');
         if (!event || typeof event !== 'object') throw new ChatError('INVALID_STREAM');
         if (event.type === 'accepted') {
@@ -194,14 +208,15 @@ export class ChatService {
           if (!rag || sources || answer || event.documentId !== rag.documentId || event.version !== rag.version) throw new ChatError('INVALID_STREAM');
           if (event.status !== 'ok' && event.status !== 'insufficient_sources') throw new ChatError('INVALID_STREAM');
           sources = validSourceRefs(event.sources);
-          if (event.status === 'insufficient_sources' && sources.length) throw new ChatError('INVALID_STREAM');
+          if ((event.status === 'insufficient_sources') !== (sources.length === 0) ||
+            (rag.pages && sources.some(source => !rag.pages!.includes(source.page)))) throw new ChatError('INVALID_STREAM');
           conversation = await this.updateTurn(conversation, turnId, { sourceStatus: event.status, sources });
         } else if (event.type === 'tool_call') {
           // Proposals are only persisted with a complete answer; a broken stream drops them (E-15).
           if (rag || proposals.length >= 5 || !isToolProposal(event)) throw new ChatError('INVALID_STREAM');
           proposals.push({ callId: event.callId, name: event.name, arguments: { ...event.arguments } });
         } else if (event.type === 'delta') {
-          if (rag && !sources) throw new ChatError('INVALID_STREAM');
+          if (rag && !sources?.length) throw new ChatError('INVALID_STREAM');
           if (typeof event.text !== 'string' || event.text.includes('\0')) throw new ChatError('INVALID_STREAM');
           if (!event.text) continue;
           clearTimeout(firstTimer);
@@ -218,8 +233,8 @@ export class ChatService {
           // A finished answer must not become TOTAL_TIMEOUT while the transport unwinds.
           clearTimeout(totalTimer);
           // Defence in depth: keep only citations that belong to this turn's retrieved sources (BR-26).
-          const allowed = new Set((sources ?? []).map((source) => source.chunkId));
-          citations = validSourceRefs(event.citations ?? []).filter((citation) => allowed.has(citation.chunkId));
+          const allowed = new Map((sources ?? []).map(({ chunkId, page }) => [chunkId, page]));
+          citations = validSourceRefs(event.citations ?? []).filter(({ chunkId, page }) => allowed.get(chunkId) === page);
         } else throw new ChatError('INVALID_STREAM');
       }
       this.check(controller.signal);
@@ -251,11 +266,31 @@ export class ChatService {
     }
   }
 
+  /**
+   * The user's explicit retry of the latest question that never got an answer: the same question
+   * goes out again in place (fresh request ID, current history), like resending a failed message.
+   * Earlier turns are never replayed, and sending still requires a new consent (BR-08).
+   */
+  async retry(conversationId: string, turnId: string): Promise<ChatTurn> {
+    const conversation = await this.read(conversationId);
+    const last = conversation.turns.at(-1);
+    if (!last || last.id !== turnId || !['failed', 'interrupted', 'cancelled'].includes(last.status)) throw new ChatError('TURN_NOT_RETRYABLE');
+    const earlier = conversation.turns.slice(0, -1);
+    const rag = last.rag ? cloneSelection(last.rag) : undefined;
+    const turn: ChatTurn = {
+      id: last.id, requestId: this.options.createId(), prompt: last.prompt, answer: '', status: 'queued',
+      createdAt: this.options.now(), history: historySnapshot(earlier, rag), ...(rag ? { rag } : {}),
+    };
+    if (!turn.requestId) throw new ChatError('INVALID_REQUEST_ID');
+    await this.commit(conversation, { turns: [...earlier, turn] });
+    return cloneConversation({ ...conversation, turns: [turn] }).turns[0];
+  }
+
   async cancelQueued(conversationId: string, turnId: string): Promise<void> {
     const conversation = await this.read(conversationId);
     const turn = conversation.turns.find((candidate) => candidate.id === turnId);
     if (!turn || turn.status !== 'queued') throw new ChatError('TURN_NOT_PENDING');
-    await this.updateTurn(conversation, turnId, { status: 'cancelled', approval: undefined });
+    await this.updateTurn(conversation, turnId, { status: 'cancelled', approval: undefined, history: undefined });
   }
 
   /**
@@ -266,8 +301,9 @@ export class ChatService {
     const conversation = await this.read(conversationId);
     const turn = conversation.turns.find((candidate) => candidate.id === turnId);
     if (!turn || turn.status !== 'queued') throw new ChatError('TURN_NOT_PENDING');
-    validateConsent(consent, this.options.session, conversationId, turn.requestId, turn.prompt, this.options.now(), turn.rag);
-    await this.updateTurn(conversation, turnId, { approval: { ...consent, ...(consent.rag ? { rag: { ...consent.rag } } : {}) } });
+    validateConsent(consent, this.options.session, conversationId, turn.requestId, turn.prompt, this.options.now(), turn.rag, turn.history);
+    this.approvalSession ??= this.options.createId();
+    await this.updateTurn(conversation, turnId, { approval: { ...cloneConsent(consent), approvalSession: this.approvalSession } });
   }
 
   /** Withdraws a stored approval; the turn stays queued locally. */
@@ -333,8 +369,15 @@ export class ChatService {
   async recover(): Promise<number> {
     let count = 0;
     for (const summary of await this.list()) {
-      if (summary.latestStatus !== 'streaming') continue;
+      if (summary.latestStatus !== 'streaming' && summary.latestStatus !== 'queued') continue;
       const conversation = await this.read(summary.id);
+      if (summary.latestStatus === 'queued') {
+        const queued = conversation.turns.find(turn => turn.status === 'queued');
+        if (queued?.approval && (!this.approvalSession || queued.approval.approvalSession !== this.approvalSession)) {
+          await this.revokeApproval(conversation.id, queued.id);
+        }
+        continue;
+      }
       if (!conversation.turns.some((turn) => turn.status === 'streaming')) continue;
       await this.commit(conversation, {
         turns: conversation.turns.map((turn) => turn.status === 'streaming' ? { ...turn, status: 'interrupted', errorCode: 'PROCESS_INTERRUPTED' } : turn),

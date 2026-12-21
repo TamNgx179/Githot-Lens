@@ -27,6 +27,23 @@ export interface ProcessorOptions {
   createId(): string;
   now(): number;
   onProgress?(document: LocalDocument): void;
+  /**
+   * How long a background-only reading may settle before it counts as a pause, e.g. while the app
+   * is returning from the system file picker. Heat is never waited out. Default 1500 ms.
+   */
+  foregroundGraceMs?: number;
+  /** Test seam for the grace wait; defaults to a timer. */
+  wait?(ms: number): Promise<void>;
+}
+
+const GRACE_STEP_MS = 250;
+const HOT: ReadonlySet<DeviceState['thermal']> = new Set(['severe', 'critical', 'emergency', 'shutdown']);
+
+/** Pause cause for the user: heat first (it needs cooling), then app leaving the foreground. */
+export function devicePauseCode(state: DeviceState): 'DEVICE_HOT' | 'APP_BACKGROUND' | 'DEVICE_PAUSED' {
+  if (HOT.has(state.thermal)) return 'DEVICE_HOT';
+  if (!state.foreground) return 'APP_BACKGROUND';
+  return 'DEVICE_PAUSED';
 }
 
 /** One foreground extraction task; source handles never go into an upload queue. */
@@ -38,6 +55,22 @@ export class DocumentProcessor {
 
   cancel(): void {
     this.active?.abort();
+  }
+
+  /**
+   * A reading taken while Android still reports the app as backgrounded (typically right after the
+   * system picker closes) is re-sampled for a short, bounded time. Only the background cause is
+   * waited for; any heat reading returns immediately so the policy pauses at once.
+   */
+  private async settleForeground(state: DeviceState, signal: AbortSignal): Promise<DeviceState> {
+    const grace = Math.max(0, this.options.foregroundGraceMs ?? 1500);
+    const wait = this.options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    for (let waited = 0; !state.foreground && !HOT.has(state.thermal) && waited < grace; waited += GRACE_STEP_MS) {
+      await wait(Math.min(GRACE_STEP_MS, grace - waited));
+      this.check(signal);
+      state = await this.options.sampleDevice();
+    }
+    return state;
   }
 
   async process(name: string, source: NativeDocumentSource, resumeId?: string): Promise<LocalDocument> {
@@ -83,11 +116,11 @@ export class DocumentProcessor {
       this.options.onProgress?.(cloneDocument(document));
       for (let page = document.nextPage; page <= document.pageCount; page += 1) {
         this.check(controller.signal);
-        const state = await this.options.sampleDevice();
+        const state = await this.settleForeground(await this.options.sampleDevice(), controller.signal);
         this.check(controller.signal);
         const policy = this.policy.evaluate(state, this.options.now());
         if (policy.mode === 'paused') {
-          document = await this.commit(document, { status: 'paused', errorCode: 'DEVICE_PAUSED' });
+          document = await this.commit(document, { status: 'paused', errorCode: devicePauseCode(state) });
           return cloneDocument(document);
         }
         const extracted = await source.extractPage(page, policy, controller.signal);

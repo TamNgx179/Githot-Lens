@@ -14,7 +14,7 @@ jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate:
 jest.mock('../../../modules/documents', () => ({ get LensDocuments() { return mockNative; } }));
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
 jest.mock('expo-file-system/legacy', () => ({ deleteAsync: jest.fn(async () => {}) }));
-jest.mock('expo-crypto', () => ({ randomUUID: () => 'synthetic-id' }));
+jest.mock('expo-crypto', () => ({ randomUUID: () => '123e4567-e89b-42d3-a456-426614174000' }));
 jest.mock('../../shared/preferences/PreferencesProvider', () => ({ usePreferences: () => ({ t: (en: string) => en }) }));
 jest.mock('../../shared/feedback/FeedbackProvider', () => ({
   ...jest.requireActual('../../shared/feedback/FeedbackProvider'),
@@ -52,6 +52,31 @@ it('connects picker inspection to local native processing and exposes saved prog
 });
 afterEach(() => { cleanup(); documents.close(); chat.close(); jest.clearAllMocks(); });
 const show = (component: React.ReactNode) => render(<PaperProvider settings={{ icon: () => null }}>{component}</PaperProvider>);
+it('closes the document picker with its header icon and keeps the composer text', async () => {
+  await show(<IntegratedChatScreen />);
+  await fireEvent.changeText(screen.getByLabelText('Question'), 'Keep this question');
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat tools' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose a Lens document' }));
+  await screen.findByText('Lens documents');
+  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Close document picker' }));
+  expect(screen.queryByText('Lens documents')).toBeNull();
+  expect(screen.getByLabelText('Question')).toHaveDisplayValue('Keep this question');
+});
+it.each(['google', 'device'] as const)('uses the already-selected %s destination without asking again', async destination => {
+  const conversation = await chat.service.create();
+  const turn = await chat.service.queue(conversation.id, 'Meeting tomorrow at nine');
+  const saved = await chat.service.read(conversation.id);
+  await chat.store.replace({ ...saved, revision: saved.revision + 1, turns: [{ ...turn, status: 'complete', answer: 'Here is your draft.',
+    toolProposals: [{ callId: 'proposal-1', name: 'propose_calendar_draft', arguments: { title: 'Meeting', date: '2026-12-25', start: '09:00', end: '10:00', destination } }] }] }, saved.revision);
+  await show(<IntegratedChatScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'Meeting tomorrow at nine' }));
+  await fireEvent.press(await screen.findByRole('button', { name: 'Review calendar draft' }));
+  await waitFor(() => expect(mockContext.setCalendarReview).toHaveBeenCalledWith(expect.objectContaining({ destination, requiresConfirmation: true })));
+  expect(mockNavigate).toHaveBeenCalledWith('Calendar');
+  expect(screen.queryByText('Where should this event go?')).toBeNull();
+});
 it('uses the real tab focus boundary before consuming Back for the Chat tools menu', async () => {
   const handlers = new Set<() => boolean | null | undefined>();
   const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
@@ -76,7 +101,7 @@ it('records the message and keeps it pending when send consent is declined', asy
   await show(<IntegratedChatScreen />);
   await fireEvent.changeText(screen.getByPlaceholderText('Message Lens'), 'Synthetic question');
   await fireEvent.press(screen.getByRole('button', { name: 'Send message' }));
-  await waitFor(() => expect(screen.getByText('Waiting to send')).toBeTruthy());
+  await waitFor(() => expect(screen.getByText('Not sent. Check your connection.')).toBeTruthy());
   expect(mockContext.requestConsent).toHaveBeenCalledTimes(1);
   expect((await chat.service.list())).toHaveLength(1);
 });

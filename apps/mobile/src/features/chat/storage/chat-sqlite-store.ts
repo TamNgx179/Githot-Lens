@@ -1,6 +1,6 @@
 import type { FeatureSqliteConnection } from '../../documents/storage/document-sqlite-store';
 import { ChatError, type ChatStore, type Conversation, type ConversationSummary } from '../types/chat.types';
-import { CHAT_LIMITS, validatePrompt, validateRagSelection } from '../services/chat-policy';
+import { CHAT_LIMITS, validateHistory, validatePrompt, validateRagSelection } from '../services/chat-policy';
 
 export const CHAT_SCHEMA_V1 = `
 CREATE TABLE IF NOT EXISTS thanh_conversations (
@@ -140,6 +140,12 @@ export class ChatSqliteStore implements ChatStore {
         throw new ChatError('INVALID_HISTORY');
       }
       validatePrompt(turn.prompt);
+      validateRagSelection(turn.rag);
+      validateHistory(turn.history);
+      if (turn.approval) {
+        validateHistory(turn.approval.history);
+        validateRagSelection(turn.approval.rag);
+      }
       turnIds.add(turn.id);
       requestIds.add(turn.requestId);
     }

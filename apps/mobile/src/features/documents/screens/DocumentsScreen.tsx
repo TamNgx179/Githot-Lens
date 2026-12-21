@@ -15,7 +15,6 @@ import type { DocumentService } from '../services/document-service';
 import type { LocalDocument, SelectedContent } from '../types/document.types';
 import { DocumentImportPanel, type DocumentImportTools } from '../components/DocumentImportPanel';
 import { DocumentRagPanel, type DocumentRagTools, type ReadyDocumentSelection } from '../components/DocumentRagPanel';
-import { DeviceStatusBanner } from '../components/DeviceStatusBanner';
 import { CloudSubmitPanel, type CloudSubmitTools } from '../components/CloudSubmitPanel';
 import type { DeviceStatusSnapshot } from '../services/device-state-reader';
 
@@ -537,8 +536,8 @@ function DocumentsContent({ service, onSelectedContent, onCreateFromDocument, im
           ))}
         </View>
       )}
-      {readDeviceStatus && screen === 'library' && <DeviceStatusBanner readStatus={readDeviceStatus} />}
-      {importTools && <DocumentImportPanel tools={importTools} scope={service} pickerRef={picker}
+      {/* No idle device banner: warnings appear only on running/paused processing inside the import panel. */}
+      {importTools && <DocumentImportPanel tools={importTools} scope={service} pickerRef={picker} readDeviceStatus={readDeviceStatus}
         saveText={async (file, content) => { await service.importText(file.name, content, file.kind === 'markdown' ? 'markdown' : 'text'); }}
         resumeDocument={selected && selected.status !== 'ready' && selected.status !== 'processing' ? { documentId: selected.id, version: selected.version, name: selected.name, pagesDone: selected.pages.length, pageCount: selected.pageCount } : null}
         onSettled={() => {

@@ -38,6 +38,8 @@ import Pencil from 'lucide-react-native/icons/pencil';
 import Phone from 'lucide-react-native/icons/phone';
 import Plus from 'lucide-react-native/icons/plus';
 import RefreshCw from 'lucide-react-native/icons/refresh-cw';
+import CircleSlash from 'lucide-react-native/icons/circle-slash';
+import Store from 'lucide-react-native/icons/store';
 import Repeat2 from 'lucide-react-native/icons/repeat-2';
 import Settings from 'lucide-react-native/icons/settings';
 import ShieldCheck from 'lucide-react-native/icons/shield-check';
@@ -62,7 +64,7 @@ const icons = {
   'help-circle-outline': HelpCircle, 'wifi-off': WifiOff,
   'white-balance-sunny': Sun, 'moon-waning-crescent': Moon,
   translate: Languages, globe: Globe, logout: LogOut, 'delete-outline': Trash2,
-  plus: Plus, refresh: RefreshCw, repeat: Repeat2, check: Check, close: X, menu: Menu, 'information-outline': Info,
+  plus: Plus, refresh: RefreshCw, cancel: CircleSlash, 'cloud-clock-outline': Clock, 'google-play': Store, repeat: Repeat2, check: Check, close: X, menu: Menu, 'information-outline': Info,
 } as const;
 export type AppIconName = keyof typeof icons;
 export function AppIcon({ name, size = 24, color = '#75665A' }: {

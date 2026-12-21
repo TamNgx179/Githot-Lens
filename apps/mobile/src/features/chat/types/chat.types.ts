@@ -4,7 +4,12 @@ export type TurnStatus = 'queued' | 'streaming' | 'complete' | 'interrupted' | '
 export interface ChatRagSelection {
   documentId: string;
   version: number;
+  /** Local display and consent metadata. Never serialized to the chat API. */
+  name?: string;
+  pages?: readonly number[];
 }
+
+export type ChatHistoryMessage = { role: 'user' | 'assistant'; text: string };
 
 export interface ChatSourceRef {
   chunkId: string;
@@ -22,6 +27,7 @@ export interface ChatTurn {
   id: string;
   requestId: string;
   prompt: string;
+  history?: ChatHistoryMessage[];
   answer: string;
   status: TurnStatus;
   createdAt: number;
@@ -42,7 +48,7 @@ export interface ChatTurn {
 
 export interface ChatComposerDraft {
   text: string;
-  rag?: ChatRagSelection & { name?: string };
+  rag?: ChatRagSelection;
   savedAt: number;
 }
 
@@ -97,6 +103,11 @@ export interface ChatConsent {
   requestId: string;
   /** Exact prompt snapshot; changing a queued prompt requires a new consent. */
   prompt: string;
+  history?: ChatHistoryMessage[];
+  /** Local approval is valid only for the signed-in runtime that captured it. */
+  approvalSession?: string;
+  /** Provider shown at consent. A mismatch blocks sending, never selects a backend. */
+  providerId?: string;
   expiresAt: number;
   /** Document version shown in the disclosure; must equal the turn's RAG selection. */
   rag?: ChatRagSelection;
@@ -117,7 +128,9 @@ export interface ChatTransportInput {
   conversationId: string;
   requestId: string;
   prompt: string;
+  history?: ChatHistoryMessage[];
   consentId: string;
+  providerId?: string;
   disclosureVersion?: string;
   dataClass: 'demo' | 'private';
   rag?: ChatRagSelection;
@@ -135,20 +148,32 @@ export class ChatError extends Error {
   }
 }
 
+export function cloneSelection(selection: ChatRagSelection): ChatRagSelection {
+  return { ...selection, ...(selection.pages ? { pages: [...selection.pages] } : {}) };
+}
+
+export function cloneConsent(consent: ChatConsent): ChatConsent {
+  return { ...consent,
+    ...(consent.rag ? { rag: cloneSelection(consent.rag) } : {}),
+    ...(consent.history ? { history: consent.history.map(message => ({ ...message })) } : {}),
+  };
+}
+
 export function cloneConversation(conversation: Conversation): Conversation {
   return {
     ...conversation,
     ...(conversation.composerDraft ? { composerDraft: {
       ...conversation.composerDraft,
-      ...(conversation.composerDraft.rag ? { rag: { ...conversation.composerDraft.rag } } : {}),
+      ...(conversation.composerDraft.rag ? { rag: cloneSelection(conversation.composerDraft.rag) } : {}),
     } } : {}),
     turns: conversation.turns.map((turn) => ({
       ...turn,
-      ...(turn.rag ? { rag: { ...turn.rag } } : {}),
+      ...(turn.rag ? { rag: cloneSelection(turn.rag) } : {}),
+      ...(turn.history ? { history: turn.history.map(message => ({ ...message })) } : {}),
       ...(turn.sources ? { sources: turn.sources.map((source) => ({ ...source })) } : {}),
       ...(turn.citations ? { citations: turn.citations.map((source) => ({ ...source })) } : {}),
       ...(turn.toolProposals ? { toolProposals: turn.toolProposals.map((call) => ({ ...call, arguments: { ...call.arguments } })) } : {}),
-      ...(turn.approval ? { approval: { ...turn.approval, ...(turn.approval.rag ? { rag: { ...turn.approval.rag } } : {}) } } : {}),
+      ...(turn.approval ? { approval: cloneConsent(turn.approval) } : {}),
     })),
   };
 }

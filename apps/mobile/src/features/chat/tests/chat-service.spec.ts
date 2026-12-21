@@ -1,7 +1,7 @@
 import { ChatService } from '../services/chat-service';
 import { ChatRequestGate, validatePrompt } from '../services/chat-policy';
 import { chatFixture, deferred, session } from '../../documents/tests/fixtures';
-import type { ChatStreamEvent } from '../types/chat.types';
+import type { ChatHistoryMessage, ChatStreamEvent } from '../types/chat.types';
 
 describe('local chat and streaming coordinator', () => {
   let fixture: ReturnType<typeof chatFixture>;
@@ -19,6 +19,62 @@ describe('local chat and streaming coordinator', () => {
     expect((await fixture.service.read(conversation.id)).turns[0].status).toBe('queued');
     const result = await fixture.service.send(conversation.id, turn.id, consent);
     expect(result.turns[0]).toMatchObject({ requestId: turn.requestId, answer: 'Hello', status: 'complete' });
+  });
+
+  it('binds a follow-up to the persisted user and assistant snapshot, never a cancelled or foreign turn', async () => {
+    const { conversation, turn, consent } = await queued();
+    await fixture.service.send(conversation.id, turn.id, consent);
+    const ignored = await fixture.service.queue(conversation.id, 'Discard me');
+    await fixture.service.cancelQueued(conversation.id, ignored.id);
+    const next = await fixture.service.queue(conversation.id, '9h');
+    const history: ChatHistoryMessage[] = [{ role: 'user', text: turn.prompt }, { role: 'assistant', text: 'Hello' }];
+    expect(next).toMatchObject({ history });
+    const another = await fixture.service.create();
+    expect(await fixture.service.queue(another.id, 'New')).toMatchObject({ history: [] });
+    await expect(fixture.service.send(conversation.id, next.id, fixture.consent(conversation.id, next))).rejects.toThrow('CONSENT_REQUIRED');
+    const approved = { ...fixture.consent(conversation.id, next), history: history.map(item => ({ ...item })) };
+    await fixture.service.approve(conversation.id, next.id, approved);
+    approved.history[0].text = 'Tampered';
+    expect((await fixture.service.read(conversation.id)).turns.at(-1)?.approval).toMatchObject({ history });
+    await expect(fixture.service.send(conversation.id, next.id, approved)).rejects.toThrow('CONSENT_REQUIRED');
+    const stored = (await fixture.service.read(conversation.id)).turns.at(-1)!.approval!;
+    await expect(fixture.service.send(conversation.id, next.id, stored)).resolves.toMatchObject({ id: conversation.id });
+  });
+
+  it('refuses persisted queue approval after replacing the signed-in runtime even for the same owner', async () => {
+    const { conversation, turn, consent } = await queued();
+    await fixture.service.approve(conversation.id, turn.id, consent);
+    const transport = { stream: jest.fn() };
+    const fresh = new ChatService({ transport, store: fixture.store, session: fixture.identity, gate: fixture.gate, now: Date.now, createId: () => 'new' });
+    const stale = (await fresh.read(conversation.id)).turns[0].approval!;
+    await expect(fresh.send(conversation.id, turn.id, stale)).rejects.toThrow('CONSENT_REQUIRED');
+    expect(transport.stream).not.toHaveBeenCalled();
+    await fresh.recover();
+    expect((await fresh.read(conversation.id)).turns[0].approval).toBeUndefined();
+  });
+
+  it('retries the last unsent question in place with a fresh request, never duplicating it', async () => {
+    const first = await queued();
+    await fixture.service.send(first.conversation.id, first.turn.id, first.consent);
+    const unsent = await fixture.service.queue(first.conversation.id, 'Follow up');
+    await fixture.service.cancelQueued(first.conversation.id, unsent.id);
+    const again = await fixture.service.retry(first.conversation.id, unsent.id);
+    const turns = (await fixture.service.read(first.conversation.id)).turns;
+    expect(turns).toHaveLength(2);
+    expect(again).toMatchObject({ id: unsent.id, prompt: 'Follow up', status: 'queued', answer: '' });
+    expect(again.requestId).not.toBe(unsent.requestId);
+    expect(again.errorCode).toBeUndefined();
+    expect(again.history).toEqual([{ role: 'user', text: 'Synthetic question' }, { role: 'assistant', text: 'Hello' }]);
+    await expect(fixture.service.send(first.conversation.id, again.id, { ...fixture.consent(first.conversation.id, again), history: again.history }))
+      .resolves.toMatchObject({ turns: [expect.anything(), expect.objectContaining({ status: 'complete', answer: 'Hello' })] });
+  });
+
+  it('only retries the latest unfinished question', async () => {
+    const first = await queued();
+    await fixture.service.send(first.conversation.id, first.turn.id, first.consent);
+    await expect(fixture.service.retry(first.conversation.id, first.turn.id)).rejects.toThrow('TURN_NOT_RETRYABLE');
+    const pending = await fixture.service.queue(first.conversation.id, 'Still queued');
+    await expect(fixture.service.retry(first.conversation.id, pending.id)).rejects.toThrow('TURN_NOT_RETRYABLE');
   });
 
   it('does not send a completed turn again', async () => {

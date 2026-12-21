@@ -45,32 +45,45 @@ it('adds nothing for unknown codes or completed turns', async () => {
   expect(screen.queryByText(/BRAND_NEW_CODE/)).toBeNull();
 });
 
-describe('Ask again', () => {
+describe('Try again', () => {
   const failed: ChatTurn = { id: 't1', requestId: 'r1', prompt: 'Tổng tiền LENS123?', answer: '', status: 'failed', errorCode: 'CHAT_RATE_LIMITED', createdAt: 1 };
 
-  it('copies the failed question into the composer without sending it', async () => {
-    const chat = service([failed]);
-    await render(<PaperProvider settings={{ icon: () => null }}><ChatScreen service={chat} /></PaperProvider>);
+  it('resends the same question in place, like a messaging app, without copying it to the composer', async () => {
+    const again: ChatTurn = { ...failed, requestId: 'r2', status: 'queued', errorCode: undefined };
+    const chat = Object.assign(service([failed]), { retry: jest.fn(async () => again), send: jest.fn(async () => undefined) });
+    const consent = jest.fn(async () => ({ id: 'k' }) as never);
+    await render(<PaperProvider settings={{ icon: () => null }}><ChatScreen service={chat} requestConsent={consent} /></PaperProvider>);
     await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
     await fireEvent.press(await screen.findByRole('button', { name: 'Errors' }));
-    await fireEvent.press(await screen.findByRole('button', { name: 'Ask again' }));
-    expect(screen.getByDisplayValue('Tổng tiền LENS123?')).toBeTruthy();
-    expect(screen.getByText('Question copied below. Review it, then send.')).toBeTruthy();
-    expect((chat as unknown as { queue?: jest.Mock }).queue).toBeUndefined();
-    expect((chat as unknown as { send?: jest.Mock }).send).toBeUndefined();
-  });
-
-  it('keeps a different question the user is writing', async () => {
-    await open([failed]);
-    await fireEvent.changeText(await screen.findByPlaceholderText('Message Lens'), 'My new question');
-    await fireEvent.press(screen.getByRole('button', { name: 'Ask again' }));
-    expect(screen.getByDisplayValue('My new question')).toBeTruthy();
-    expect(screen.getByText('Send or clear the question you are writing first.')).toBeTruthy();
-  });
-
-  it('is not offered for completed turns', async () => {
-    await open([{ ...failed, status: 'complete', answer: 'Full answer', errorCode: undefined }]);
-    await waitFor(() => expect(screen.getByText(/Full answer/)).toBeTruthy());
+    await fireEvent.press(await screen.findByRole('button', { name: 'Try sending again' }));
+    await waitFor(() => expect(chat.send).toHaveBeenCalledWith('conversation-1', 't1', expect.anything()));
+    expect(chat.retry).toHaveBeenCalledWith('conversation-1', 't1');
+    expect(consent).toHaveBeenCalledWith('conversation-1', again, expect.anything());
+    expect(screen.queryByDisplayValue('Tổng tiền LENS123?')).toBeNull();
+    expect(screen.queryByText(/copied below/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
+  });
+
+  it('shows a failed resend once, on the question itself, with no screen banner or Reload button', async () => {
+    const again: ChatTurn = { ...failed, requestId: 'r2', status: 'queued', errorCode: undefined };
+    const chat = Object.assign(service([failed]), {
+      retry: jest.fn(async () => again),
+      send: jest.fn(async () => { throw Object.assign(new Error('rejected'), { code: 'CHAT_RATE_LIMITED' }); }),
+    });
+    await render(<PaperProvider settings={{ icon: () => null }}><ChatScreen service={chat} requestConsent={jest.fn(async () => ({ id: 'k' }) as never)} /></PaperProvider>);
+    await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Errors' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Try sending again' }));
+    await waitFor(() => expect(chat.send).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getAllByText('Too many requests right now. Wait a minute, then send again.')).toHaveLength(1));
+    expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try sending again' })).toBeTruthy();
+  });
+
+  it('is offered only on the latest unanswered question', async () => {
+    await open([failed, { ...failed, id: 't2', requestId: 'r3', status: 'complete', answer: 'Full answer', errorCode: undefined }]);
+    await waitFor(() => expect(screen.getByText(/Full answer/)).toBeTruthy());
+    expect(screen.getByText('Too many requests right now. Wait a minute, then send again.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try sending again' })).toBeNull();
   });
 });

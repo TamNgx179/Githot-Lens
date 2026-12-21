@@ -45,7 +45,7 @@ function fixture() {
       availableStorageBytes: () => 5e9,
       createProcessor: (onProgress) => new DocumentProcessor({
         store, session: { ownerId: 'owner-a', isCurrent: () => true }, onProgress,
-        createId: () => `document-${++id}`, now: () => 1000,
+        createId: () => `document-${++id}`, now: () => 1000, wait: async () => {},
         sampleDevice: async () => ({ foreground, totalRamBytes: 8e9, lowMemory: false, batteryPercent: 80, batterySaver: false, thermal: 'none' }),
       }),
     }),
@@ -63,7 +63,7 @@ it('imports picked PDF pages locally and refreshes the document list after compl
   await show(setup.tools, settled);
   await fireEvent.press(screen.getByRole('button', { name: 'Choose files' }));
   await waitFor(() => expect(screen.getByText('Saved')).toBeTruthy());
-  expect(screen.getByText('Saved pages: 2/2')).toBeTruthy();
+  expect(screen.getByText(' · 2/2 pages')).toBeTruthy();
   expect([...setup.saved.values()][0].pages.map((page) => page.text)).toEqual(['Text 1', 'Text 2']);
   expect(setup.release).toHaveBeenCalledTimes(1);
   expect(settled).toHaveBeenCalledTimes(1);
@@ -187,7 +187,7 @@ it('refuses a different re-picked file and keeps the existing document and saved
     resumeDocument={{ documentId: document.id, version: document.version, name: document.name, pagesDone: 1, pageCount: 2 }} /></PaperProvider>);
   await fireEvent.press(screen.getByRole('button', { name: 'Choose original file' }));
   await waitFor(() => expect(screen.getByText('Original file changed or missing. Choose it again.')).toBeTruthy());
-  expect(screen.getByText('Saved pages: 1/2')).toBeTruthy();
+  expect(screen.getByText(' · 1/2 pages')).toBeTruthy();
   expect(setup.saved.get(document.id)).toEqual(document); expect(setup.saved.size).toBe(1);
   expect(setup.extract).not.toHaveBeenCalled(); expect(setup.release).toHaveBeenCalledTimes(1);
 });

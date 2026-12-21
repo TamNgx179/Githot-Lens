@@ -1,5 +1,6 @@
 import { selectDevicePolicy, type DeviceState } from '../services/device-policy';
 import { DocumentImportController, type PickedFile } from '../services/document-import-controller';
+import { importRecovery } from '../services/document-import-controller';
 import { DocumentProcessor, type NativeDocumentSource } from '../services/document-processor';
 import { DocumentError, type DocumentPage } from '../types/document.types';
 import { deferred, documentFixture } from './fixtures';
@@ -102,7 +103,7 @@ describe('document import controller', () => {
     expect(selectDevicePolicy(state).mode).toBe('paused');
     gate.resolve();
     const items = await pending;
-    expect(items[0]).toMatchObject({ status: 'paused', pagesDone: 1, errorCode: 'DEVICE_PAUSED' });
+    expect(items[0]).toMatchObject({ status: 'paused', pagesDone: 1, errorCode: 'DEVICE_HOT' });
     expect(items[1]).toMatchObject({ status: 'waiting' });
   });
 
@@ -110,7 +111,7 @@ describe('document import controller', () => {
     let state: DeviceState = { ...healthy, foreground: false };
     const { controller } = setup({ device: () => state, sources: { other: fakeSource(2, { checksum: 'c'.repeat(64) }) } });
     const [paused] = await controller.importAll([file('a')]);
-    expect(paused).toMatchObject({ status: 'paused', pagesDone: 0 });
+    expect(paused).toMatchObject({ status: 'paused', pagesDone: 0, errorCode: 'APP_BACKGROUND' });
     state = healthy;
     const [resumed] = await controller.resume(file('a'), paused.documentId!);
     expect(resumed).toMatchObject({ status: 'ready', pagesDone: 2, documentId: paused.documentId });
@@ -169,5 +170,16 @@ describe('document import controller', () => {
     expect(items[1].status).toBe('waiting');
     expect(() => controller.snapshot()).not.toThrow();
     await expect(controller.importAll([file('c')])).rejects.toThrow('SESSION_CHANGED');
+  });
+});
+
+describe('import recovery by error code', () => {
+  it('offers retry only where trying again can help', () => {
+    for (const code of ['OCR_TIMEOUT', 'OCR_FAILED', 'EXTRACTION_FAILED', 'DISK_FULL', 'OUT_OF_MEMORY', 'SOME_NEW_CODE', undefined]) expect(importRecovery(code)).toBe('retry');
+    for (const code of ['CANCELLED', 'APP_BACKGROUND', 'DEVICE_PAUSED']) expect(importRecovery(code)).toBe('continue');
+    expect(importRecovery('DEVICE_HOT')).toBe('cool-down');
+    for (const code of ['SOURCE_CHANGED', 'SOURCE_UNAVAILABLE', 'PERMISSION_DENIED', 'SOURCE_UNREADABLE', 'INVALID_URI', 'RESUME_ONE_FILE']) expect(importRecovery(code)).toBe('choose-again');
+    for (const code of ['UNSUPPORTED_TYPE', 'EMPTY_FILE', 'PDF_INVALID', 'IMAGE_INVALID', 'PDF_LOCKED', 'FILE_TOO_LARGE', 'IMAGE_TOO_LARGE',
+      'INVALID_PAGE_COUNT', 'TEXT_TOO_LONG', 'NATIVE_UNAVAILABLE', 'ATTACHMENTS_INVALID', 'DUPLICATE_ATTACHMENT']) expect(importRecovery(code)).toBe('none');
   });
 });
