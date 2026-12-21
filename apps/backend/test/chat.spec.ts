@@ -23,6 +23,8 @@ import type { ChatStreamDto } from '../src/features/chat/dto/chat-stream.dto.js'
 const principal = { userId: 'user-1', sessionId: 'session-1', roles: [], authVersion: 1 } as any;
 const config: AiConfig = {
   provider: 'fake', timeouts: DEFAULT_TIMEOUTS,
+  fallbackProvider: null,
+  groq: { apiKey: '', model: '', baseUrl: '', maxInputChars: 24_000 },
   gemini: { apiKey: '', model: '', embeddingModel: '', baseUrl: '' },
   codex: { authFile: '', model: '', baseUrl: '', tokenUrl: '', clientId: '' },
   budget: readBudgetPolicy({}), redisUrl: '',
@@ -83,6 +85,19 @@ const TOOL: AiToolDefinition = {
 };
 
 describe('chat stream envelope', () => {
+  it('delivers previous turns in order once and rejects a changed payload for the same retry ID', async () => {
+    const { service, provider } = setup(async function* () { throw new AiProviderError('UNAVAILABLE', 'fake', 'offline'); }, { tools: [CALENDAR_DRAFT_TOOL] });
+    const history: ChatStreamDto['history'] = [{ role: 'user', text: 'Họp nhóm ngày mai' }, { role: 'assistant', text: 'Mấy giờ?' }];
+    const input = dto({ history, prompt: '9h, Google' });
+    await collect(service, input);
+    expect(provider.requests[0].messages).toEqual([...history, { role: 'user', text: input.prompt }]);
+    expect(provider.requests[0].instructions).not.toContain(history[0].text);
+    expect(await rejection(collect(service, { ...input, prompt: '10h' }))).toMatchObject({ status: 409 });
+    expect(await rejection(collect(service, { ...input, history: [] }))).toEqual({ status: 409, code: 'REQUEST_CHANGED' });
+    expect(await rejection(collect(service, { ...input, consent: { ...input.consent, disclosureVersion: 'v2' } }))).toMatchObject({ status: 409 });
+    expect(await rejection(service.open({ ...principal, sessionId: 'new' }, input, new AbortController().signal))).toMatchObject({ status: 409 });
+    expect(provider.requests).toHaveLength(1);
+  });
   it('streams accepted → deltas → complete with gap-free sequence and one terminal frame', async () => {
     const { service, provider } = setup();
     const frames = await collect(service);
@@ -147,7 +162,8 @@ describe('chat stream envelope', () => {
 
   it('calendar draft tool is a valid definition whose arguments match the mobile draft fields', async () => {
     expect(() => assertToolDefinitions([CALENDAR_DRAFT_TOOL])).not.toThrow();
-    expect(Object.keys(CALENDAR_DRAFT_TOOL.parameters.properties).sort()).toEqual(['allDay', 'date', 'end', 'endDate', 'start', 'title']);
+    expect(Object.keys(CALENDAR_DRAFT_TOOL.parameters.properties).sort()).toEqual(['allDay', 'date', 'destination', 'end', 'endDate', 'start', 'title']);
+    expect(CALENDAR_DRAFT_TOOL.parameters.properties.destination.enum).toEqual(['google', 'device']);
     expect(toolDateContext(new Date('2026-10-23T18:30:00Z'))).toBe('Hôm nay là Saturday, 2026-10-24 (múi giờ Asia/Ho_Chi_Minh).');
     const plain = setup();
     await collect(plain.service);
@@ -327,6 +343,16 @@ describe('chat RAG orchestration', () => {
     async retrieve(query) { seen.push(query); if (result instanceof Error) throw result; return result; },
   });
   const ragDto = dto({ prompt: 'Ai phụ trách lịch?', rag: { documentId: 'document-1', version: 2 } });
+
+  it('limits a follow-up to new retrieved sources even when the historical answer mentions other chunks', async () => {
+    const { service, provider } = setup(() => reply('[[v9:p1:c1]] [[v2:p', '3:c1]]'), {
+      tools: [CALENDAR_DRAFT_TOOL], retriever: retriever({ status: 'ok', contexts, citationAllowlist: contexts.map(c => c.chunkId) }),
+    });
+    const frames = await collect(service, { ...ragDto, history: [{ role: 'user', text: 'Ai?' }, { role: 'assistant', text: '[[v9:p1:c1]]' }] });
+    expect(provider.requests[0].messages).toHaveLength(3);
+    expect(provider.requests[0].tools).toBeUndefined();
+    expect(frames.at(-1)).toMatchObject({ citations: [{ chunkId: 'v2:p3:c1', page: 3 }], invalidCitations: 1 });
+  });
 
   it('sends fenced sources, offers no tools and returns only allowlisted citations', async () => {
     const seen: unknown[] = [];

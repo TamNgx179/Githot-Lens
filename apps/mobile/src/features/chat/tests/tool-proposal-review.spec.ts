@@ -12,6 +12,12 @@ function host(session: () => string | null = () => 'session-a') {
 }
 
 describe('chat → calendar draft handoff', () => {
+  it.each(['google', 'device'])('keeps an explicit %s destination on the review only', async destination => {
+    const { reviews, review } = host();
+    await review(proposal({ title: 'Họp', date: '2026-10-26', start: '09:00', destination }));
+    expect(reviews[0]).toMatchObject({ requiresConfirmation: true, destination });
+    expect(reviews[0].draft).not.toHaveProperty('destination');
+  });
   it('opens Calendar review with a validated v2 draft and never writes', async () => {
     const { reviews, review } = host();
     await review(proposal({ title: ' Họp đồ án ', date: '2026-10-26', start: '09:00', end: '10:30' }));

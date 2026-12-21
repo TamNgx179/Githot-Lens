@@ -25,6 +25,7 @@ import { nativeFeatureTools } from './native-feature-tools';
 import { createRagJobClient, createTextJobUploader, featureRequests, parseFeatureCapabilities } from './feature-integration';
 import { calendarDocumentEnvelope } from './calendar-document';
 import { cloudUploadBytes } from './cloud-upload-input';
+import { waitForChatDocument } from './prepare-chat-document';
 import { createReportsApi, type ReportFetch } from '../features/reports/api/reports.api';
 
 const sha256 = (text: string) => digestStringAsync(CryptoDigestAlgorithm.SHA256, text);
@@ -41,6 +42,7 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
   const [disclosure, setDisclosure] = useState<Disclosure | null>(null), [demo, setDemo] = useState(false);
   const [showSelectedText, setShowSelectedText] = useState(false);
   const pending = useRef<Disclosure | null>(null);
+  const preparingDocument = useRef<{ controller: AbortController; documentId: string; owner: LocalFeatures } | null>(null);
   const settle = useCallback((accepted: boolean) => { const old = pending.current; pending.current = null; setDisclosure(null); old?.resolve(accepted); }, []);
   const integration = useMemo(() => {
     if (!features) return null;
@@ -63,36 +65,45 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
       return { native, online: { api, runtime, rag, capabilities, upload, network, reports } };
     } catch { return { native, online: null }; }
   }, [features, manager]);
+  const cancelDocumentPreparation = useCallback(() => {
+    const active = preparingDocument.current;
+    if (active) {
+      active.controller.abort(); integration?.online?.rag.cancel(active.documentId); settle(false);
+    }
+  }, [integration, settle]);
   useEffect(() => {
     settle(false); setRagSelection(null); setOpenPage(null); setCalendarReview(null);
-    const stop = features?.onStop(() => { integration?.online?.network.controller.abort(); integration?.online?.rag.reset(); integration?.native.dispose(); settle(false); });
+    const stop = features?.onStop(() => { cancelDocumentPreparation(); integration?.online?.network.controller.abort(); integration?.online?.rag.reset(); integration?.native.dispose(); settle(false); });
     const sub = AppState.addEventListener('change', state => {
-      if (state !== 'active') { settle(false); features?.chat.cancel(); integration?.online?.network.controller.abort(); }
+      if (state !== 'active') { cancelDocumentPreparation(); settle(false); features?.chat.cancel(); integration?.online?.network.controller.abort(); }
       else if (integration?.online) integration.online.network.controller = new AbortController();
     });
-    return () => { settle(false); stop?.(); sub.remove(); integration?.online?.network.controller.abort(); integration?.online?.rag.reset(); integration?.native.dispose(); };
-  }, [features, integration]);
+    return () => { cancelDocumentPreparation(); settle(false); stop?.(); sub.remove(); integration?.online?.network.controller.abort(); integration?.online?.rag.reset(); integration?.native.dispose(); };
+  }, [features, integration, cancelDocumentPreparation]);
   const ask = useCallback((value: Omit<Disclosure, 'resolve'>) => new Promise<boolean>(resolve => {
     if (pending.current || !features?.isCurrent() || AppState.currentState !== 'active') return resolve(false);
     const next = { ...value, resolve }; pending.current = next; setDemo(false); setShowSelectedText(false); setDisclosure(next);
   }), [features]);
   const unavailable = useCallback(() => feedback.show(t('Online feature is not configured or eligible. Local work is still available.', 'Tính năng online chưa được cấu hình hoặc chưa đủ điều kiện. Bạn vẫn dùng được local.'), 'info'), [feedback, t]);
-  const requestConsent = useCallback(async (conversationId: string, turn: ChatTurn, options?: { directTextSend: true }): Promise<ChatConsent | null> => {
+  const requestConsent = useCallback(async (conversationId: string, turn: ChatTurn, _options?: { directTextSend: true }): Promise<ChatConsent | null> => {
     try {
       const online = integration?.online;
       if (!features || !online) { unavailable(); return null; }
       const cap = await online.capabilities();
-      if (!features.isCurrent() || !cap.chat || !cap.provider || cap.provider.blocked || turn.rag && (!cap.ragAnswer || !await online.rag.canAsk(turn.rag.documentId, turn.rag.version))) { unavailable(); return null; }
-      const direct = options?.directTextSend && cap.privateChat && !turn.rag;
-      const accepted = direct ? AppState.currentState === 'active' : await ask({ title: t('Review sending to AI', 'Xem lại trước khi gửi AI'),
-        text: `${cap.provider.id} / ${cap.provider.model}\n${t('Prompt and this conversation’s previous turns will be sent. No calendar event is created automatically.', 'Câu hỏi và các lượt trước trong cuộc trò chuyện này sẽ được gửi. Không tự tạo sự kiện lịch.')}\n${turn.rag ? `${turn.rag.documentId} (v${turn.rag.version})\n` : ''}${turn.prompt}`,
-        demoRequired: !cap.privateChat || !!turn.rag });
-      if (!accepted || !features.isCurrent()) return null;
+      if (!features.isCurrent() || AppState.currentState !== 'active' || !cap.chat || !cap.provider || cap.provider.blocked || turn.rag && (!cap.ragAnswer || !await online.rag.canAsk(turn.rag.documentId, turn.rag.version, turn.rag.pages))) { unavailable(); return null; }
+      // Sending is the explicit action for this exact payload. Never silently label arbitrary
+      // user text/history as public just to bypass the provider's private-data policy.
+      if (!cap.privateChat) {
+        feedback.show(t('This AI connection does not support private messages.', 'Kết nối AI này chưa hỗ trợ nội dung riêng tư.'), 'info');
+        return null;
+      }
+      if (!features.isCurrent() || AppState.currentState !== 'active') return null;
       return { id: randomUUID(), ownerId: features.ownerId, conversationId, requestId: turn.requestId, prompt: turn.prompt,
-        expiresAt: Date.now() + 60_000, ...(turn.rag ? { rag: turn.rag } : {}), disclosureVersion: cap.disclosureVersion,
-        dataClass: !cap.privateChat || turn.rag ? 'demo' : 'private' };
+        expiresAt: Date.now() + 60_000, ...(turn.rag ? { rag: { ...turn.rag, ...(turn.rag.pages ? { pages: [...turn.rag.pages] } : {}) } } : {}),
+        ...(turn.history ? { history: turn.history.map(item => ({ ...item })) } : {}), disclosureVersion: cap.disclosureVersion, providerId: cap.provider.id,
+        dataClass: 'private' };
     } catch { if (features?.isCurrent()) unavailable(); return null; }
-  }, [features, integration, ask, unavailable, t]);
+  }, [features, integration, unavailable, feedback, t]);
   const requestIndexConsent = useCallback(async (content: SelectedContent): Promise<RagIndexConsent | null> => {
     try {
       if (!features || !integration?.online || !(await integration.online.capabilities()).ragIndex) { unavailable(); return null; }
@@ -104,6 +115,41 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
       return { id: randomUUID(), ownerId: features.ownerId, documentId: content.documentId, version: content.version, pages: content.pages.map(page => page.page), expiresAt: Date.now() + 60_000 };
     } catch { if (features?.isCurrent()) unavailable(); return null; }
   }, [features, integration, ask, unavailable, t]);
+  const prepareChatDocument = useCallback(async (selection: ChatRagSelection): Promise<boolean> => {
+    const online = integration?.online;
+    if (!features?.isCurrent() || !online || AppState.currentState !== 'active' || preparingDocument.current) return false;
+    const active = { owner: features, documentId: selection.documentId, controller: new AbortController() };
+    preparingDocument.current = active;
+    const current = () => features.isCurrent() && AppState.currentState === 'active' && preparingDocument.current === active && !active.controller.signal.aborted;
+    try {
+      const cap = await online.capabilities();
+      if (!current()) return false;
+      if (!cap.privateChat || !cap.ragIndex || !cap.ragAnswer || !cap.provider || cap.provider.blocked) { unavailable(); return false; }
+      if (!selection.pages?.length) throw new Error('DOCUMENT_SELECTION_REQUIRED');
+      const pages = [...selection.pages];
+      const content = await features.documents.select(selection.documentId, selection.version, pages);
+      if (!current()) return false;
+      if (await online.rag.canAsk(selection.documentId, selection.version, pages)) return current();
+      const state = await online.rag.state(selection.documentId);
+      const samePages = state.version === selection.version && state.pages?.length === pages.length && pages.every(page => state.pages!.includes(page));
+      if (state.phase !== 'indexing' || !samePages) {
+        const consent = await requestIndexConsent(content);
+        if (!consent || !current()) return false;
+        await online.rag.index(consent);
+      }
+      if (!current()) return false;
+      const ready = await waitForChatDocument(online.rag, selection, active.controller.signal, current);
+      if (!ready || !current()) return false;
+      // Recheck local version/pages after asynchronous processing, before the question is queued.
+      await features.documents.select(selection.documentId, selection.version, pages);
+      return current();
+    } catch {
+      if (current()) feedback.show(t('Could not prepare this document. Your message is kept.', 'Chưa chuẩn bị được tài liệu. Tin nhắn của bạn vẫn được giữ.'), 'error');
+      return false;
+    } finally {
+      if (preparingDocument.current === active) preparingDocument.current = null;
+    }
+  }, [features, integration, requestIndexConsent, unavailable, feedback, t]);
   const requestCalendarDocument = useCallback(async (content: SelectedContent) => {
     if (activeCalendarUpload.current?.owner === features) return;
     try {
@@ -117,7 +163,7 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
       const text = await calendarDocumentEnvelope(content, sha256, cap.provider);
       const accepted = await ask({ title: t('Extract calendar drafts', 'Trích bản nháp lịch'), demoRequired: true,
         calendar: { provider: `${cap.provider.id} / ${cap.provider.model}`, timezone: zone, selectedText: content.text },
-        text: t('Up to 5 events. 1 cloud job. Review before saving.', 'Tối đa 5 sự kiện. 1 lượt cloud. Kiểm tra trước khi lưu.') });
+        text: t('Review the suggested dates and times before saving.', 'Xem lại ngày giờ đề xuất trước khi lưu.') });
       if (!accepted || !features.isCurrent()) return;
       if (appTimezone() !== zone) throw new Error('CALENDAR_TIMEZONE_CHANGED');
       const latest = await features.documents.select(content.documentId, content.version, content.pages.map(p => p.page));
@@ -140,15 +186,11 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
       }
     } catch { if (features?.isCurrent()) feedback.show(t('Cannot send calendar extraction. Your local document is unchanged.', 'Chưa gửi được yêu cầu trích lịch. Tài liệu local vẫn được giữ nguyên.'), 'error'); }
   }, [features, integration, ask, unavailable, t, feedback]);
-  const consentDialog = <KeyboardSafeDialog visible={!!disclosure} busy={false} onClose={() => settle(false)} actionsLayout={disclosure?.calendar ? 'row' : 'adaptive'} actions={<>
+  const consentDialog = <KeyboardSafeDialog visible={!!disclosure} busy={false} onClose={() => settle(false)} actionsLayout="row" actions={<>
     <Button onPress={() => settle(false)}>{t('Cancel', 'Hủy')}</Button>
     <Button mode="contained" accessibilityLabel={t('Agree and send', 'Đồng ý và gửi')} style={{ flexShrink: 1 }} disabled={!!disclosure?.demoRequired && !demo} onPress={() => settle(true)}>{disclosure?.calendar ? t('Send to AI', 'Gửi AI') : t('Agree and send', 'Đồng ý và gửi')}</Button>
   </>}><Text variant="titleLarge" accessibilityRole="header" style={{ fontWeight: '700' }}>{disclosure?.title}</Text>
-    {disclosure?.calendar ? <View style={{ gap: 10, padding: 12, borderRadius: 16, backgroundColor: theme.colors.surfaceVariant }}>
-      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-        <AppIcon name="shield-check-outline" size={18} color={theme.colors.primary} />
-        <Text style={{ flex: 1, fontSize: 13, lineHeight: 19 }}>{t('Send to', 'Gửi tới')} {disclosure.calendar.provider}</Text>
-      </View>
+    {disclosure?.calendar ? <View style={{ gap: 8, padding: 12, borderRadius: 16, backgroundColor: theme.colors.surfaceVariant }}>
       <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
         <AppIcon name="clock-outline" size={18} color={theme.colors.primary} />
         <Text style={{ flex: 1, fontSize: 13, lineHeight: 19 }}>{disclosure.calendar.timezone}</Text>
@@ -163,6 +205,9 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
         <Text style={{ fontWeight: '600', color: theme.colors.primary }}>{showSelectedText ? t('Show less', 'Thu gọn') : t('Read full text', 'Xem toàn bộ')}</Text>
       </Pressable>}
     </View>}
+    {disclosure?.calendar && <Text style={{ fontSize: 12, lineHeight: 18, color: theme.colors.onSurfaceVariant }}>
+      {t('AI processing by', 'Xử lý AI bởi')} {disclosure.calendar.provider.split(' / ')[0]}
+    </Text>}
     {disclosure?.demoRequired && <Pressable accessibilityRole="checkbox" accessibilityLabel={t('All content/history is public or synthetic; no private data', 'Toàn bộ nội dung/lịch sử là công khai hoặc giả lập, không có dữ liệu riêng tư')}
       accessibilityState={{ checked: demo }} onPress={() => setDemo(!demo)} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, minHeight: 48,
         ...(disclosure.calendar ? { padding: 8, borderRadius: 12, borderWidth: 1, borderColor: demo ? theme.colors.primary : theme.colors.outlineVariant } : {}) }}>
@@ -172,7 +217,7 @@ export function useFeatureIntegration(features: LocalFeatures | null) {
         : t('All content/history is public or synthetic; no private data', 'Toàn bộ nội dung/lịch sử là công khai hoặc giả lập, không có dữ liệu riêng tư')}</Text>
     </Pressable>}
   </KeyboardSafeDialog>;
-  return { integration, requestConsent, requestIndexConsent, requestCalendarDocument,
+  return { integration, requestConsent, requestIndexConsent, requestCalendarDocument, prepareChatDocument, cancelDocumentPreparation,
     uploadingCalendarDocumentId: calendarUpload?.owner === features ? calendarUpload?.documentId : undefined,
     ragSelection, setRagSelection, openPage, setOpenPage, calendarReview, setCalendarReview, consentDialog };
 }

@@ -16,6 +16,7 @@ export type AttemptRelease = ((outcome: AttemptOutcome) => void) & { readonly re
 
 interface RequestRecord {
   ownerId: string;
+  fingerprint?: string;
   attempts: number;
   state: 'active' | 'retryable' | 'closed';
   expiresAt: number;
@@ -47,7 +48,7 @@ export class ChatAdmission {
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  admit(ownerId: string, requestId: string): AttemptRelease {
+  admit(ownerId: string, requestId: string, fingerprint?: string): AttemptRelease {
     const now = this.now();
     this.prune(now);
     const key = `${ownerId}\u0000${requestId}`;
@@ -55,6 +56,7 @@ export class ChatAdmission {
     if (record) {
       if (record.state === 'active') throw new ChatAdmissionError(HttpStatus.CONFLICT, 'REQUEST_IN_PROGRESS');
       if (record.state === 'closed') throw new ChatAdmissionError(HttpStatus.CONFLICT, 'REQUEST_REPLAYED');
+      if (record.fingerprint !== fingerprint) throw new ChatAdmissionError(HttpStatus.CONFLICT, 'REQUEST_CHANGED');
       if (record.attempts > CHAT_LIMITS.retriesBeforeData) throw new ChatAdmissionError(HttpStatus.CONFLICT, 'RETRY_LIMIT');
     }
     const window = this.owners.get(ownerId) ?? { active: 0, admissions: [] };
@@ -70,7 +72,7 @@ export class ChatAdmission {
     window.admissions.push(now);
     this.owners.set(ownerId, window);
     const next: RequestRecord = {
-      ownerId, attempts: (record?.attempts ?? 0) + 1, state: 'active',
+      ownerId, fingerprint, attempts: (record?.attempts ?? 0) + 1, state: 'active',
       expiresAt: now + CHAT_LIMITS.replayWindowMs,
     };
     this.requests.set(key, next);

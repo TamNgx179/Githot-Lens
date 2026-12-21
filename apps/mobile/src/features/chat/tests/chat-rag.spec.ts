@@ -45,6 +45,20 @@ describe('chat turns with RAG, citations and tool proposals', () => {
     expect(result.turns[0]).toMatchObject({ status: 'complete', sourceStatus: 'insufficient_sources', answer: '', citations: [] });
   });
 
+  it('binds local filename and selected pages to consent and drops the correct chunk on a forged page', async () => {
+    const selection = { ...rag, name: 'Lịch học.pdf', pages: [1, 3] };
+    const { fixture, conversation, turn, consent } = await prepare(scripted([
+      { type: 'sources', status: 'ok', ...rag, sources },
+      { type: 'delta', text: 'Lịch [[v2:p1:c1]]' },
+      { type: 'complete', citations: [{ ...sources[0], page: 3 }] },
+    ]), selection);
+    selection.pages[0] = 2;
+    expect(turn.rag).toEqual({ ...rag, name: selection.name, pages: [1, 3] });
+    await expect(fixture.service.send(conversation.id, turn.id, consent)).rejects.toThrow('CONSENT_REQUIRED');
+    const result = await fixture.service.send(conversation.id, turn.id, { ...consent, rag: turn.rag });
+    expect(result.turns[0].citations).toEqual([]);
+  });
+
   it('consent must name exactly the selected document version', async () => {
     const { fixture, conversation, turn, consent } = await prepare(scripted([]));
     await expect(fixture.service.send(conversation.id, turn.id, { ...consent, rag: { documentId: 'document-1', version: 3 } })).rejects.toThrow('CONSENT_REQUIRED');
@@ -55,6 +69,16 @@ describe('chat turns with RAG, citations and tool proposals', () => {
   it('plain chat consent cannot carry a document', async () => {
     const { fixture, conversation, turn, consent } = await prepare(scripted([]), null);
     await expect(fixture.service.send(conversation.id, turn.id, { ...consent, rag })).rejects.toThrow('CONSENT_REQUIRED');
+  });
+
+  it('rejects server sources outside the exact page set before displaying the answer', async () => {
+    const selection = { ...rag, pages: [1] };
+    const { fixture, conversation, turn, consent } = await prepare(scripted([
+      { type: 'sources', status: 'ok', ...rag, sources },
+      { type: 'delta', text: 'Unapproved' }, { type: 'complete' },
+    ]), selection);
+    await expect(fixture.service.send(conversation.id, turn.id, consent)).rejects.toThrow('INVALID_STREAM');
+    expect((await fixture.service.read(conversation.id)).turns[0].answer).toBe('');
   });
 
   it.each<[string, ChatStreamEvent[]]>([

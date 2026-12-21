@@ -44,7 +44,7 @@ it('keeps the same report id across a retry after an offline failure', async () 
   expect(api.submit.mock.calls[0][0].clientReportId).toBe(api.submit.mock.calls[1][0].clientReportId);
 });
 
-it('chat shows Report answer only for finished answers and hands over the turn', async () => {
+it('chat offers Report answer from the long-press menu of finished answers only and hands over the turn', async () => {
   const conversation = { id: 'c1', ownerId: 'o', title: 'First', revision: 1, createdAt: 1, updatedAt: 1, turns: [
     { id: 't1', requestId: 'r1', prompt: 'Private question', answer: 'Done answer', status: 'complete', createdAt: 1, model: 'm' },
     { id: 't2', requestId: 'r2', prompt: 'Later', answer: 'Partial', status: 'streaming', createdAt: 2 },
@@ -56,7 +56,11 @@ it('chat shows Report answer only for finished answers and hands over the turn',
   await fireEvent.press(screen.getByRole('button', { name: 'Chat history' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'First' })).toBeTruthy());
   await fireEvent.press(screen.getByRole('button', { name: 'First' }));
-  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Report answer' })).toHaveLength(1));
-  await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Report answer' })); });
+  await waitFor(() => expect(screen.getByText('Done answer')).toBeTruthy());
+  expect(screen.queryByRole('button', { name: 'Report answer' })).toBeNull();
+  await act(async () => { fireEvent(screen.getByText('Partial'), 'longPress'); });
+  expect(screen.queryByRole('menuitem', { name: 'Report answer' })).toBeNull();
+  await act(async () => { fireEvent(screen.getByText('Done answer'), 'longPress'); });
+  await act(async () => { fireEvent.press(screen.getByRole('menuitem', { name: 'Report answer' })); });
   expect(onReport).toHaveBeenCalledWith(expect.objectContaining({ id: 't1', answer: 'Done answer' }));
 });

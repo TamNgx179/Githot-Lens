@@ -13,6 +13,8 @@ it('opens only an immutable confirmation-required review through the public inte
   input.draft.title = 'changed later'; expect(review.draft.title).toBe('Họp nhóm'); expect(openReview).toHaveBeenCalledTimes(1);
 });
 it.each([null, [], {}, { ...request(), version: 2 }, { ...request(), owner: 'forged' },
+  { ...request(), destination: 'google' },
+  { ...request(), version: 2, destination: 'unknown', draft: { ...request().draft, endDate: request().draft.date, allDay: false } },
   { ...request(), requestId: 'bad' }, { ...request(), draft: { ...request().draft, date: '2026-02-30' } },
   { ...request(), draft: { ...request().draft, end: '08:00' } }, { ...request(), draft: { ...request().draft, title: ' ' } },
   { ...request(), draft: { ...request().draft, confirmed: true } }])('rejects malformed external drafts without opening review %#', async input => {

@@ -30,6 +30,9 @@ export type ChatEnvelopeType = ChatEnvelope['type'];
 /** Spec §2 Chat plus RAG limits: rejected, never truncated. */
 export const CHAT_LIMITS = Object.freeze({
   promptChars: 12_000,
+  historyMessages: 12,
+  historyChars: 12_000,
+  historyBytes: 24_000,
   answerChars: 100_000,
   concurrentPerOwner: 1,
   perMinute: 10,

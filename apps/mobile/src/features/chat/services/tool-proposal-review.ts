@@ -28,7 +28,8 @@ export function calendarDraftInput(proposal: ChatToolProposal, requestId: string
   const date = text('date');
   const start = allDay ? '' : text('start');
   const end = allDay ? '' : text('end') || defaultEnd(start);
-  return { version: 2, requestId, draft: { title: text('title'), date, start, end, allDay, endDate: text('endDate') || date } };
+  return { version: 2, requestId, ...(args.destination !== undefined ? { destination: args.destination } : {}),
+    draft: { title: text('title'), date, start, end, allDay, endDate: text('endDate') || date } };
 }
 
 /**

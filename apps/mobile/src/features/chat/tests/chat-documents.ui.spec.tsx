@@ -61,7 +61,7 @@ async function ask(setup: ReturnType<typeof fixture>) {
   await prepareDocument(setup);
   await fireEvent.changeText(screen.getByLabelText('Question'), 'What does the selected page say?');
   await fireEvent.press(screen.getByRole('button', { name: 'Send message' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Open page 2' })).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Open Lecture notes, page 2' })).toBeTruthy());
 }
 
 it('runs checked pages → consented index → queued question → consented chat → original source page', async () => {
@@ -70,7 +70,7 @@ it('runs checked pages → consented index → queued question → consented cha
   expect(setup.sent).toHaveLength(1);
   expect(setup.sent[0]).toMatchObject({ prompt: 'What does the selected page say?', rag: { documentId: setup.document.id, version: 1 }, dataClass: 'demo' });
   expect(setup.sent[0].prompt).not.toContain('Content page');
-  await fireEvent.press(screen.getByRole('button', { name: 'Open page 2' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Open Lecture notes, page 2' }));
   await waitFor(() => expect(screen.getByText('Content page two')).toBeTruthy());
   expect(screen.queryByText('Content page one')).toBeNull();
 });
@@ -88,7 +88,7 @@ it('keeps the unsent chat draft while switching to documents and back', async ()
 it('refuses to open an old citation after the document was corrected', async () => {
   const setup = fixture(); await ask(setup);
   await setup.documents.editPage(setup.document.id, 1, 2, 'Corrected text');
-  await fireEvent.press(screen.getByRole('button', { name: 'Open page 2' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Open Lecture notes, page 2' }));
   await waitFor(() => expect(screen.getByText('Source changed. Choose the document again.')).toBeTruthy());
   expect(screen.queryByText('Corrected text')).toBeNull();
   expect(screen.getByLabelText('Question')).toBeTruthy();

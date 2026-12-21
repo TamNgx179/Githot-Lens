@@ -1,5 +1,5 @@
-import { CHAT_LIMITS, ChatRequestGate, validateConsent, validatePrompt, validateRagSelection } from '../services/chat-policy';
-import type { ChatConsent, ChatRagSelection, ChatSession } from '../types/chat.types';
+import { CHAT_LIMITS, ChatRequestGate, historySnapshot, validateConsent, validateHistory, validatePrompt, validateRagSelection } from '../services/chat-policy';
+import type { ChatConsent, ChatRagSelection, ChatSession, ChatTurn } from '../types/chat.types';
 
 const now = 1000;
 const session: ChatSession = { ownerId: 'owner-a', isCurrent: () => true };
@@ -49,6 +49,9 @@ describe('consent binds one exact request', () => {
 });
 
 describe('document references accepted by chat', () => {
+  it.each([[0], [2, 2], [-1], [], [1.5]])('rejects invalid local page selections %#', (...pages) => {
+    expect(() => validateRagSelection({ ...rag, pages })).toThrow('INVALID_RAG_SELECTION');
+  });
   it.each([
     undefined,
     { documentId: 'a_-12456', version: 1 },
@@ -70,6 +73,29 @@ describe('document references accepted by chat', () => {
     ['unknown version', { ...rag, version: NaN }],
   ])('rejects %s', (_scenario, selection) => {
     expect(() => validateRagSelection(selection)).toThrow('INVALID_RAG_SELECTION');
+  });
+});
+
+describe('consented context window', () => {
+  const turn: ChatTurn = { id: 'id', requestId: 'request', prompt: 'Họp', answer: 'Mấy giờ?', status: 'complete', createdAt: 1 };
+  it('keeps six recent complete pairs in order and limits total bytes independently of characters', () => {
+    const turns = Array.from({ length: 8 }, (_, i) => ({ ...turn, prompt: String(i) }));
+    const history = historySnapshot(turns);
+    expect(history).toHaveLength(12);
+    expect(history[0]).toEqual({ role: 'user', text: '2' });
+    expect(history.at(-2)).toEqual({ role: 'user', text: '7' });
+    expect(historySnapshot([{ ...turn, answer: '中'.repeat(8500) }, turn])).toHaveLength(2);
+    expect(historySnapshot([{ ...turn, answer: 'a'.repeat(12_000) }])).toEqual([]);
+    expect(() => validateHistory([...history, ...history])).toThrow('INVALID_HISTORY');
+    expect(() => validateHistory([{ role: 'assistant', text: 'x' }, { role: 'user', text: 'y' }])).toThrow('INVALID_HISTORY');
+  });
+  it('never crosses document, page, version or plain-chat boundaries and strips old source markers', () => {
+    const selection = { ...rag, pages: [3] };
+    const question: ChatTurn = { ...turn, rag: selection, sourceStatus: 'ok', answer: '9h [[v3:p3:c1]]', citations: [{ chunkId: 'v3:p3:c1', page: 3 }] };
+    expect(historySnapshot([question])).toEqual([]);
+    expect(historySnapshot([question], { ...selection, version: 4 })).toEqual([]);
+    expect(historySnapshot([question], { ...selection, pages: [4] })).toEqual([]);
+    expect(historySnapshot([turn, question], selection)).toEqual([{ role: 'user', text: 'Họp' }, { role: 'assistant', text: '9h' }]);
   });
 });
 
