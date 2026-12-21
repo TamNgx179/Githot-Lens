@@ -1,10 +1,10 @@
 {
-  "reviewedOn": "2026-12-19",
+  "reviewedOn": "2026-12-21",
   "checks": [
     {
       "id": "UI-01-04",
       "status": "blocked",
-      "evidence": "19/12: mobile999logic480UI đạt. Help trên Week6 đã kiểm font130%, EN/sáng và VI/tối, mở rộng/cuộn/Back về Hồ sơ và offline; không clipping nội dung Help. Inbox/Back có bằng chứng tuần8; TalkBack native sau sửa vẫn chưa chạy theo yêu cầu dùng Week6 bình thường. Giữ blocked cho nghiệm thu public accessibility đầy đủ; không còn treo riêng ca Help chữ lớn. Xem docs/store-release.md."
+      "evidence": "21/12: verify exit0, mobile999logic/481UI đạt; targeted Help/policy 9 tests đạt. Thêm đổi ngôn ngữ khi topic đang mở, nhãn/hint đọc bước, icon trang trí và nút policy dọc ở 320dp/font2. Đây là kiểm source/props, chưa nghiệm thu layout/TalkBack Android của revision này; giữ blocked. Bằng chứng Week6/font130% ngày19/12 vẫn là lịch sử, không coi là kiểm lại bản mới. Xem docs/policies/review-2026-12-21.md và docs/store-release.md."
     },
     {
       "id": "DATA-01",
@@ -14,7 +14,7 @@
     {
       "id": "POL-01",
       "status": "blocked",
-      "evidence": "19/12: policy EN/VI dùng chung nguồn app/Markdown, Help offline và trước đăng nhập, support minhtam1792005@gmail.com do chủ dự án cung cấp. Thêm public privacy/deletion HTML qua API, HTTP test không cần session đạt, có Data safety/App access draft. Production GET account-links vẫn trả hai URL null; route mới chưa deploy, chưa xác nhận tiếp nhận yêu cầu xóa, OAuth production/provider authorization hoặc khai báo Console. Giữ blocked; xem docs/policies/store-submission.md."
+      "evidence": "21/12: verify exit0 và probe GET public production exit0, checks links/privacy/deletion đạt, không cần phiên/redirect; thông tin19/12 URL null đã cũ. GET riêng xác nhận public policy còn version2026-12-19, chưa có SDK diagnostics. Policy/Data safety draft2026-12-21 bổ sung ML Kit diagnostics, đồng bộ EN/VI app/Markdown/generated HTML; chưa deploy. Help sửa mô tả link không tồn tại trong màn policy đóng gói; link trong app theo POL-01, Limited Use/Calendar retention, SDK artifact/traffic, hộp thư và hoàn tất xóa thật, OAuth/provider authorization/owner approval/Console còn thiếu. Giữ blocked; xem docs/policies/review-2026-12-21.md."
     },
     {
       "id": "AI-01",

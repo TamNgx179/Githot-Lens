@@ -1,6 +1,6 @@
 # Hồ sơ Google Play và công bố dữ liệu
 
-Trạng thái: **Technical draft, chưa nộp Play Console**. Bản rà ngày 19/12/2026, bản dự kiến 0.1.2/code3. App: Githot Lens, package `com.githotlens.app`. Liên hệ hỗ trợ/riêng tư do chủ dự án cung cấp: **minhtam1792005@gmail.com**. Tên pháp lý/chủ tài khoản, thị trường và cam kết vận hành vẫn do chủ dự án xác nhận trong Console.
+Trạng thái: **Technical draft, chưa nộp Play Console**. Rà bổ sung ngày 21/12/2026 theo source 0.1.3/code4; không phải biên nhận đã kiểm APK đang cài. App: Githot Lens, package `com.githotlens.app`. Liên hệ hỗ trợ/riêng tư do chủ dự án cung cấp: **minhtam1792005@gmail.com**. Tên pháp lý/chủ tài khoản, thị trường và cam kết vận hành vẫn do chủ dự án xác nhận trong Console. [Bảng bằng chứng và mục còn thiếu](review-2026-12-21.md) phân biệt source, HTTP công khai và nghiệm thu thiết bị.
 
 ## Thông tin cửa hàng
 
@@ -26,11 +26,13 @@ EN: Lens extracts text from images/PDFs on Android, lets you review pages, ask q
 | Photos/videos, files/docs | Avatar và nội dung được chọn gửi cloud | Avatar chỉ thumbnail; OCR local tách upload; kiểm payload/provider |
 | Messages/other user content | Câu hỏi/lịch sử gửi chat, đoạn trả lời báo cáo | AI hoặc xử lý báo cáo; chat stateless không đồng nghĩa provider không giữ |
 | Calendar | Tiêu đề, giờ, địa điểm/cache lịch chọn, thao tác ghi | Google sync qua backend; native không mirror toàn lịch; không AI mặc định |
-| App activity | Yêu cầu job, quota, report, tương tác cần vận hành | Metadata tối thiểu; không analytics/quảng cáo mặc định |
-| Device or other IDs | Installation ID và FCM token gắn owner/session | Gửi thông báo người dùng bật; không mã quảng cáo |
-| Diagnostics | Metadata lỗi/health/audit đã lọc | Không raw prompt/token; xác minh config log/backup môi trường thật |
+| App activity | Yêu cầu job, quota, report; sự kiện sử dụng tính năng của SDK cần xét riêng | Không có analytics sản phẩm/quảng cáo riêng trong manifest npm đã rà; không suy SDK không thu thập usage analytics |
+| Device or other IDs | Installation ID, FCM token gắn owner/session; mã cài đặt của ML Kit cần đối chiếu bản SDK | Push người dùng bật và chẩn đoán SDK; không mã quảng cáo; mã cài đặt không tự là dữ liệu vô danh |
+| Diagnostics | Metadata lỗi/health/audit của Lens; metadata thiết bị/app, hiệu năng và sự kiện ML Kit | Không raw prompt/token trong log Lens; kiểm SDK/transitive dependencies và traffic của APK thật, không suy OCR offline nghĩa là không có telemetry |
 
 Khai báo encryption in transit, deletion request, optional/required và ephemeral chỉ sau đối chiếu triển khai. Không chọn “không thu thập” cho toàn app. Nguồn: [Data safety](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en), [User Data](https://support.google.com/googleplay/android-developer/answer/10144311?hl=en).
+
+Source native đóng gói `com.google.mlkit:text-recognition:16.0.1`. [ML Kit disclosure](https://developers.google.com/ml-kit/android-data-disclosure) liệt kê metadata/installation IDs/performance và usage diagnostics; tài liệu chỉ mô tả phiên bản SDK mới nhất nên chưa chứng minh payload của 16.0.1. [Firebase disclosure](https://firebase.google.com/docs/android/play-data-disclosure) cũng cần đối chiếu đúng phiên bản và cấu hình FCM/Firebase Installations thực đóng gói. Bản nháp policy đã bổ sung mục chẩn đoán SDK; vẫn cần kiểm dependency graph/traffic và chủ dự án duyệt trước công bố.
 
 ## Người duyệt và App access
 
@@ -58,6 +60,8 @@ Khai báo encryption in transit, deletion request, optional/required và ephemer
 Người dùng gửi yêu cầu tới minhtam1792005@gmail.com, ghi “Githot Lens – yêu cầu xóa tài khoản” và email của tài khoản cần xóa; không gửi mật khẩu/token/khóa. Nhóm cần xác minh quyền sở hữu phù hợp trước khi xóa để tránh xóa nhầm. Luồng trong app vẫn chỉ yêu cầu phiên hợp lệ và xác nhận, không thêm mật khẩu/email confirmation vào app.
 
 Trang web công khai phải nêu tên app, cách yêu cầu, phạm vi xóa, dữ liệu giữ lại và liên hệ. Chưa được ghi Published cho đến khi kiểm URL HTTPS thật không đăng nhập và hộp thư có người tiếp nhận. Email đơn lẻ trong tài liệu không thay URL xóa mà Play yêu cầu. [Yêu cầu xóa](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en).
+
+Kiểm GET ngày 21/12/2026: [Privacy](https://api.lens.githot.io.vn/v1/public/privacy), [xóa ngoài app](https://api.lens.githot.io.vn/v1/public/account-deletion) và `GET /v1/auth/account-links` đạt probe HTTP, không cần phiên và không redirect. Đây là bằng chứng URL hiện truy cập được; chưa chứng minh nhận/xử lý email hay bản policy mới trên nhánh này đã được deploy. Trong app, Privacy/Terms là nội dung đóng gói, không có nút mở các URL này; Help đã sửa hướng dẫn tương ứng. Yêu cầu link trong app của POL-01 còn cần quyết định sản phẩm/kiểm riêng, không tự thêm nút trái với hành vi màn Policy hiện có.
 
 ## Các mục không thể kết luận chỉ bằng build
 

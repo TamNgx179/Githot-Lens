@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { evaluate, parseCsv, validateManifest, main } from '../evaluate.mjs';
 const manifest = () => ({ schemaVersion: 1, dataClass: 'synthetic', cases: [
   { id: 'ocr-01', scenario: 'Vietnamese OCR', input: 'Synthetic page', expected: 'Correct accents', sourcePage: 1 },
@@ -58,4 +62,53 @@ test('runs the repository template with portable positional arguments and explic
   const report=main([cases,observations]);
   assert.equal(report.observations,0);assert.equal(report.complete,false);assert.equal(report.plannedCases,10);
   assert.deepEqual(main(['--manifest',cases,'--results',observations]),report);
+});
+
+test('replaces even valid identifying case IDs with ordinal aliases while keeping the correct counts', () => {
+  const m = manifest();
+  m.cases[0].id = 'Synthetic-Person-Sentinel';
+  m.cases[1].id = '0900000000';
+  const report = evaluate(m, [result({ caseId: m.cases[0].id, runId: 'Private-Run-Sentinel' })]);
+  assert.equal(report.schemaVersion, 2);
+  assert.deepEqual(report.cases, [
+    { caseId: 'case-00001', observations: 1, passed: 1, failed: 0, blocked: 0, missing: false },
+    { caseId: 'case-00002', observations: 0, passed: 0, failed: 0, blocked: 0, missing: true },
+  ]);
+  const output = JSON.stringify(report);
+  for (const value of [m.cases[0].id, m.cases[1].id, 'Private-Run-Sentinel']) assert.equal(output.includes(value), false);
+});
+
+test('CLI stdout and stderr exclude identifying text and paths for JSON/CSV success and rejection', t => {
+  // Deliberately synthetic sentinels, never real credentials or user documents.
+  const dir = mkdtempSync(join(tmpdir(), 'lens-Private-Path-Sentinel-'));
+  const manifestPath = join(dir, 'cases.json'), resultsPath = join(dir, 'results.json');
+  const csvPath = join(dir, 'results.csv');
+  t.after(() => {
+    for (const path of [manifestPath, resultsPath, csvPath]) {
+      try { unlinkSync(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    rmdirSync(dir);
+  });
+  const m = manifest(); m.cases[0].id = 'Private-Case-Sentinel';
+  m.cases[0].input = 'private@example.invalid'; m.cases[0].expected = 'Private-Expected-Sentinel';
+  writeFileSync(manifestPath, JSON.stringify(m));
+  const cli = fileURLToPath(new URL('../evaluate.mjs', import.meta.url));
+  const run = (path, expectedStatus) => {
+    const child = spawnSync(process.execPath, [cli, manifestPath, path], { encoding: 'utf8', windowsHide: true });
+    assert.equal(child.error, undefined); assert.equal(child.status, expectedStatus);
+    const output = child.stdout + child.stderr;
+    for (const value of ['Private-Path-Sentinel', 'Private-Case-Sentinel', 'Private-Run-Sentinel',
+      'Private-Expected-Sentinel', 'private@example.invalid', 'Private-Note-Sentinel']) assert.equal(output.includes(value), false);
+    if (expectedStatus === 0) assert.equal(JSON.parse(child.stdout).cases[0].observations, 1);
+    else { assert.equal(child.stdout, ''); assert.match(child.stderr, /^Evaluation rejected:/); }
+  };
+  writeFileSync(resultsPath, JSON.stringify([result({ caseId: m.cases[0].id, runId: 'Private-Run-Sentinel' })]));
+  run(resultsPath, 0);
+  writeFileSync(csvPath, `caseId,runId,status\n${m.cases[0].id},Private-Run-Sentinel,passed\n`);
+  run(csvPath, 0);
+  writeFileSync(resultsPath, JSON.stringify([result({ note: 'Private-Note-Sentinel' })]));
+  run(resultsPath, 1);
+  writeFileSync(resultsPath, '{"Private-Note-Sentinel":'); run(resultsPath, 1);
+  writeFileSync(csvPath, 'caseId,runId,status\n"Private-Note-Sentinel'); run(csvPath, 1);
+  run(join(dir, 'Private-Note-Sentinel-missing.json'), 1);
 });

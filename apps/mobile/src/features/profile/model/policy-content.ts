@@ -1,5 +1,5 @@
 export const supportEmail = 'minhtam1792005@gmail.com';
-export const policyVersion = '2026-12-19';
+export const policyVersion = '2026-12-21';
 export type PolicySection = { title: readonly [string, string]; body: readonly [string, string] };
 export const policySections: Record<'privacy' | 'terms', readonly PolicySection[]> = {
   privacy: [
@@ -12,6 +12,9 @@ export const policySections: Record<'privacy' | 'terms', readonly PolicySection[
     { title: ['Calendars and alerts', 'Lịch và thông báo'], body: [
       'Google Calendar authorization is separate from sign-in. Selected calendar data is processed by the server for sync and confirmed changes; credentials are encrypted. Device calendars use Android permissions. Calendar data is not sent to AI by default. FCM uses an installation token for enabled notifications. No ads or advertising identifiers are used.',
       'Cấp quyền Google Calendar tách khỏi đăng nhập. Dữ liệu lịch đã chọn được server xử lý để đồng bộ và ghi thay đổi đã xác nhận; thông tin cấp quyền được mã hóa. Lịch máy dùng quyền Android. Dữ liệu lịch không gửi AI theo mặc định. FCM dùng token cài đặt cho thông báo đã bật. Không có quảng cáo hoặc mã định danh quảng cáo.'] },
+    { title: ['SDK diagnostics', 'Chẩn đoán của SDK'], body: [
+      'OCR recognition runs on your device. Separately, the ML Kit SDK may send device and app information, installation identifiers, performance metrics and diagnostic events to Google. On-device OCR does not mean that the SDK sends no diagnostic data. Notification services also process installation identifiers for push delivery. These technical identifiers are not treated as anonymous data.',
+      'Nhận dạng OCR chạy trên máy. Riêng SDK ML Kit có thể gửi thông tin thiết bị và ứng dụng, mã định danh cài đặt, số đo hiệu năng và sự kiện chẩn đoán tới Google. OCR trên máy không đồng nghĩa SDK không gửi dữ liệu chẩn đoán. Dịch vụ thông báo cũng xử lý mã định danh cài đặt để gửi push. Các mã kỹ thuật này không được coi là dữ liệu vô danh.'] },
     { title: ['Retention and deletion', 'Lưu giữ và xóa'], body: [
       'Local content remains until deleted. Cloud input/checkpoints are cleaned at completion and no later than the configured 24-hour intake limit; results expire after 24 hours and no later than 48 hours from acceptance. Minimal job metadata may remain 30 days. AI reports are retained up to 90 days; metadata-only admin audits up to 400 days. Provider retention follows its terms. Delete account in Profile to revoke Lens access and request associated cleanup. Google/device events and exported files remain. Cleanup can be delayed by outages and is not an instant deletion promise for provider logs or backups.',
       'Nội dung local được giữ đến khi xóa. Input/checkpoint cloud được dọn khi kết thúc và không quá giới hạn nhận 24 giờ đã cấu hình; kết quả hết hạn sau 24 giờ và không quá 48 giờ từ khi tiếp nhận. Metadata job tối thiểu có thể giữ 30 ngày. Báo cáo AI giữ tối đa 90 ngày; audit admin chỉ metadata tối đa 400 ngày. Nhà cung cấp có thời hạn riêng. Xóa tài khoản trong Hồ sơ để thu hồi truy cập Lens và yêu cầu dọn dữ liệu liên quan. Sự kiện Google/lịch máy và tệp đã xuất vẫn còn. Sự cố có thể làm dọn chậm, không cam kết xóa tức thì log hoặc backup của nhà cung cấp.'] },
