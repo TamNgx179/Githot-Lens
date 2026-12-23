@@ -133,6 +133,11 @@ test('apk checks the hash, only moves forward and keeps three versions', { skip:
     assert.equal(statSync(join(folder, latest())).mode & 0o777, 0o644, 'the web server must be able to read it');
     assert.equal(publish('0.1.5-code6').status, 0, 'a repeated run is harmless');
 
+    const link = join(folder, 'latest.apk'), rollBack = () => { rmSync(link); symlinkSync('Githot-Lens-0.1.4-code5.apk', link); };
+    rollBack(); assert.equal(publish('0.1.5-code6', 'rebuilt').status, 65, 'a published versionCode never gets another file');
+    assert.deepEqual([latest(), readFileSync(join(folder, 'Githot-Lens-0.1.5-code6.apk'), 'utf8')], ['Githot-Lens-0.1.4-code5.apk', '0.1.5-code6']);
+    assert.equal(publish('0.1.5-code6').status, 0, 'the same file can be linked again'); assert.equal(latest(), 'Githot-Lens-0.1.5-code6.apk');
+
     for (const version of ['0.1.6-code9', '0.2.0-code10']) assert.equal(publish(version).status, 0);
     assert.deepEqual(readdirSync(folder).sort(), ['Githot-Lens-0.1.5-code6.apk', 'Githot-Lens-0.1.6-code9.apk', 'Githot-Lens-0.2.0-code10.apk', 'latest.apk', 'notes.txt']);
   } finally { s.cleanup(); }

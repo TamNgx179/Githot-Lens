@@ -56,6 +56,11 @@ jobs:
         if: vars.LENS_APK_RELEASE == 'true'
         with:
           ref: ${{ steps.server.outputs.commit }}
+          fetch-depth: 0
+      # Commit do VPS báo về sẽ được build với khóa ký: chỉ nhận commit đã vào main.
+      - name: Deployed commit must be on main
+        if: vars.LENS_APK_RELEASE == 'true'
+        run: git merge-base --is-ancestor HEAD origin/main || { echo "Commit trên server không thuộc main"; exit 1; }
       - name: Compare versionCode
         id: compare
         if: vars.LENS_APK_RELEASE == 'true'

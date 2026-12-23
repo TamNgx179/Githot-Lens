@@ -93,6 +93,10 @@ case "$verb" in
     head -c "$((APK_MAX_BYTES + 1))" > "$incoming"
     [ "$(stat -c %s "$incoming")" -le "$APK_MAX_BYTES" ] || { echo "ci-deploy: APK is too large" >&2; exit 65; }
     echo "$sum  $incoming" | sha256sum -c --status - || { echo "ci-deploy: APK hash does not match" >&2; exit 65; }
+    # After a manual rollback the file may still be here: point back to it, never replace it.
+    if [ -e "$DOWNLOAD/$file" ] && ! echo "$sum  $DOWNLOAD/$file" | sha256sum -c --status -; then
+      echo "ci-deploy: a different $file was already published; raise versionCode" >&2; exit 65
+    fi
     chmod 644 "$incoming"
     mv -f "$incoming" "$DOWNLOAD/$file"
     # Replaced in one step: a download never sees a missing or half-written file.
