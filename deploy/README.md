@@ -93,7 +93,7 @@ command="/srv/githot-lens/bin/ci-deploy",restrict ssh-ed25519 AAAA... githot-len
 ```
 
 Key chỉ chạy được `repo <sha>` (nhận `git archive` qua stdin, thay cây code nguyên khối), `login <actor>` (token GHCR qua
-stdin), `deploy <image của repo này đúng sha của cây code>`, `logout`. Không shell, không port forwarding; lộ secret cũng
+stdin), `deploy <image của repo này đúng sha của cây code>`, `logout`, `apk-current` và `apk` (mục APK dưới đây). Không shell, không port forwarding; lộ secret cũng
 không chạy được lệnh tùy ý hay image lạ.
 
 Chủ repo cấu hình (chỉ owner/admin làm được):
@@ -107,6 +107,29 @@ Chủ repo cấu hình (chỉ owner/admin làm được):
 | Variable | `LENS_PUBLIC_URL` | Vd `https://api.lens.githot.io.vn` cho smoke test |
 
 Nếu image GHCR để private, token của job deploy (packages: read) được truyền qua stdin để VPS pull rồi `docker logout`.
+
+### APK: tự build và đổi link tải
+
+Workflow **Android APK** (`.github/workflows/android-apk.yml`) chạy sau mỗi lần deploy backend thành công. Nó hỏi VPS commit đang chạy và APK đang ở link tải. Chỉ khi `versionCode` trong `apps/mobile/src/features/updates/android-build.json` của commit đó lớn hơn, nó mới build, ký, kiểm (manifest, 16 KB, phiên bản, đúng khóa upload), gửi lên VPS rồi tải lại từ link công khai để đối chiếu SHA-256. Không tăng `versionCode` thì không build.
+
+Bật một lần:
+
+1. VPS, bằng root: `chown githot:githot /srv/githot-lens-download`.
+2. VPS, bằng user deploy, từ cây code đã có lệnh `apk`: `install -m 700 deploy/ci-deploy.sh /srv/githot-lens/bin/ci-deploy`.
+3. GitHub → Settings → Environments → tạo `android-release`, *Deployment branches and tags* chỉ cho `main`, rồi thêm:
+
+   | Loại | Tên | Giá trị |
+   | --- | --- | --- |
+   | Secret | `LENS_UPLOAD_KEYSTORE_BASE64` | File khóa upload mã hóa base64 |
+   | Secret | `LENS_UPLOAD_STORE_PASSWORD`, `LENS_UPLOAD_KEY_ALIAS`, `LENS_UPLOAD_KEY_PASSWORD` | Như cấu hình build trên máy |
+   | Secret | `GOOGLE_SERVICES_JSON` | Toàn bộ nội dung `google-services.json` |
+   | Variable | `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` | Web client ID (công khai) |
+
+4. Environment `production`: thêm variable `LENS_APK_RELEASE` = `true`. Chưa có biến này thì workflow không làm gì.
+
+VPS chỉ nhận file đúng SHA-256 và `versionCode` lớn hơn bản đang phục vụ, đổi `latest.apk` trong một bước và giữ 3 bản gần nhất. Bản mới lỗi thì sửa rồi tăng `versionCode`: máy đã cài bản mới không cài lùi được. Để người mới tải bản cũ trong lúc chờ, trỏ lại link bằng tay: `ln -sfn <file cũ>.apk latest.apk`; lần deploy sau workflow sẽ đăng lại bản mới trừ khi tắt `LENS_APK_RELEASE`. Ai sửa được code trên `main` đều có thể dùng khóa ký qua workflow.
+
+PR sửa phần build Android chạy build thử bằng khóa tạm, không đọc secret và không đăng.
 
 ### Quay về bản trước (tuần 5)
 
@@ -190,5 +213,5 @@ tạm thời (chỉ với request có consent). Theo dõi lượt dùng: `node s
 
 - Sửa policy: cập nhật cả `deploy/site/*.html` và `apps/mobile/src/features/profile/model/policy-content.ts`, rồi chạy `node --experimental-strip-types scripts/quality/policy-docs.mjs --write`. Màu trong `style.css` lấy từ `apps/mobile/src/shared/preferences/palette.ts`.
 - Đăng trang (quản trị máy): `scp deploy/site/* root@<vps>:/srv/githot-lens-web/`. Không cần reload Caddy. Thư mục này công khai, không đặt file khác vào.
-- `/download` trả `/srv/githot-lens-download/latest.apk`. Bản mới: tăng `versionCode`, ký cùng khóa, chép APK vào thư mục, đối chiếu SHA-256 rồi `ln -sfn <file>.apk latest.apk`. Không đặt AAB hoặc khóa ký vào đây.
+- `/download` trả `/srv/githot-lens-download/latest.apk`. CD tự cập nhật, xem [APK](#apk-tự-build-và-đổi-link-tải). Làm tay: tăng `versionCode`, ký cùng khóa, chép APK vào thư mục, đối chiếu SHA-256 rồi `ln -sfn <file>.apk latest.apk`. Không đặt AAB hoặc khóa ký vào đây.
 - Cấu hình Caddy nằm ở repo hạ tầng của máy, không nằm trong repo này.
