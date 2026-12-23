@@ -9,7 +9,8 @@ type Authenticated = { user: Principal };
 export class ZaloBotController {
   constructor(private readonly bot: ZaloBotService) {}
   @Get('status') status(@Req() r: Authenticated) { return this.bot.status(r.user.userId); }
-  @Post('link-codes') createCode(@Req() r: Authenticated, @Body() body: unknown) { return this.bot.createCode(r.user.userId, body); }
+  @Post('link/preview') @HttpCode(200) preview(@Req() r: Authenticated, @Body() body: unknown) { return this.bot.previewLink(r.user.userId, body); }
+  @Post('link') @HttpCode(204) link(@Req() r: Authenticated, @Body() body: unknown) { return this.bot.link(r.user.userId, body); }
   @Delete('link') @HttpCode(204) unlink(@Req() r: Authenticated) { return this.bot.unlink(r.user.userId); }
   @Get('drafts') drafts(@Req() r: Authenticated) { return this.bot.listDrafts(r.user.userId); }
   @Delete('drafts/:id') @HttpCode(204) deleteDraft(@Req() r: Authenticated, @Param('id') id: string) { return this.bot.deleteDraft(r.user.userId, id); }

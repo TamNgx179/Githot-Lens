@@ -4,7 +4,7 @@ import { Test } from '@nestjs/testing';
 import type { DynamicModule, INestApplication } from '@nestjs/common';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import request from 'supertest';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/configure-app.js';
 import { Configuration } from '../src/infrastructure/config/configuration.module.js';
@@ -15,6 +15,7 @@ import { AiProviderError } from '../src/features/ai/ai-provider.error.js';
 import type { AiRequest } from '../src/features/ai/ai.types.js';
 import { CalendarConfig } from '../src/features/calendar/calendar.config.js';
 import { CalendarService } from '../src/features/calendar/calendar.service.js';
+import { CalendarDispatch } from '../src/features/calendar/calendar.dispatch.js';
 import { CalendarQuota } from '../src/features/calendar/calendar.quota.js';
 import { CalendarWorkerRuntime } from '../src/features/calendar/calendar.worker.js';
 import { CalendarWebhook } from '../src/features/calendar/calendar.webhook.js';
@@ -27,7 +28,8 @@ import { ZaloBotStore } from '../src/features/zalo-bot/zalo-bot.store.js';
 import { PUSH_DELIVERY } from '../src/features/notifications/adapters/push-delivery.js';
 import { ZaloDraftPushDispatcher } from '../src/features/zalo-bot/zalo-draft-push.dispatcher.js';
 import { ZaloBotPoller } from '../src/features/zalo-bot/zalo-bot.poller.js';
-import { describeShape, possibleCodes, stripCommand, stripMention, wholeCode } from '../src/features/zalo-bot/zalo-bot.text.js';
+import { ZALO_LINK_PAGE } from '../src/features/zalo-bot/zalo-link.page.js';
+import { describeShape, findEmails, stripCommand, stripMention, withoutEmails } from '../src/features/zalo-bot/zalo-bot.text.js';
 import { ZaloBotTransport, type ZaloDelivery, type ZaloPoll } from '../src/features/zalo-bot/zalo-bot.transport.js';
 
 const TOKEN = 'synthetic-bot-token-0001', SECRET = 'synthetic-webhook-secret-000000000001', BOT_URL = 'https://zalo.example.invalid/bot';
@@ -72,8 +74,10 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
     throw new Error('Zalo events did not settle');
   };
   const say = async (zaloId: string, text: string | null, over: any = {}) => { const from = sent.length; await hook(update(zaloId, text, over)).expect(200); await drain(); return sent.slice(from).map(item => item.text); };
-  const issue = async (who: any) => (await api(who, 'post', 'link-codes').send({ consent: true, disclosureVersion: 1 }).expect(201)).body.code as string;
-  const link = async (who: any, zaloId = `z-${randomUUID()}`) => { await say(zaloId, await issue(who)); expect(await say(zaloId, 'OK')).toEqual([REPLY.linked]); return zaloId; };
+  const accept = { consent: true, disclosureVersion: 2 };
+  /** Writes to the bot as an unlinked person and returns the one-time ticket from its answer. */
+  const ticketFor = async (zaloId: string) => { const [text] = await say(zaloId, 'hi'); expect(text).toContain(`${ZALO_LINK_PAGE}#`); return text.split('#')[1]; };
+  const link = async (who: any, zaloId = `z-${randomUUID()}`) => { const ticket = await ticketFor(zaloId); await api(who, 'post', 'link').send({ ticket, ...accept }).expect(204); await drain(); expect(sent.at(-1)!.text).toBe(REPLY.linked('z***@example.invalid')); return zaloId; };
   const due = () => store.events.updateMany({ state: 'pending' }, { $set: { dueAt: new Date(0) } });
 
   beforeAll(async () => {
@@ -94,7 +98,7 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
   });
   beforeEach(async () => {
     Object.assign(config, enabled); names = ['Bot Lịch Lens']; webhook = false; polls = []; script = calls(meeting); delivery = []; sent.length = aiRequests.length = 0; await runtime.authRateLimitStore.resetAll();
-    for (const collection of [store.links, store.codes, store.events, store.payloads, store.drafts, store.limits]) await (collection as any).deleteMany({});
+    for (const collection of [store.links, store.tickets, store.events, store.payloads, store.drafts, store.limits]) await (collection as any).deleteMany({});
   });
   afterEach(async () => { await worker?.stop(); worker = undefined; });
   afterAll(async () => { spies.forEach(spy => spy.mockRestore()); jest.restoreAllMocks(); delete process.env.CHAT_PRIVATE_DATA_PROVIDERS; delete process.env.LENS_CHAT_ENABLED; await app?.close(); await mongo?.stop(); });
@@ -122,54 +126,41 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
       Object.assign(config, enabled, change);
       await hook(update(zaloId, SENTENCE)).expect(404);
       expect((await api(who, 'get', 'status').expect(200)).body).toMatchObject({ available: false, botUrl: null });
-      expect((await api(who, 'post', 'link-codes').send({ consent: true, disclosureVersion: 1 }).expect(503)).body).toEqual({ code: 'ZALO_DISABLED' });
+      expect((await api(who, 'post', 'link').send({ ticket: 'a'.repeat(32), consent: true, disclosureVersion: 2 }).expect(503)).body).toEqual({ code: 'ZALO_DISABLED' });
     }
     await api(who, 'delete', 'link').expect(204); expect(await store.links.countDocuments()).toBe(0);
   });
-  it('requires a session and consent, and stores only a keyed hash of the code', async () => {
-    await request(server()).get('/v1/zalo-bot/status').expect(401);
-    const who = await account();
-    for (const body of [{}, { consent: false, disclosureVersion: 1 }, { consent: true, disclosureVersion: 2 }]) expect((await api(who, 'post', 'link-codes').send(body).expect(400)).body.code).toBe('ZALO_CONSENT_REQUIRED');
-    const first = await issue(who), second = await issue(who);
-    expect(first).toMatch(/^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/); expect(await store.codes.countDocuments()).toBe(1);
-    expect(JSON.stringify(await store.codes.find().toArray())).not.toContain(second.replace('-', ''));
-    expect(await say('z-old', first)).toEqual([REPLY.wrongCode]); expect((await say('z-new', second.toLowerCase()))[0]).toContain('z***@example.invalid');
-  });
-  it('links only after OK from the same Zalo account, then refuses more codes', async () => {
-    const who = await account(), code = await issue(who);
-    expect((await say('z-a', code))[0]).toContain('Chỉ trả lời OK'); expect(await store.links.countDocuments()).toBe(0);
-    expect(await say('z-b', 'OK')).toEqual([REPLY.howToLink]); expect(await say('z-b', code)).toEqual([REPLY.wrongCode]);
-    expect(await say('z-a', 'ok.')).toEqual([REPLY.linked]);
+  it('sends a one-time link and connects only after consent in the app', async () => {
+    await request(server()).get('/v1/zalo-bot/status').expect(401); await request(server()).post('/v1/zalo-bot/link').send({}).expect(401);
+    const who = await account(), first = await ticketFor('z-a'), ticket = await ticketFor('z-a');
+    expect(ticket).toMatch(/^[a-f0-9]{32}$/); expect(await store.tickets.countDocuments()).toBe(1); expect(JSON.stringify(await store.tickets.find().toArray())).not.toContain(ticket);
+    for (const body of [{}, { consent: false, disclosureVersion: 2 }, { consent: true, disclosureVersion: 1 }]) expect((await api(who, 'post', 'link').send({ ticket, ...body }).expect(400)).body.code).toBe('ZALO_CONSENT_REQUIRED');
+    for (const bad of [first, 'nope', { $ne: '' }, undefined]) expect((await api(who, 'post', 'link').send({ ticket: bad, ...accept }).expect(404)).body.code).toBe('ZALO_LINK_EXPIRED');
+    expect((await api(who, 'post', 'link/preview').send({ ticket }).expect(200)).body).toEqual({ displayName: 'Synthetic Name' }); expect(await store.links.countDocuments()).toBe(0);
+    await api(who, 'post', 'link').send({ ticket, ...accept }).expect(204); await drain(); expect(sent.at(-1)).toEqual({ chatId: 'chat-z-a', text: REPLY.linked('z***@example.invalid') });
     expect((await api(who, 'get', 'status').expect(200)).body).toMatchObject({ available: true, botUrl: BOT_URL, link: { displayName: 'Synthetic Name' }, pendingDrafts: 0 });
-    expect((await api(who, 'post', 'link-codes').send({ consent: true, disclosureVersion: 1 }).expect(409)).body.code).toBe('ZALO_ALREADY_LINKED');
-    expect(await say('z-c', code)).toEqual([REPLY.wrongCode]);
-    const other = await account(), otherCode = await issue(other);
-    expect(await say('z-a', otherCode)).toEqual([REPLY.alreadyLinked]); expect((await store.links.findOne({ zaloId: 'z-a' }))!._id).not.toBe(other.user?.id);
-    expect(await store.links.countDocuments()).toBe(1);
+    const late = await account(); expect((await api(late, 'post', 'link').send({ ticket, ...accept }).expect(404)).body.code).toBe('ZALO_LINK_EXPIRED');
+    const extra = await ticketFor('z-b'); expect((await api(who, 'post', 'link/preview').send({ ticket: extra }).expect(409)).body.code).toBe('ZALO_ALREADY_LINKED');
   });
-  it('lets the person decline a link request', async () => {
-    const code = await issue(await account()); await say('z-a', code);
-    expect(await say('z-a', 'HỦY')).toEqual([REPLY.linkCancelled]); expect(await say('z-a', 'OK')).toEqual([REPLY.howToLink]);
+  it('refuses an expired link and stops guessing', async () => {
+    const who = await account(), ticket = await ticketFor('z-a'); await store.tickets.updateMany({}, { $set: { expiresAt: new Date(Date.now() - 1) } });
+    await api(who, 'post', 'link').send({ ticket, ...accept }).expect(404); await store.limits.updateMany({ _id: /^ticket:/ }, { $set: { count: 30 } });
+    const next = await ticketFor('z-a'); expect((await api(who, 'post', 'link').send({ ticket: next, ...accept }).expect(429)).body.code).toBe('ZALO_RATE_LIMITED'); expect(await store.links.countDocuments()).toBe(0);
   });
-  it('gives the same answer for wrong and expired codes and locks after five', async () => {
-    const code = await issue(await account()); await store.codes.updateMany({}, { $set: { expiresAt: new Date(Date.now() - 1) } });
-    expect(await say('z-a', code)).toEqual([REPLY.wrongCode]);
-    for (let i = 1; i < ZALO_LIMITS.wrongCodesPerHour; i++) expect(await say('z-a', 'ABCD-2345')).toEqual([REPLY.wrongCode]);
-    const valid = await issue(await account());
-    expect(await say('z-a', valid)).toEqual([REPLY.tooManyCodes]); expect(await say('z-a', valid)).toEqual([]); expect(await store.links.countDocuments()).toBe(0);
+  it('keeps links one-to-one when two accounts use one link or one account uses two', async () => {
+    const [a, b] = [await account(), await account()], ticket = await ticketFor('z-a');
+    const race = await Promise.all([a, b].map(who => api(who, 'post', 'link').send({ ticket, ...accept }))); expect(race.map(item => item.status).sort()).toEqual([204, 404]); await drain();
+    const c = await account(), two = [await ticketFor('z-c'), await ticketFor('z-d')];
+    const second = await Promise.all(two.map(item => api(c, 'post', 'link').send({ ticket: item, ...accept }))); expect(second.map(item => item.status).sort()).toEqual([204, 409]);
+    expect(await store.links.countDocuments()).toBe(2);
+    // A link that was still open when the Zalo account got connected elsewhere.
+    const row = (await store.links.findOne({ zaloId: 'z-a' }))!; await store.tickets.insertOne({ _id: 'z-a', ticketHash: config.ticketHash('f'.repeat(32)), displayName: null, sealed: '', expiresAt: new Date(Date.now() + 60_000) });
+    const other = await account(); expect((await api(other, 'post', 'link').send({ ticket: 'f'.repeat(32), ...accept }).expect(409)).body.code).toBe('ZALO_ACCOUNT_TAKEN');
+    await expect(store.links.insertOne({ ...row, zaloId: 'z-other' })).rejects.toMatchObject({ code: 11000 }); await expect(store.links.insertOne({ ...row, _id: 'someone-else' })).rejects.toMatchObject({ code: 11000 });
   });
-  it('keeps links one-to-one when two Zalo accounts or two confirmations race', async () => {
-    const code = await issue(await account());
-    await Promise.all([hook(update('z-a', code)), hook(update('z-b', code))]); await drain(); await due(); await drain();
-    expect(await store.codes.countDocuments({ zaloId: { $exists: true } })).toBe(1);
-    const winner = (await store.codes.findOne({ zaloId: { $exists: true } }))!.zaloId!;
-    await Promise.all([hook(update(winner, 'OK')), hook(update(winner, 'OK')), hook(update(winner === 'z-a' ? 'z-b' : 'z-a', 'OK'))]);
-    await drain(); await due(); await drain();
-    expect(await store.links.countDocuments()).toBe(1); expect((await store.links.findOne({}))!.zaloId).toBe(winner);
-    // The database itself refuses both duplicates.
-    const row = (await store.links.findOne({}))!;
-    await expect(store.links.insertOne({ ...row, zaloId: 'z-other' })).rejects.toMatchObject({ code: 11000 });
-    await expect(store.links.insertOne({ ...row, _id: 'someone-else' })).rejects.toMatchObject({ code: 11000 });
+  it('serves a page that opens the app and runs only its own script', async () => {
+    const page = await request(server()).get('/v1/public/zalo-link').expect(200), script = /<script>([\s\S]*)<\/script>/.exec(page.text)![1];
+    expect(page.headers['content-security-policy']).toContain(`script-src 'sha256-${createHash('sha256').update(script).digest('base64')}'`); expect(page.text).toContain('githotlens://zalo-link?t=');
   });
   it('turns a message into a reviewable draft through the shared chat path and keeps no text', async () => {
     const who = await account(), zaloId = await link(who); script = calls({ ...meeting, location: 'phòng B2' });
@@ -215,6 +206,46 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
       await say(zaloId, SENTENCE); await api(who, 'delete', 'link').expect(204); await push().drain(); expect(send).not.toHaveBeenCalled(); send.mockRestore();
     });
   });
+  describe('saving straight to a connected Google Calendar', () => {
+    let outcome: string[] = []; const calendar = () => app.get(CalendarService);
+    /** The real journal; only the Google side of the worker is played here. */
+    beforeEach(() => { outcome = []; jest.spyOn(app.get(CalendarDispatch), 'enqueue').mockImplementation(async id => {
+      const job = (await calendar().jobs.findById(id).select('+payload').lean())!, state = outcome.shift() ?? 'done';
+      await calendar().jobs.updateOne({ _id: id }, { $set: { state, ...(state === 'done' && job.kind === 'create' ? { result: { ...job.payload, id: job.eventId, etag: 'v1' } } : {}) } }); }); });
+    afterEach(async () => { jest.mocked(app.get(CalendarDispatch).enqueue).mockRestore(); await calendar().jobs.deleteMany({}); await calendar().connections.deleteMany({}); });
+    const connected = async (change: any = {}) => { const who = await account(), zaloId = await link(who); await calendar().connections.create({ userId: (await store.links.findOne({ zaloId }))!._id, generation: 1, status: 'connected', credentials: 'x', calendarId: 'main', ...change }); return { who, zaloId }; };
+    const jobs = (kind: string) => calendar().jobs.find({ kind } as any).select('+payload').lean();
+    it('saves a clear schedule once in Vietnam time, confirms it and removes it on request', async () => {
+      const { zaloId } = await connected({ timezone: 'America/New_York' }), message = update(zaloId, `${SENTENCE} tại phòng B2`); script = calls({ ...meeting, location: 'phòng B2' }); sent.length = 0;
+      await hook(message).expect(200); await hook(message).expect(200); await drain();
+      const [job, ...rest] = await jobs('create'); expect(rest).toEqual([]); expect(job.payload).toMatchObject({ summary: PRIVATE_TEXT, location: 'phòng B2', start: { dateTime: `${DATE}T02:00:00.000Z`, timeZone: 'Asia/Ho_Chi_Minh' }, end: { dateTime: `${DATE}T03:00:00.000Z` } });
+      expect(sent.map(item => item.text)).toEqual([expect.stringMatching(/^Đã lưu vào Google Calendar[\s\S]*09:00–10:00[\s\S]*Trả lời HỦY để xóa/)]); expect(await store.drafts.countDocuments()).toBe(0);
+      expect(await say(zaloId, 'Hủy')).toEqual([REPLY.undone]); expect(await jobs('delete')).toMatchObject([{ eventId: job.eventId, etag: 'v1' }]); expect(await store.links.countDocuments()).toBe(1);
+      expect(await say(zaloId, 'HUY')).toEqual([REPLY.nothingToUndo]);
+    });
+    it('keeps unclear, past, refused and older-consent schedules as drafts', async () => {
+      const { zaloId } = await connected();
+      for (const args of [{ title: 'x', date: DATE }, { ...meeting, start: '15:00', end: '16:00' }, { ...meeting, recurrenceNeedsReview: true }, { ...meeting, date: '2026-01-02' }]) { script = calls(args); expect((await say(zaloId, SENTENCE))[0]).toContain('chưa lưu vào lịch'); }
+      expect(await jobs('create')).toEqual([]); script = calls(meeting); outcome = ['failed']; expect((await say(zaloId, SENTENCE))[0]).toContain('chưa lưu vào lịch'); expect(await store.drafts.countDocuments()).toBe(5);
+      await store.links.updateMany({}, { $set: { consentVersion: 1 } }); await say(zaloId, SENTENCE); expect(await jobs('create')).toHaveLength(1);
+    });
+    it('never calls an unconfirmed event saved and never drafts it too', async () => {
+      const { zaloId } = await connected(); outcome = ['unknown']; const [reply] = await say(zaloId, SENTENCE);
+      expect(reply).toContain('Đang lưu vào Google Calendar'); expect(reply).not.toContain('Đã lưu'); expect(await store.drafts.countDocuments()).toBe(0); expect(await say(zaloId, 'hủy lịch')).toEqual([REPLY.notUndone]);
+    });
+    it('saves the clear part of a message and announces only the rest', async () => {
+      const { zaloId } = await connected(); script = calls(meeting, { title: 'Chưa rõ', date: DATE }, { ...meeting, title: 'Hằng tuần', recurrence: { frequency: 'weekly', interval: 1, weekdays: [5] } });
+      const [reply] = await say(zaloId, SENTENCE); expect(reply).toMatch(/Đã lưu[\s\S]*Chưa lưu, cần bạn kiểm tra/); const rows = await store.drafts.find().toArray(); expect(rows.some(row => row.draft.title === 'Chưa rõ')).toBe(true);
+      expect(rows.filter(row => row.push)).toHaveLength(1); expect(rows.find(row => row.push)!.push!.count).toBe(rows.length);
+    });
+    it('saves from a group for the sender, while listed members still review', async () => {
+      const { who, zaloId } = await connected(), other = await account(), users = store.connection.db!.collection('users'), email = (await request(server()).get('/v1/users/me').auth(other.accessToken, { type: 'bearer' })).body.email;
+      await users.updateOne({ normalizedEmail: email }, { $set: { emailVerified: true } });
+      const [reply] = await say(zaloId, `${SENTENCE} ${email}`, { type: 'GROUP', chat: 'group-1' }); expect(reply).toContain('Đã lưu lịch cho Synthetic Name'); expect(await jobs('create')).toHaveLength(1);
+      expect((await api(who, 'get', 'drafts')).body.items).toEqual([]); expect((await api(other, 'get', 'drafts')).body.items).toHaveLength(1);
+      expect(await say(zaloId, 'hủy', { type: 'GROUP', chat: 'group-2' })).toEqual([]); expect(await say(zaloId, '@Bot Lịch Lens hủy', { type: 'GROUP', chat: 'group-1' })).toEqual([REPLY.undone]);
+    });
+  });
   it('processes a redelivered message once, also after unlinking', async () => {
     const who = await account(), zaloId = await link(who), message = update(zaloId, SENTENCE);
     await Promise.all([hook(message).expect(200), hook(message).expect(200)]); await drain(); await hook(message).expect(200); await drain();
@@ -223,8 +254,8 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
   });
   it('never stores or sends a stranger\'s text to the AI, and limits replies', async () => {
     const seal = jest.spyOn(config, 'seal');
-    for (let i = 0; i < 6; i++) await say('z-stranger', SENTENCE);
-    expect(sent.map(item => item.text)).toEqual(Array(3).fill(REPLY.howToLink)); expect(aiRequests).toEqual([]);
+    for (let i = 0; i < 7; i++) await say('z-stranger', SENTENCE);
+    expect(sent.map(item => item.text)).toEqual(Array(ZALO_LIMITS.strangerRepliesPerHour).fill(expect.stringContaining(ZALO_LINK_PAGE))); expect(aiRequests).toEqual([]);
     expect(JSON.stringify(seal.mock.calls)).not.toContain(PRIVATE_TEXT); seal.mockRestore();
   });
   it('explains that images and files belong in the app', async () => {
@@ -271,7 +302,7 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
   it('removes everything on account deletion and stays silent for locked accounts', async () => {
     const who = await account(), zaloId = await link(who); await say(zaloId, SENTENCE); await hook(update(zaloId, SENTENCE)).expect(200);
     await request(server()).delete('/v1/users/me').auth(who.accessToken, { type: 'bearer' }).send({}).expect(200);
-    for (const collection of [store.links, store.codes, store.payloads, store.drafts]) expect(await (collection as any).countDocuments()).toBe(0);
+    for (const collection of [store.links, store.tickets, store.payloads, store.drafts]) expect(await (collection as any).countDocuments()).toBe(0);
     expect(await store.events.countDocuments({ $or: [{ state: 'pending' }, { zaloId }] })).toBe(0);
     const locked = await account(), lockedZalo = await link(locked), id = (await store.links.findOne({}))!._id;
     await store.connection.db!.collection('users').updateMany({}, { $set: { status: 'disabled' } }); aiRequests.length = 0;
@@ -302,18 +333,34 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
     const zaloId = await link(await account()); names = [];
     expect((await inGroup(zaloId, `@Bot Lịch Lens ${SENTENCE}`))[0]).toContain('Đã tạo bản nháp');
   });
-  it('never links from a group and cancels a code shown there', async () => {
-    const who = await account(), code = await issue(who);
-    expect(await inGroup('z-g', `@Bot Lịch Lens mã đây ${code}`)).toEqual([REPLY.groupCode]); expect(await store.codes.countDocuments()).toBe(0);
-    expect(await say('z-thief', code)).toEqual([REPLY.wrongCode]);
-    const second = await issue(who); expect((await say('z-g', second))[0]).toContain('Chỉ trả lời OK');
-    expect(await inGroup('z-g', 'OK')).toEqual([]); expect(await store.links.countDocuments()).toBe(0);
-    expect(await say('z-g', 'OK')).toEqual([REPLY.linked]);
-    for (const text of ['HUY', '@Bot Lịch Lens hủy liên kết', 'OK']) expect(await inGroup('z-g', text)).toEqual([]);
+  it('never links or unlinks from a group', async () => {
+    expect(await inGroup('z-g', 'OK')).toEqual([]); expect(await inGroup('z-g', SENTENCE)).toEqual([REPLY.groupHowToLink]); expect(await store.tickets.countDocuments()).toBe(0);
+    await link(await account(), 'z-g'); for (const text of ['HUY', '@Bot Lịch Lens hủy liên kết', 'OK']) expect(await inGroup('z-g', text)).toEqual([]);
     await say('z-g', '/lich huy'); expect(await store.links.countDocuments()).toBe(1);
-    // A code is cancelled even when the poster is out of messages, or is linked already.
-    const third = await issue(await account()); await store.hit('in:z-g', 600_000); await store.limits.updateMany({ _id: /^in:z-g/ }, { $set: { count: 999 } });
-    await inGroup('z-g', third); expect(await store.codes.countDocuments()).toBe(0);
+  });
+  describe('sharing by e-mail in a group', () => {
+    const users = () => store.connection.db!.collection('users');
+    const member = async (verified = true) => { const who = await account(), email = (await request(server()).get('/v1/users/me').auth(who.accessToken, { type: 'bearer' }).expect(200)).body.email as string; if (verified) await users().updateOne({ normalizedEmail: email }, { $set: { emailVerified: true } }); return { who, email }; };
+    const items = async (who: any) => (await api(who, 'get', 'drafts').expect(200)).body.items;
+    it('gives each listed member an own draft, without telling the group or the AI who has an account', async () => {
+      const sender = await member(), listed = await member(), unverified = await member(false), zaloId = await link(sender.who);
+      const [reply] = await inGroup(zaloId, `@Bot Lịch Lens ${SENTENCE} ${listed.email.toUpperCase()}, ${unverified.email} ${sender.email} nobody@example.invalid`);
+      expect(reply).toContain('Ai dùng Lens bằng email có trong tin cũng nhận được bản nháp.'); expect(reply).not.toContain('@'); expect(JSON.stringify(aiRequests)).not.toContain('example.invalid');
+      expect(await items(sender.who)).toHaveLength(1); expect((await items(sender.who))[0]).not.toHaveProperty('sharedBy'); expect(await items(unverified.who)).toEqual([]);
+      const [shared] = await items(listed.who); expect(shared).toMatchObject({ sharedBy: 'Synthetic Name', draft: { title: PRIVATE_TEXT } }); expect((await store.drafts.findOne({ _id: shared.id }))!.push).toMatchObject({ state: 'pending', count: 1 });
+      expect((await inGroup(zaloId, `${SENTENCE} nobody@example.invalid`))[0]).toBe(reply);
+      // Each copy belongs to its receiver.
+      await api(listed.who, 'delete', `drafts/${shared.id}`).expect(204); expect(await items(sender.who)).toHaveLength(2);
+      await api(sender.who, 'delete', 'link').expect(204); expect(await items(sender.who)).toEqual([]);
+    });
+    it('shares only from groups and stops at the daily and draft limits', async () => {
+      const sender = await member(), listed = await member(), zaloId = await link(sender.who), text = `${SENTENCE} ${listed.email}`;
+      await say(zaloId, text); expect(await items(listed.who)).toEqual([]);
+      await inGroup(zaloId, text); expect(await items(listed.who)).toHaveLength(1);
+      await store.limits.updateMany({ _id: /^receive:/ }, { $set: { count: ZALO_LIMITS.receivedPerDay } }); await inGroup(zaloId, text); expect(await items(listed.who)).toHaveLength(1);
+      await store.limits.deleteMany({ _id: /^receive:/ }); await store.limits.updateMany({ _id: /^share:/ }, { $set: { count: ZALO_LIMITS.sharesPerDay } }); await inGroup(zaloId, text); expect(await items(listed.who)).toHaveLength(1);
+      expect(await inGroup(zaloId, `@Bot Lịch Lens ${listed.email}`)).toEqual([REPLY.usage]);
+    });
   });
   it('keeps follow-up state, account details and private limits out of the group', async () => {
     const who = await account(), zaloId = await link(who); script = says('Mấy giờ bắt đầu?');
@@ -357,9 +404,9 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
     const turn = async () => { const value = poller(); await value.dispatch(); await value.idle(); return value.state; };
     beforeEach(() => { Object.assign(config, { mode: 'polling' }); (app.get(ZaloBotPoller) as any).state = null; });
     it('feeds updates into the same path and closes the webhook route', async () => {
-      const who = await account(), code = await issue(who), message = update('z-p', code);
+      const message = update('z-p', 'hi');
       polls = [{ state: 'updates', updates: [message, message] }, { state: 'empty' }]; expect(await turn()).toBe('RUNNING'); expect(await turn()).toBe('RUNNING'); await drain();
-      expect(sent).toHaveLength(1); expect(sent[0].text).toContain('Chỉ trả lời OK'); await hook(update('z-p', 'OK')).expect(404);
+      expect(sent).toHaveLength(1); expect(sent[0].text).toContain(ZALO_LINK_PAGE); await hook(update('z-p', 'OK')).expect(404);
     });
     it('reports a registered webhook, a rejected token and a second poller without polling', async () => {
       const poll = jest.spyOn(transport, 'poll');
@@ -388,7 +435,7 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
     const zaloId = await link(await account()); await (await app.get(CalendarQuota).connect()).flushdb();
     worker = new CalendarWorkerRuntime(app.get(CalendarService), app.get(CalendarQuota), app.get(CalendarWebhook)); expect(await worker.start()).toBe(true);
     await hook(update(zaloId, SENTENCE)).expect(200);
-    for (let i = 0; i < 400 && !await store.events.countDocuments({ kind: 'text', state: 'done' }); i++) await new Promise(resolve => setTimeout(resolve, 25));
+    for (let i = 0; i < 400 && await store.events.countDocuments({ kind: 'text', state: 'done' }) < 2; i++) await new Promise(resolve => setTimeout(resolve, 25));
     expect(await store.drafts.countDocuments()).toBe(1); expect(sent.at(-1)!.text).toContain('Đã tạo 1 bản nháp');
   });
   it('never logged the token, the secret or message text', () => {
@@ -426,10 +473,6 @@ describe('Zalo bot pure parts', () => {
     expect(stripMention('@Bot họp', [])).toBe('@Bot họp');
     expect(stripCommand('/Lịch: họp')).toEqual({ text: 'họp', command: true }); expect(stripCommand('/lichsu họp')).toEqual({ text: '/lichsu họp', command: false });
   });
-  it('finds codes anywhere but not ordinary words or numbers', () => {
-    expect(possibleCodes('MAI2 abcd-2345, xem')).toContain('ABCD2345'); expect(possibleCodes('họp nhóm 2345-6789 xABCD-2345')).toEqual([]);
-    expect(wholeCode('abcd 2345')).toBe('ABCD2345'); expect(wholeCode('ABCD 2345 x')).toBeNull(); expect(describeShape([])).toEqual(['empty']);
-  });
   it('binds sealed content to its row', () => {
     const config = Object.assign(new ZaloBotConfig(), enabled), sealed = config.seal({ text: PRIVATE_TEXT }, 'a');
     expect(sealed).not.toContain(PRIVATE_TEXT); expect(config.open(sealed, 'a')).toEqual({ text: PRIVATE_TEXT }); expect(config.open(sealed, 'b')).toBeNull();
@@ -438,6 +481,7 @@ describe('Zalo bot pure parts', () => {
     const now = new Date(), row = (draft: any, warnings?: any) => ({ _id: 'x', userId: 'u', draft, warnings, createdAt: now, expiresAt: now });
     const text = draftReply([row({ title: 'Học', date: '2027-01-15', recurrence: { frequency: 'weekly', interval: 1, weekdays: [5, 7] } }), row({ title: 'Nghỉ', date: '2027-01-16', allDay: true }, ['DATE_NOT_IN_SOURCE'])]);
     expect(text).toContain('Thứ Sáu 15/01/2027, chưa có giờ'); expect(text).toContain('Lặp: hằng tuần T6, CN, chưa có ngày kết thúc'); expect(text).toContain('cả ngày'); expect(text).toContain('Hãy kiểm tra lại ngày giờ.');
+    expect(findEmails('gửi An.B@Example.com, an.b@example.com và x+1@mail.edu.vn.')).toEqual(['an.b@example.com', 'x+1@mail.edu.vn']); expect(withoutEmails('Họp 9h với an@example.com nhé')).toBe('Họp 9h với nhé');
     expect(maskEmail('someone@example.invalid')).toBe('s***@example.invalid');
     expect(cleanDraft({ title: 'x', date: '2027-02-30' })).toBeNull(); expect(cleanDraft({ title: 'x', date: '2027-02-01', start: '25:00', destination: 'google', junk: 1 })).toEqual({ title: 'x', date: '2027-02-01' });
   });

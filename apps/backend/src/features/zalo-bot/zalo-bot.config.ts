@@ -30,7 +30,7 @@ export class ZaloBotConfig {
     return typeof value === 'string' && value.length <= 512 && timingSafeEqual(digest(value), digest(this.webhookSecret)) && this.webhookReady();
   }
   private key(purpose: string) { return Buffer.from(hkdfSync('sha256', this.webhookSecret, 'githot-lens-zalo', purpose, 32)); }
-  codeHash(code: string) { return createHmac('sha256', this.key('link-code')).update(code).digest('hex'); }
+  ticketHash(ticket: string) { return createHmac('sha256', this.key('link-ticket')).update(ticket).digest('hex'); }
   /** Short-lived message content is unreadable in the database and bound to its row. */
   seal(value: unknown, row: string): string {
     const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', this.key('payload'), iv).setAAD(Buffer.from(row));
