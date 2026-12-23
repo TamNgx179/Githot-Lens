@@ -110,7 +110,7 @@ Nếu image GHCR để private, token của job deploy (packages: read) được
 
 ### APK: tự build và đổi link tải
 
-Workflow **Android APK** (`.github/workflows/android-apk.yml`) chạy sau mỗi lần deploy backend thành công. Nó hỏi VPS commit đang chạy và APK đang ở link tải. Chỉ khi `versionCode` trong `apps/mobile/src/features/updates/android-build.json` của commit đó lớn hơn, nó mới build, ký, kiểm (manifest, 16 KB, phiên bản, đúng khóa upload), gửi lên VPS rồi tải lại từ link công khai để đối chiếu SHA-256. Không tăng `versionCode` thì không build.
+Workflow **Android APK** (`.github/workflows/android-apk.yml`) chạy sau mỗi lần deploy backend thành công. Nó hỏi VPS commit đang chạy (phải thuộc `main`) và APK đang ở link tải. Chỉ khi `versionCode` trong `apps/mobile/src/features/updates/android-build.json` của commit đó lớn hơn, nó mới build, ký, kiểm (manifest, 16 KB, phiên bản, đúng khóa upload), gửi lên VPS rồi tải lại từ link công khai để đối chiếu SHA-256. Không tăng `versionCode` thì không build.
 
 Bật một lần:
 
@@ -127,7 +127,7 @@ Bật một lần:
 
 4. Environment `production`: thêm variable `LENS_APK_RELEASE` = `true`. Chưa có biến này thì workflow không làm gì.
 
-VPS chỉ nhận file đúng SHA-256 và `versionCode` lớn hơn bản đang phục vụ, đổi `latest.apk` trong một bước và giữ 3 bản gần nhất. Bản mới lỗi thì sửa rồi tăng `versionCode`: máy đã cài bản mới không cài lùi được. Để người mới tải bản cũ trong lúc chờ, trỏ lại link bằng tay: `ln -sfn <file cũ>.apk latest.apk`; lần deploy sau workflow sẽ đăng lại bản mới trừ khi tắt `LENS_APK_RELEASE`. Ai sửa được code trên `main` đều có thể dùng khóa ký qua workflow.
+VPS chỉ nhận file đúng SHA-256 và `versionCode` lớn hơn bản đang phục vụ, đổi `latest.apk` trong một bước và giữ 3 bản gần nhất. Bản mới lỗi thì sửa rồi tăng `versionCode`: máy đã cài bản mới không cài lùi được. Để người mới tải bản cũ trong lúc chờ, trỏ lại link bằng tay: `ln -sfn <file cũ>.apk latest.apk`; lần deploy sau workflow sẽ build lại, và VPS từ chối nếu file cùng `versionCode` khác bản đã đăng; tắt `LENS_APK_RELEASE` trong lúc chờ để khỏi build thừa. Ai sửa được code trên `main` đều có thể dùng khóa ký qua workflow.
 
 PR sửa phần build Android chạy build thử bằng khóa tạm, không đọc secret và không đăng.
 
