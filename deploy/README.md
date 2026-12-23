@@ -183,3 +183,12 @@ tạm thời (chỉ với request có consent). Theo dõi lượt dùng: `node s
 - Worker đọc outbox `document_job_completions` mỗi 5 giây khi giữ singleton. `FCM_ENABLED=false` hoặc cờ `jobReadyPush` tắt → đánh dấu `skipped` (không gửi dồn sau); hoàn tất cũ hơn 15 phút → `stale`; lỗi FCM chỉ đánh dấu `failed`, không đổi trạng thái job.
 - Bật FCM: service account của **đúng Firebase project mà `google-services.json` của APK dùng** (role *Firebase Cloud Messaging API Admin*), đặt trong `FIREBASE_CREDENTIALS_DIR` (compose env), chown cho uid 1000 của container như thư mục Codex, `chmod 600`. backend.env: `FCM_ENABLED=true`, `GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/firebase/<file>.json`. Thư mục mount read-only vào backend + worker + candidate; preflight kiểm đường dẫn, file trên host và quyền. Recreate backend + worker, rồi bật cờ `jobReadyPush` trong admin.
 - `LENS_RELEASE_IMAGE` do compose đặt từ `LENS_BACKEND_IMAGE`, chỉ để admin hiển thị bản đang chạy.
+
+## Trang công khai `lens.githot.io.vn`
+
+`deploy/site/` là trang tĩnh (giới thiệu, `/privacy`, `/account-deletion`, `/terms`), Caddy của máy phục vụ từ `/srv/githot-lens-web`. Không qua backend, compose hay CI, nên merge không tự cập nhật trang. Ba đường dẫn policy dùng để khai trong Play Console: không đổi.
+
+- Sửa policy: cập nhật cả `deploy/site/*.html` và `apps/mobile/src/features/profile/model/policy-content.ts`, rồi chạy `node --experimental-strip-types scripts/quality/policy-docs.mjs --write`. Màu trong `style.css` lấy từ `apps/mobile/src/shared/preferences/palette.ts`.
+- Đăng trang (quản trị máy): `scp deploy/site/* root@<vps>:/srv/githot-lens-web/`. Không cần reload Caddy. Thư mục này công khai, không đặt file khác vào.
+- `/download` trả `/srv/githot-lens-download/latest.apk`. Bản mới: tăng `versionCode`, ký cùng khóa, chép APK vào thư mục, đối chiếu SHA-256 rồi `ln -sfn <file>.apk latest.apk`. Không đặt AAB hoặc khóa ký vào đây.
+- Cấu hình Caddy nằm ở repo hạ tầng của máy, không nằm trong repo này.
