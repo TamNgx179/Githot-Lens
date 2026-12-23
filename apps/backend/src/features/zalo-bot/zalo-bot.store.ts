@@ -20,7 +20,12 @@ export type ZaloPushState = 'pending' | 'sending' | 'retry' | 'sent' | 'skipped'
 /** Outbox entry on the first draft of a message, written in the same transaction as the drafts. `count` drafts share it. */
 export interface ZaloDraftPush { state: ZaloPushState; count: number; attempts: number; at: Date; nextAt?: Date; devices?: string[]; code?: string }
 export interface ZaloDraft { _id: string; userId: string; draft: ZaloDraftContent; warnings?: ScheduleWarning[]; createdAt: Date; expiresAt: Date; push?: ZaloDraftPush;
-  /** Zalo name of the group member whose message listed this user's e-mail. */ sharedBy?: string }
+  /** Zalo name of the group member whose message listed this user's e-mail. */ sharedBy?: string;
+  /** The bot has asked "is this right?" in one chat. Until then the app does not show the draft; without an answer it becomes an ordinary draft. */
+  ask?: { chat: string; until: Date; shareWith: string[]; shared: boolean };
+  /** Confirmed in Zalo, but only the phone can write it: the app saves it to the device calendar. */ approved?: boolean }
+/** Drafts that belong to the app now. */
+export const released = (now = new Date()) => ({ $or: [{ ask: { $exists: false } }, { 'ask.until': { $lte: now } }] });
 
 const DAY = 86400_000, QUOTA = 'quota-pause';
 export const ZALO_COLLECTIONS = { links: 'zalo_links', tickets: 'zalo_link_tickets', events: 'zalo_events', payloads: 'zalo_payloads', drafts: 'zalo_drafts', limits: 'zalo_limits' } as const;

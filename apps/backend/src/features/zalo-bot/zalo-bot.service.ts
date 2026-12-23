@@ -8,9 +8,8 @@ import { readChatConfig } from '../chat/chat.config.js';
 import { FeatureFlagsService } from '../feature-flags/services/feature-flags.service.js';
 import { ZaloBotConfig } from './zalo-bot.config.js';
 import { describeShape, stripCommand, stripMention } from './zalo-bot.text.js';
-import { ZALO_AUTO_SAVE_CONSENT } from './zalo-calendar.saver.js';
 import { ZaloBotTransport } from './zalo-bot.transport.js';
-import { ZaloBotStore, removeZaloData, type ZaloEventKind } from './zalo-bot.store.js';
+import { ZaloBotStore, released, removeZaloData, type ZaloEventKind } from './zalo-bot.store.js';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 export const ZALO_TICKET_MS = 10 * MINUTE;
@@ -18,6 +17,10 @@ export const ZALO_TICKET_MS = 10 * MINUTE;
 export const ZALO_PAYLOAD_MS = 15 * MINUTE;
 export const ZALO_TOMBSTONE_MS = 3 * DAY;
 export const ZALO_MAX_TEXT = 4000;
+/** Version 2 says that a confirmed schedule is saved without opening the app. Every save still needs its own OK. */
+export const ZALO_CONSENT = 2;
+const YES = /^(?:ok(?: luu| nha| nhe| em| ban)?|oke|okay|okie|oki|dung|dung roi|dung vay|chuan|chuan roi|xac nhan|dong y|luu|luu di|luu lai|yes)$/;
+const NO = /^(?:huy|huy lich|huy bo|bo|bo di|khong luu)$/;
 
 export type ZaloInbound = { chatId: string; displayName: string | null; text?: string; group?: boolean };
 
@@ -37,7 +40,7 @@ export class ZaloBotService {
 
   async status(userId: string) {
     const [available, link, pendingDrafts] = await Promise.all([this.available(), this.store.links.findOne({ _id: userId }),
-      this.store.drafts.countDocuments({ userId, expiresAt: { $gt: new Date() } }, { limit: 50 })]);
+      this.store.drafts.countDocuments({ userId, expiresAt: { $gt: new Date() }, ...released() }, { limit: 50 })]);
     return { available, botUrl: available ? this.config.botUrl : null, link: link ? { displayName: link.displayName, linkedAt: link.linkedAt.toISOString() } : null, pendingDrafts };
   }
   /** The one-time link proves control of the Zalo account; the session proves the Lens account. */
@@ -53,14 +56,14 @@ export class ZaloBotService {
   async previewLink(userId: string, body: unknown) { return { displayName: (await this.ticket(userId, body)).displayName }; }
   async link(userId: string, body: unknown): Promise<void> {
     const input = body as { consent?: unknown; disclosureVersion?: unknown } | null;
-    if (input?.consent !== true || input.disclosureVersion !== ZALO_AUTO_SAVE_CONSENT) throw new BadRequestException({ code: 'ZALO_CONSENT_REQUIRED' });
+    if (input?.consent !== true || input.disclosureVersion !== ZALO_CONSENT) throw new BadRequestException({ code: 'ZALO_CONSENT_REQUIRED' });
     const row = await this.ticket(userId, body), now = new Date(), _id = createHash('sha256').update(`linked:${randomUUID()}`).digest('hex');
     const chatId = this.config.open<{ chatId: string }>(row.sealed, row.ticketHash)?.chatId;
     try {
       await this.store.connection.transaction(async session => {
         const used = await this.store.tickets.deleteOne({ _id: row._id, ticketHash: row.ticketHash, expiresAt: { $gt: new Date() } }, { session });
         if (!used.deletedCount || !await this.store.holdUser(userId, session)) throw new NotFoundException({ code: 'ZALO_LINK_EXPIRED' });
-        await this.store.links.insertOne({ _id: userId, linkId: randomUUID(), zaloId: row._id, displayName: row.displayName, linkedAt: now, consentVersion: ZALO_AUTO_SAVE_CONSENT, consentAt: now, revision: 0 }, { session });
+        await this.store.links.insertOne({ _id: userId, linkId: randomUUID(), zaloId: row._id, displayName: row.displayName, linkedAt: now, consentVersion: ZALO_CONSENT, consentAt: now, revision: 0 }, { session });
         if (!chatId) return;
         // The worker tells the Zalo account which Lens account it now belongs to.
         await this.store.events.insertOne({ _id, zaloId: row._id, kind: 'linked', state: 'pending', stage: 'work', createdAt: now, dueAt: now, expiresAt: new Date(+now + ZALO_TOMBSTONE_MS), attempts: 0, failures: 0 }, { session });
@@ -75,8 +78,8 @@ export class ZaloBotService {
   /** Always possible, even when the bot is switched off. */
   async unlink(userId: string) { await this.store.connection.transaction(async session => { await removeZaloData(this.store.connection, userId, session); }); }
   async listDrafts(userId: string) {
-    const rows = await this.store.drafts.find({ userId, expiresAt: { $gt: new Date() } }).sort({ createdAt: -1, _id: 1 }).limit(50).toArray();
-    return { items: rows.map(row => ({ id: row._id, createdAt: row.createdAt.toISOString(), expiresAt: row.expiresAt.toISOString(), draft: row.draft, ...(row.sharedBy ? { sharedBy: row.sharedBy } : {}), ...(row.warnings?.length ? { warnings: row.warnings } : {}) })) };
+    const rows = await this.store.drafts.find({ userId, expiresAt: { $gt: new Date() }, ...released() }).sort({ createdAt: -1, _id: 1 }).limit(50).toArray();
+    return { items: rows.map(row => ({ id: row._id, createdAt: row.createdAt.toISOString(), expiresAt: row.expiresAt.toISOString(), draft: row.draft, ...(row.sharedBy ? { sharedBy: row.sharedBy } : {}), ...(row.approved ? { approved: true } : {}), ...(row.warnings?.length ? { warnings: row.warnings } : {}) })) };
   }
   async deleteDraft(userId: string, id: string) { await this.store.drafts.deleteOne({ _id: String(id).slice(0, 100), userId }); }
 
@@ -104,11 +107,15 @@ export class ZaloBotService {
       const { text, command } = stripCommand(group ? stripMention(read(message.text), await this.transport.names()) : read(message.text));
       // After /lich everything is schedule text, so it can never unlink.
       const plain = command ? '' : fold(text).replace(/\s+/g, ' ').replace(/[.!]+$/, '').trim();
-      const account = plain === 'ok' ? 'confirm' : plain === 'huy' || plain === 'huy lich' ? 'undo' : plain === 'huy lien ket' || plain === 'huy ket noi' ? 'cancel' : null;
-      // Unlinking belongs to the private chat; in a group only the sender's own last events can be undone.
-      if (group && account && account !== 'undo') return;
+      const account = YES.test(plain) ? 'confirm' : NO.test(plain) ? 'undo' : plain === 'huy lien ket' || plain === 'huy ket noi' ? 'cancel' : null;
+      // Unlinking belongs to the private chat; in a group people only answer about their own schedule there.
+      if (group && account === 'cancel') return;
       if (!text) kind = 'usage';
-      else if (account) kind = account;
+      else if (account) {
+        kind = account;
+        // "Đúng" can also answer a question the bot asked about the schedule.
+        if (account === 'confirm' && await this.store.links.findOne({ zaloId }, { projection: { _id: 1 } })) inbound.text = text;
+      }
       else if (text.length > ZALO_MAX_TEXT) kind = 'too-long';
       else {
         kind = 'text';

@@ -3,7 +3,7 @@ import type { Queue } from 'bullmq';
 import { mongo } from 'mongoose';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Principal } from '../auth/security/session.service.js';
-import { scheduleWarnings } from '../calendar/calendar-evidence.js';
+import { fold, scheduleWarnings } from '../calendar/calendar-evidence.js';
 import { validCalendarDate } from '../calendar/calendar-options.js';
 import { CalendarService } from '../calendar/calendar.service.js';
 import type { WorkerTask } from '../calendar/worker-task.js';
@@ -15,13 +15,16 @@ import { ZaloBotStore, removeZaloData, type ZaloDraft, type ZaloDraftContent, ty
 import { ZaloBotTransport } from './zalo-bot.transport.js';
 import { ZALO_LINK_PAGE } from './zalo-link.page.js';
 import { findEmails, withoutEmails } from './zalo-bot.text.js';
-import { ZaloCalendarSaver } from './zalo-calendar.saver.js';
-import { draftReply, savedReply, groupDraftReply, groupName, maskEmail, REPLY } from './zalo-bot.replies.js';
+import { complete, withEnd, ZaloCalendarSaver } from './zalo-calendar.saver.js';
+import { askReply, groupAskReply, groupName, groupResultReply, maskEmail, REPLY, resultReply, type Outcomes } from './zalo-bot.replies.js';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 export const ZALO_DRAFT_MS = 7 * DAY;
 export const ZALO_FOLLOW_UP_MS = 10 * MINUTE;
+/** How long the bot waits for OK before the schedule becomes a draft in the app. */
+export const ZALO_ASK_MS = 30 * MINUTE;
 export const ZALO_UNDO_MS = HOUR;
+const MAX_ASKED = 10;
 export const ZALO_LIMITS = { aiPerMinute: 6, aiPerDay: 40, repliesPerHour: 40, strangerRepliesPerHour: 5, sharesPerDay: 40, receivedPerDay: 20, drafts: 50, groupRepliesPerDay: 30, groupHintsPerDay: 6 } as const;
 const RETRY_MS = [20_000, 60_000] as const;
 const RETRYABLE = new Set(['RATE_LIMITED', 'TIMEOUT', 'UNAVAILABLE', 'COOLDOWN', 'PROVIDER_COOLDOWN', 'CHAT_BUSY']);
@@ -33,9 +36,9 @@ class Fenced extends Error {}
 /** Applies the reply limits. In a group the second text is used, by default a neutral one without account details. */
 type Say = (reply: string, inGroup?: string) => Promise<string | null>;
 type Outcome = { reply: string | null; write?: (session: mongo.ClientSession) => Promise<void> };
-/** One open question per linked user and chat, so "9h" can complete the previous message. */
-type FollowUp = { linkId: string; text: string; question: string };
-/** The events of the last message in one chat, so HUY can remove them for a while. */
+/** What was said so far per linked user and chat, so "9h" can complete or correct it. `asked`: it was a schedule to confirm. */
+type FollowUp = { linkId: string; text: string; question: string; asked?: boolean };
+/** The events saved by the last OK in one chat, so HUY can remove them for a while. */
 type LastSaved = { linkId: string; ids: string[] };
 
 /** Runs in the worker only. Mongo is the durable queue; Redis carries event ids, never content. */
@@ -150,7 +153,7 @@ export class ZaloBotProcessor implements OnModuleInit, WorkerTask {
       case 'undo': return this.undo(event, inbound, link, say, assertOwner);
       case 'media': return { reply: await say(REPLY.media, REPLY.groupMedia) };
       case 'too-long': return { reply: await say(REPLY.tooLong, REPLY.tooLong) };
-      case 'confirm': return { reply: null };
+      case 'confirm': return this.confirm(event, inbound, link, say, assertOwner);
       case 'usage': return { reply: await say(REPLY.usage, REPLY.usage) };
       case 'text': return inbound.text ? this.draft(event, inbound, inbound.text, link, say, assertOwner) : { reply: await say(REPLY.resend, REPLY.usage) };
     }
@@ -158,6 +161,7 @@ export class ZaloBotProcessor implements OnModuleInit, WorkerTask {
 
   /** Not linked. Rare per person and per group, so a group cannot use up the bot's monthly messages. */
   private async groupNotice(event: ZaloEvent, inbound: ZaloInbound): Promise<Outcome> {
+    if (event.kind === 'confirm' || event.kind === 'undo') return { reply: null };
     const chat = chatKey(inbound.chatId), reply = await this.limitedReply(`group-hello:${event.zaloId}`, 1, REPLY.groupHowToLink);
     const hint = reply && await this.limitedReply(`group-hint:${chat}`, ZALO_LIMITS.groupHintsPerDay, reply, DAY);
     return { reply: hint && await this.limitedReply(`group:${chat}`, ZALO_LIMITS.groupRepliesPerDay, hint, DAY) };
@@ -180,13 +184,58 @@ export class ZaloBotProcessor implements OnModuleInit, WorkerTask {
     } } : {}) };
   }
 
+  private waiting(userId: string, chat: string) { return this.store.drafts.find({ userId, 'ask.chat': chat, 'ask.until': { $gt: new Date() } }).sort({ createdAt: 1, _id: 1 }).toArray(); }
+
+  /** The person said the shown schedule is right. What Google cannot take goes to the app instead. */
+  private async confirm(event: ZaloEvent, inbound: ZaloInbound, link: ZaloLink, say: Say, assertOwner: () => Promise<void>): Promise<Outcome> {
+    const chat = chatKey(inbound.chatId), rows = await this.waiting(link._id, chat), followId = `follow:${link._id}:${chat}`, undoId = `undo:${link._id}:${chat}`;
+    // The bot's last words were a question about the details, so "đúng" answers that and is not an OK to save.
+    const last = await this.store.payloads.findOne({ _id: followId, expiresAt: { $gt: new Date() } }), follow = last && this.config.open<FollowUp>(last.sealed, followId);
+    if (inbound.text && follow?.linkId === link.linkId && !follow.asked) return this.draft(event, inbound, inbound.text, link, say, assertOwner);
+    if (!rows.length) return { reply: inbound.group ? null : await say(REPLY.nothingToConfirm) };
+    await assertOwner();
+    const target = await this.saver.target(link._id), ready = rows.filter(row => complete(row.draft)), unclear = rows.filter(row => !ready.includes(row));
+    const results = await this.saver.save(link._id, target, ready), by = (state: string) => ready.filter(row => results.get(row._id) === state);
+    const saved = by('saved'), pending = by('pending'), phone = target.state === 'none' ? ready : [], refused = ready.filter(row => ![...saved, ...pending, ...phone].includes(row));
+    const outcomes: Outcomes = { saved, pending, phone, unclear, refused }, booked = [...saved, ...pending], left = [...phone, ...unclear, ...refused], now = new Date();
+    return { reply: await say(resultReply(outcomes, now), groupResultReply(outcomes, inbound.displayName, rows.some(row => row.ask!.shared))), write: async session => {
+      await this.holdLink(event, link, session);
+      await this.store.payloads.deleteMany({ _id: { $in: [followId, undoId] } }, { session });
+      if (booked.length) {
+        await this.store.drafts.deleteMany({ _id: { $in: booked.map(row => row._id) }, userId: link._id }, { session });
+        await this.store.payloads.insertOne({ _id: undoId, zaloId: event.zaloId, sealed: this.config.seal({ linkId: link.linkId, ids: booked.map(row => row._id) } satisfies LastSaved, undoId), expiresAt: new Date(+now + ZALO_UNDO_MS) }, { session });
+      }
+      // Separate notifications: one asks to save, the other to complete.
+      for (const [group, approved] of [[phone, true], [[...unclear, ...refused], false]] as const) for (const [index, row] of group.entries())
+        await this.store.drafts.updateOne({ _id: row._id, userId: link._id }, { $set: { createdAt: now, ...(approved ? { approved } : {}), ...(index ? {} : { push: announce(group.length, now) }) }, $unset: { ask: '', ...(index ? { push: '' } : {}) } }, { session });
+      for (const userId of new Set(rows.flatMap(row => row.ask!.shareWith))) if (await this.store.holdUser(userId, session)) {
+        const copies = rows.filter(row => row.ask!.shareWith.includes(userId));
+        await this.store.drafts.insertMany(copies.map(({ ask: _ask, push: _push, approved: _approved, ...row }, index) => ({ ...row, userId, createdAt: now, expiresAt: new Date(+now + ZALO_DRAFT_MS), sharedBy: inbound.displayName ?? 'Zalo', ...(index ? {} : { push: announce(copies.length, now) }),
+          _id: createHash('sha256').update(`${row._id}:${userId}`).digest('hex').slice(0, 32) })), { session });
+      }
+    } };
+  }
+
+  /** Drops what waits for an answer; otherwise removes what the last OK saved. */
   private async undo(event: ZaloEvent, inbound: ZaloInbound, link: ZaloLink, say: Say, assertOwner: () => Promise<void>): Promise<Outcome> {
-    const _id = `undo:${link._id}:${chatKey(inbound.chatId)}`, row = await this.store.payloads.findOne({ _id, zaloId: event.zaloId, expiresAt: { $gt: new Date() } });
+    const chat = chatKey(inbound.chatId), rows = await this.waiting(link._id, chat);
+    if (rows.length) return { reply: await say(REPLY.dropped, REPLY.dropped), write: async session => {
+      await this.store.drafts.deleteMany({ _id: { $in: rows.map(row => row._id) }, userId: link._id }, { session });
+      await this.store.payloads.deleteOne({ _id: `follow:${link._id}:${chat}` }, { session });
+    } };
+    const _id = `undo:${link._id}:${chat}`, row = await this.store.payloads.findOne({ _id, zaloId: event.zaloId, expiresAt: { $gt: new Date() } });
     const last = row ? this.config.open<LastSaved>(row.sealed, _id) : null;
     if (last?.linkId !== link.linkId) return { reply: inbound.group ? null : await say(REPLY.nothingToUndo) };
     await assertOwner();
     const { left } = await this.saver.undo(link._id, last.ids), reply = left ? REPLY.notUndone : REPLY.undone;
     return { reply: await say(reply, reply), write: async session => { if (!left) await this.store.payloads.deleteOne({ _id }, { session }); } };
+  }
+
+  /** The result is dropped when the link or the account went away meanwhile. */
+  private async holdLink(event: ZaloEvent, link: ZaloLink, session: mongo.ClientSession) {
+    const held = await this.store.links.updateOne({ _id: link._id, linkId: link.linkId, zaloId: event.zaloId }, { $inc: { revision: 1 } }, { session });
+    if (!held.matchedCount) throw new Fenced();
+    await this.holdUser(link._id, session);
   }
 
   /** Lens accounts for the addresses in a group message. Only a confirmed address counts, so nobody can receive drafts by registering someone else's. */
@@ -207,9 +256,15 @@ export class ZaloBotProcessor implements OnModuleInit, WorkerTask {
     if (await this.store.hit(`ai-minute:${link._id}`, MINUTE) > ZALO_LIMITS.aiPerMinute || await this.store.hit(`ai-day:${link._id}`, DAY) > ZALO_LIMITS.aiPerDay)
       return { reply: await this.store.hit(`busy:${link._id}`, HOUR) <= 2 ? await say(REPLY.limited) : null };
     // Keyed by chat: a private question can never be continued or shown in a group.
-    const followId = `follow:${link._id}:${chatKey(inbound.chatId)}`, row = await this.store.payloads.findOne({ _id: followId, expiresAt: { $gt: new Date() } });
-    const saved = row ? this.config.open<FollowUp>(row.sealed, followId) : null, previous = saved?.linkId === link.linkId ? saved : null;
+    const chatId = chatKey(inbound.chatId), followId = `follow:${link._id}:${chatId}`, row = await this.store.payloads.findOne({ _id: followId, expiresAt: { $gt: new Date() } }), open = await this.waiting(link._id, chatId);
+    const saved = row ? this.config.open<FollowUp>(row.sealed, followId) : null, previous = saved?.linkId === link.linkId && (!saved.asked || open.length) ? saved : null;
     const prompt = inbound.group ? withoutEmails(text) : text;
+    if (!prompt && open.length) {
+      // Only addresses were added to the schedule that is waiting.
+      const added = await this.receivers(findEmails(text), link._id), rows = open.map(item => ({ ...item, ask: { ...item.ask!, shared: true, shareWith: [...new Set([...item.ask!.shareWith, ...added])] } })), { state } = await this.saver.target(link._id);
+      return { reply: await say(askReply(rows, state), groupAskReply(rows, inbound.displayName, state)), write: async session => { await this.holdLink(event, link, session);
+        for (const item of rows) await this.store.drafts.updateOne({ _id: item._id, userId: link._id }, { $set: { 'ask.shared': true, 'ask.shareWith': item.ask.shareWith } }, { session }); } };
+    }
     if (!prompt && !previous) return { reply: await say(REPLY.usage, REPLY.usage) };
     const history = previous ? [{ role: 'user' as const, text: inbound.group ? withoutEmails(previous.text) : previous.text }, { role: 'assistant' as const, text: previous.question }] : undefined;
 
@@ -237,41 +292,48 @@ export class ZaloBotProcessor implements OnModuleInit, WorkerTask {
       if (RETRYABLE.has(failure) && event.failures < RETRY_MS.length) throw new RetryLater();
       return { reply: await (failure === 'TOO_MANY_TOOL_CALLS' ? say(REPLY.tooManyEvents, REPLY.tooManyEvents) : say(LIMITED.has(failure) ? REPLY.limited : REPLY.aiFailed)) };
     }
-    const forget = async (session: mongo.ClientSession) => {
-      const held = await this.store.links.updateOne({ _id: link._id, linkId: link.linkId, zaloId: event.zaloId }, { $inc: { revision: 1 } }, { session });
-      if (!held.matchedCount) throw new Fenced();
-      await this.holdUser(link._id, session);
-      await this.store.payloads.deleteOne({ _id: followId }, { session });
-    };
-    const said = previous ? `${previous.text}\n${text}` : text;
+    const forget = async (session: mongo.ClientSession) => { await this.holdLink(event, link, session); await this.store.payloads.deleteOne({ _id: followId }, { session }); };
+    const remember = async (session: mongo.ClientSession, value: Omit<FollowUp, 'linkId'>) => { await forget(session);
+      await this.store.payloads.insertOne({ _id: followId, zaloId: event.zaloId, sealed: this.config.seal({ linkId: link.linkId, ...value } satisfies FollowUp, followId), expiresAt: new Date(Date.now() + (value.asked ? ZALO_ASK_MS : ZALO_FOLLOW_UP_MS)) }, { session }); };
+    const said = (previous ? `${previous.text}\n${text}` : text).slice(-4000);
     const drafts = proposals.map(cleanDraft).filter((draft): draft is ZaloDraftContent => !!draft).map((draft, index): ZaloDraft => {
       const warnings = scheduleWarnings({ date: draft.date, endDate: draft.endDate ?? null, start: draft.start ?? null, end: draft.end ?? null, allDay: draft.allDay === true }, said, said, now.toISOString(), draft.recurrence);
-      return { _id: createHash('sha256').update(`${event._id}:${index}`).digest('hex').slice(0, 32), userId: link._id, draft, ...(warnings.length ? { warnings } : {}), createdAt: now, expiresAt: new Date(+now + ZALO_DRAFT_MS) };
+      return { _id: createHash('sha256').update(`${event._id}:${index}`).digest('hex').slice(0, 32), userId: link._id, draft: withEnd(draft), ...(warnings.length ? { warnings } : {}), createdAt: now, expiresAt: new Date(+now + ZALO_DRAFT_MS) };
     });
-    // The link may have been removed while the AI was working.
-    const results = drafts.length && await this.store.links.findOne({ _id: link._id, linkId: link.linkId }, { projection: { _id: 1 } }) ? await this.saver.save(link, drafts, now) : new Map<string, string>();
-    const confirmed = drafts.filter(row => results.get(row._id) === 'saved'), pending = drafts.filter(row => results.get(row._id) === 'pending'), waiting = drafts.filter(row => !confirmed.includes(row) && !pending.includes(row));
-    const all = [...confirmed, ...pending], undoId = `undo:${link._id}:${chatKey(inbound.chatId)}`;
-    // One notification per message, however many events it held.
-    const announce = (rows: ZaloDraft[]): ZaloDraft[] => rows.map((row, index) => index ? row : { ...row, push: { state: 'pending', count: rows.length, attempts: 0, at: now } });
-    const emails = inbound.group && drafts.length ? findEmails(said) : [], receivers = emails.length ? await this.receivers(emails, link._id) : [];
-    // The group is told the same thing whether or not an address has an account.
-    if (drafts.length) return { reply: await say(all.length ? savedReply(confirmed, pending, waiting) : draftReply(drafts), groupDraftReply(waiting, inbound.displayName, emails.length > 0, all, pending.length > 0)), write: async session => {
-      await forget(session); if (waiting.length) await this.store.drafts.insertMany(announce(waiting), { session });
-      await this.store.payloads.deleteOne({ _id: undoId }, { session });
-      if (all.length) await this.store.payloads.insertOne({ _id: undoId, zaloId: event.zaloId, sealed: this.config.seal({ linkId: link.linkId, ids: all.map(row => row._id) } satisfies LastSaved, undoId), expiresAt: new Date(Date.now() + ZALO_UNDO_MS) }, { session });
-      for (const userId of receivers) if (await this.store.holdUser(userId, session)) await this.store.drafts.insertMany(announce(drafts).map(row => ({ ...row, userId, sharedBy: inbound.displayName ?? 'Zalo',
-        _id: createHash('sha256').update(`${row._id}:${userId}`).digest('hex').slice(0, 32) })), { session });
-    } };
+    if (drafts.length) {
+      const emails = inbound.group ? findEmails(previous && !previous.asked ? said : text) : [], receivers = emails.length ? await this.receivers(emails, link._id) : [];
+      const kept = [...open], until = new Date(+now + ZALO_ASK_MS), target = await this.saver.target(link._id);
+      for (const draft of drafts) {
+        // A correction replaces its schedule; anything else waits next to it. The answer always covers everything shown.
+        const at = replaces(kept, draft, text), old = at < 0 ? null : kept.splice(at, 1)[0].ask!;
+        draft.ask = { chat: chatId, until, shareWith: [...new Set([...(old?.shareWith ?? []), ...receivers])], shared: emails.length > 0 || old?.shared === true };
+      }
+      const all = [...kept, ...drafts], over = all.slice(0, -MAX_ASKED), asked = all.slice(-MAX_ASKED).map(row => ({ ...row, ask: { ...row.ask!, until } })), gone = open.filter(row => !asked.some(item => item._id === row._id) && !over.includes(row));
+      return { reply: await say(askReply(asked, target.state, now), groupAskReply(asked, inbound.displayName, target.state)), write: async session => {
+        await remember(session, { text: said, question: askReply(asked, target.state, now), asked: true });
+        if (gone.length) await this.store.drafts.deleteMany({ _id: { $in: gone.map(row => row._id) }, userId: link._id }, { session });
+        // One notification for all of them, sent only if nobody answers.
+        if (over.length) await this.store.drafts.updateMany({ _id: { $in: over.map(row => row._id) }, userId: link._id }, { $set: { 'ask.until': now }, $unset: { push: '' } }, { session });
+        for (const [index, item] of asked.entries()) { const { push: _push, ...row } = item; await this.store.drafts.replaceOne({ _id: row._id }, index ? row : { ...row, push: announce(asked.length, now) }, { upsert: true, session }); }
+      } };
+    }
     // One short question at most; general chat answers are not forwarded.
     const question = answer.replace(/\s+/g, ' ').trim();
-    if (!previous && question.includes('?') && question.length <= 300) return { reply: await say(question, `${inbound.displayName ? `${groupName(inbound.displayName)}: ` : ''}${question}`), write: async session => {
-      await forget(session);
-      await this.store.payloads.insertOne({ _id: followId, zaloId: event.zaloId, sealed: this.config.seal({ linkId: link.linkId, text, question } satisfies FollowUp, followId),
-        expiresAt: new Date(Date.now() + ZALO_FOLLOW_UP_MS) }, { session });
-    } };
-    return { reply: await say(REPLY.needDetails, REPLY.needDetails), write: forget };
+    if ((!previous || previous.asked) && question.includes('?') && question.length <= 300) return { reply: await say(question, `${inbound.displayName ? `${groupName(inbound.displayName)}: ` : ''}${question}`), write: session => remember(session, { text: said, question }) };
+    return open.length ? { reply: await say(REPLY.notUnderstood, REPLY.notUnderstood) } : { reply: await say(REPLY.needDetails, REPLY.needDetails), write: forget };
   }
+}
+
+const announce = (count: number, at: Date) => ({ state: 'pending' as const, count, attempts: 0, at });
+const CHANGE = /(?:^|\s)(?:sua|doi|chuyen|doi lai|nham|sai|khong phai|chu khong|thay|lui|hoan|doi sang)(?:\s|$)/;
+/** Index of the waiting schedule that a new one corrects, or -1. Naming the event again without a word of change means another event. */
+function replaces(rows: ZaloDraft[], next: ZaloDraft, text: string): number {
+  const said = fold(text), title = fold(next.draft.title).trim(), change = CHANGE.test(said);
+  const same = rows.findIndex(({ draft }) => draft.date === next.draft.date && draft.start === next.draft.start && fold(draft.title).trim() === title);
+  if (same >= 0) return same;
+  if (said.includes(title) && !change) return -1;
+  const named = rows.findIndex(({ draft }) => fold(draft.title).trim() === title);
+  return named >= 0 ? named : change ? rows.findIndex(({ draft }) => draft.date === next.draft.date && draft.start === next.draft.start) : -1;
 }
 
 /** Chat ids are only stored hashed outside the encrypted payload. */

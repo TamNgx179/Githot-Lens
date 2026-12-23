@@ -27,10 +27,10 @@ export class FcmPushAdapter implements PushDelivery {
   }
 
   /** Vietnamese, like every message of the Zalo bot. The lock screen never shows the event. */
-  sendZaloDraft(token: string, draftId: string, count: number) {
+  sendZaloDraft(token: string, draftId: string, count: number, confirmed: boolean) {
     return this.send({
       token,
-      notification: { title: 'Githot Lens', body: count > 1 ? `Có ${count} bản nháp lịch mới từ Zalo. Bấm để kiểm tra.` : 'Có bản nháp lịch mới từ Zalo. Bấm để kiểm tra.' },
+      notification: { title: 'Githot Lens', body: confirmed ? 'Bạn đã xác nhận lịch trên Zalo. Bấm để lưu vào lịch.' : count > 1 ? `Có ${count} bản nháp lịch mới từ Zalo. Bấm để kiểm tra.` : 'Có bản nháp lịch mới từ Zalo. Bấm để kiểm tra.' },
       data: { kind: 'zalo-draft', draftId, count: String(count) },
       android: { collapseKey: `zalo-${draftId}`.slice(0, 64), notification: { channelId: 'lens-updates', tag: `zalo-${draftId}` }, ttl: 3600000 },
     });
