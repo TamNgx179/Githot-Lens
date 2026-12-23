@@ -24,6 +24,8 @@ import { ZaloBotConfig } from '../src/features/zalo-bot/zalo-bot.config.js';
 import { cleanDraft, ZaloBotProcessor, ZALO_LIMITS } from '../src/features/zalo-bot/zalo-bot.processor.js';
 import { draftReply, maskEmail, REPLY } from '../src/features/zalo-bot/zalo-bot.replies.js';
 import { ZaloBotStore } from '../src/features/zalo-bot/zalo-bot.store.js';
+import { PUSH_DELIVERY } from '../src/features/notifications/adapters/push-delivery.js';
+import { ZaloDraftPushDispatcher } from '../src/features/zalo-bot/zalo-draft-push.dispatcher.js';
 import { ZaloBotPoller } from '../src/features/zalo-bot/zalo-bot.poller.js';
 import { describeShape, possibleCodes, stripCommand, stripMention, wholeCode } from '../src/features/zalo-bot/zalo-bot.text.js';
 import { ZaloBotTransport, type ZaloDelivery, type ZaloPoll } from '../src/features/zalo-bot/zalo-bot.transport.js';
@@ -183,6 +185,35 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
     const other = await account(); expect((await api(other, 'get', 'drafts').expect(200)).body.items).toEqual([]);
     await api(other, 'delete', `drafts/${items[0].id}`).expect(204); expect(await store.drafts.countDocuments()).toBe(1);
     await api(who, 'delete', `drafts/${items[0].id}`).expect(204); await api(who, 'delete', `drafts/${items[0].id}`).expect(204); expect(await store.drafts.countDocuments()).toBe(0);
+  });
+  describe('draft notifications', () => {
+    const push = () => app.get(ZaloDraftPushDispatcher), fcm = () => jest.spyOn(app.get<any>(PUSH_DELIVERY), 'sendZaloDraft') as any;
+    const device = async (who: any, enabled = true) => {
+      const users = store.connection.db!.collection('users'), user = (await users.findOne({ normalizedEmail: who.user.email }))!;
+      const session = (await store.connection.db!.collection('auth_sessions').findOne({ userId: user._id })) ?? (await store.connection.db!.collection('authsessions').findOne({ $or: [{ userId: user._id }, { userId: String(user._id) }] }));
+      await users.updateOne({ _id: user._id }, { $set: { pushEnabled: enabled, pushDevices: [{ installationId: randomUUID(), token: `synthetic-${randomUUID()}`, sessionId: String(session!._id), updatedAt: new Date() }] } });
+    };
+    beforeEach(() => { process.env.FCM_ENABLED = 'true'; jest.spyOn(app.get<any>(PUSH_DELIVERY), 'prepare').mockImplementation(() => undefined); });
+    afterEach(() => { delete process.env.FCM_ENABLED; });
+    it('announces one message once, without event text, and keeps the outbox out of the API', async () => {
+      const send = fcm().mockResolvedValue('sent'), who = await account(), zaloId = await link(who); await device(who); script = calls(meeting, { ...meeting, start: '13:00', end: '14:00' });
+      await say(zaloId, `${SENTENCE} và 13h đến 14h`); await Promise.all([push().drain(), push().drain()]); await push().drain();
+      expect(send).toHaveBeenCalledTimes(1); const [, draftId, count] = send.mock.calls[0]; expect(count).toBe(2); expect(await store.drafts.countDocuments({ _id: draftId })).toBe(1); expect(JSON.stringify(send.mock.calls)).not.toContain('bí mật');
+      const body = (await api(who, 'get', 'drafts').expect(200)).body; expect(body.items).toHaveLength(2); expect(JSON.stringify(body)).not.toContain('push'); send.mockRestore();
+    });
+    it('retries a temporary failure at most three times and respects the opt-in', async () => {
+      const send = fcm().mockRejectedValue(new Error('fcm down')), who = await account(), zaloId = await link(who); await device(who); await say(zaloId, SENTENCE);
+      for (let i = 0; i < 5; i++) { await push().drain(); await store.drafts.updateMany({ 'push.state': 'retry' }, { $set: { 'push.nextAt': new Date(0) } }); }
+      expect(send).toHaveBeenCalledTimes(3); expect((await store.drafts.findOne({}))!.push!.state).toBe('failed');
+      send.mockReset().mockResolvedValue('sent'); await device(who, false); await say(zaloId, SENTENCE); await push().drain(); expect(send).not.toHaveBeenCalled(); send.mockRestore();
+    });
+    it('never sends late, after deletion, after unlinking, or for drafts made while push was off', async () => {
+      const send = fcm().mockResolvedValue('sent'), who = await account(), zaloId = await link(who); await device(who);
+      process.env.FCM_ENABLED = 'false'; await say(zaloId, SENTENCE); await push().drain(); process.env.FCM_ENABLED = 'true'; await push().drain();
+      await say(zaloId, SENTENCE); await store.drafts.updateMany({ 'push.state': 'pending' }, { $set: { createdAt: new Date(Date.now() - 16 * 60_000) } }); await push().drain();
+      await say(zaloId, SENTENCE); const pending = (await store.drafts.findOne({ 'push.state': 'pending', createdAt: { $gt: new Date(Date.now() - 60_000) } }))!; await api(who, 'delete', `drafts/${pending._id}`).expect(204); await push().drain();
+      await say(zaloId, SENTENCE); await api(who, 'delete', 'link').expect(204); await push().drain(); expect(send).not.toHaveBeenCalled(); send.mockRestore();
+    });
   });
   it('processes a redelivered message once, also after unlinking', async () => {
     const who = await account(), zaloId = await link(who), message = update(zaloId, SENTENCE);

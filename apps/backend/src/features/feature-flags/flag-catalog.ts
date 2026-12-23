@@ -13,7 +13,7 @@ export const FLAG_CATALOG: Record<FlagKey, { label: string; description: string 
   ragIndex: { label: 'Document indexing', description: 'New cloud jobs with purpose rag-index.' },
   calendarDraft: { label: 'Calendar drafts from documents', description: 'New cloud jobs with purpose calendar-draft.' },
   cloudJobs: { label: 'Cloud jobs (all)', description: 'Creating and submitting any new cloud job. Status, result, cancel and delete stay available.' },
-  jobReadyPush: { label: 'Job-ready push', description: 'FCM notification after a job result is committed. Off marks completions skipped; no later blast.' },
+  jobReadyPush: { label: 'Push notifications', description: 'FCM notifications for finished cloud jobs and new Zalo drafts. Off marks them skipped; no later blast.' },
 };
 
 /** Cloud job purposes that need their own flag in addition to `cloudJobs`. */

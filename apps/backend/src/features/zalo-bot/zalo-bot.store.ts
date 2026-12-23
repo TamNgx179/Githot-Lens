@@ -15,7 +15,10 @@ export interface ZaloEvent {
 /** Encrypted content needed to finish one message; removed when finished and by a short TTL. */
 export interface ZaloPayload { _id: string; zaloId: string; sealed: string; expiresAt: Date }
 export interface ZaloDraftContent { title: string; date: string; start?: string; end?: string; endDate?: string; allDay?: boolean; location?: string; recurrence?: RepeatRule; recurrenceNeedsReview?: boolean }
-export interface ZaloDraft { _id: string; userId: string; draft: ZaloDraftContent; warnings?: ScheduleWarning[]; createdAt: Date; expiresAt: Date }
+export type ZaloPushState = 'pending' | 'sending' | 'retry' | 'sent' | 'skipped' | 'failed';
+/** Outbox entry on the first draft of a message, written in the same transaction as the drafts. `count` drafts share it. */
+export interface ZaloDraftPush { state: ZaloPushState; count: number; attempts: number; at: Date; nextAt?: Date; devices?: string[]; code?: string }
+export interface ZaloDraft { _id: string; userId: string; draft: ZaloDraftContent; warnings?: ScheduleWarning[]; createdAt: Date; expiresAt: Date; push?: ZaloDraftPush }
 
 const DAY = 86400_000, QUOTA = 'quota-pause';
 export const ZALO_COLLECTIONS = { links: 'zalo_links', codes: 'zalo_link_codes', events: 'zalo_events', payloads: 'zalo_payloads', drafts: 'zalo_drafts', limits: 'zalo_limits' } as const;
@@ -56,6 +59,7 @@ export class ZaloBotStore implements OnModuleInit {
     await this.events.createIndex({ zaloId: 1, state: 1, createdAt: 1 });
     await this.payloads.createIndex({ zaloId: 1 });
     await this.drafts.createIndex({ userId: 1, createdAt: -1 });
+    await this.drafts.createIndex({ 'push.state': 1, createdAt: 1 });
     for (const collection of [this.codes, this.events, this.payloads, this.drafts, this.limits]) await (collection as mongo.Collection<any>).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   }
   /** Fixed-window counter shared by API and worker. Returns the number of uses, this one included. */

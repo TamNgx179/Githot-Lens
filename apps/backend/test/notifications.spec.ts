@@ -23,6 +23,9 @@ describe('FCM external boundary', () => {
     process.env.FCM_ENABLED = 'true'; send.mockResolvedValueOnce('message-id');
     expect(await service().service.sendJobReady('u', 'job-1')).toMatchObject({ sent: 1, retry: false });
     expect(send.mock.calls[0][0].data).toEqual({ kind: 'job-ready', jobId: 'job-1' });
+    send.mockResolvedValueOnce('message-id'); expect(await service().service.sendZaloDraft('u', 'a'.repeat(32), 1)).toMatchObject({ sent: 1 });
+    expect(send.mock.calls[1][0]).toMatchObject({ data: { kind: 'zalo-draft', draftId: 'a'.repeat(32), count: '1' }, android: { notification: { channelId: 'lens-updates' } } });
+    await expect(service().service.sendZaloDraft('u', '../x', 1)).rejects.toThrow('INVALID_DRAFT_ID');
     send.mockRejectedValueOnce({ code: 'messaging/registration-token-not-registered' }); const invalid = service();
     expect(await invalid.service.sendJobReady('u', 'job-1')).toMatchObject({ sent: 0, retry: false }); expect(invalid.pull).toHaveBeenCalled();
     send.mockRejectedValueOnce({ code: 'messaging/internal-error' }); expect(await service().service.sendJobReady('u', 'job-1')).toMatchObject({ sent: 0, retry: true });
