@@ -8,6 +8,7 @@ export const REPLY = {
   unlinked: 'Đã hủy kết nối và xóa các lịch chưa lưu.',
   undone: 'Đã xóa lịch vừa lưu khỏi Google Calendar.',
   notUndone: 'Chưa xóa được lịch vừa lưu, có thể bạn đã sửa nó. Hãy mở Githot Lens để xóa.',
+  toApp: 'Bot sắp hết lượt tin nhắn của tháng nên không hỏi lại ở đây. Lịch của bạn nằm trong Lens, mở app để kiểm tra và lưu. Lịch gửi tiếp cũng vào Lens.',
   dropped: 'Đã bỏ, mình không lưu lịch này.',
   nothingToConfirm: 'Không có lịch nào đang chờ xác nhận. Lịch chờ quá 30 phút được chuyển thành bản nháp trong Lens.',
   notUnderstood: 'Mình chưa hiểu phần cần sửa. Trả lời OK để lưu, HỦY để bỏ, hoặc nhắn lại ngày giờ đúng.',

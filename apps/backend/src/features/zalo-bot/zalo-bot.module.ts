@@ -14,5 +14,5 @@ import { ZaloCalendarSaver } from './zalo-calendar.saver.js';
 import { ZaloBotTransport } from './zalo-bot.transport.js';
 
 @Module({ imports: [CalendarModule, FeatureFlagsModule, NotificationsModule], controllers: [ZaloBotController, ZaloWebhookController, ZaloLinkPageController],
-  providers: [ZaloBotConfig, ZaloBotStore, ZaloBotService, ZaloBotTransport, ZaloBotProcessor, ZaloBotPoller, ZaloDraftPushDispatcher, ZaloCalendarSaver] })
+  providers: [ZaloBotConfig, ZaloBotStore, ZaloBotService, ZaloBotTransport, ZaloBotProcessor, ZaloBotPoller, ZaloDraftPushDispatcher, ZaloCalendarSaver], exports: [ZaloBotConfig, ZaloBotStore] })
 export class ZaloBotModule {}

@@ -39,9 +39,9 @@ export class ZaloBotService {
   }
 
   async status(userId: string) {
-    const [available, link, pendingDrafts] = await Promise.all([this.available(), this.store.links.findOne({ _id: userId }),
-      this.store.drafts.countDocuments({ userId, expiresAt: { $gt: new Date() }, ...released() }, { limit: 50 })]);
-    return { available, botUrl: available ? this.config.botUrl : null, link: link ? { displayName: link.displayName, linkedAt: link.linkedAt.toISOString() } : null, pendingDrafts };
+    const [available, link, pendingDrafts, repliesPaused] = await Promise.all([this.available(), this.store.links.findOne({ _id: userId }),
+      this.store.drafts.countDocuments({ userId, expiresAt: { $gt: new Date() }, ...released() }, { limit: 50 }), this.store.repliesPaused()]);
+    return { available, botUrl: available ? this.config.botUrl : null, link: link ? { displayName: link.displayName, linkedAt: link.linkedAt.toISOString() } : null, pendingDrafts, ...(available && repliesPaused ? { repliesPaused } : {}) };
   }
   /** The one-time link proves control of the Zalo account; the session proves the Lens account. */
   private async ticket(userId: string, body: unknown) {

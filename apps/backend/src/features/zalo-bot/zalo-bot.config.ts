@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 
+const whole = (value: string | undefined, fallback: number) => /^[1-9]\d{0,8}$/.test(value ?? '') ? Number(value) : fallback;
+
 /** Every value is required: a partly configured bot stays off. Secrets are never put in errors or logs. */
 @Injectable()
 export class ZaloBotConfig {
@@ -13,6 +15,8 @@ export class ZaloBotConfig {
   /** Optional: only needed when Zalo does not return the name that people see in mentions. */
   readonly botName: string = process.env.ZALO_BOT_NAME || '';
   readonly debugShape: boolean = process.env.ZALO_BOT_DEBUG_SHAPE === 'true';
+  /** Limits of the Zalo plan; the defaults are the free Basic plan. Zalo has no API for them, so change these after an upgrade. */
+  readonly limits = { messages: whole(process.env.ZALO_BOT_MONTHLY_LIMIT, 3000), users: whole(process.env.ZALO_BOT_USER_LIMIT, 50), groups: whole(process.env.ZALO_BOT_GROUP_LIMIT, 3) };
   production(): boolean { return process.env.NODE_ENV === 'production'; }
   shapeLog(): boolean { return this.debugShape && !this.production(); }
   webhookReady(): boolean { return this.mode === 'webhook' && this.ready(); }

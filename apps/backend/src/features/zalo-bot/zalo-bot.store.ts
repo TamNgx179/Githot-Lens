@@ -27,8 +27,19 @@ export interface ZaloDraft { _id: string; userId: string; draft: ZaloDraftConten
 /** Drafts that belong to the app now. */
 export const released = (now = new Date()) => ({ $or: [{ ask: { $exists: false } }, { 'ask.until': { $lte: now } }] });
 
+/** Counts per day in Vietnam (`d:2026-12-23`), and groups seen lately (`g:<hashed chat id>`). No person and no content. */
+export interface ZaloUsage { _id: string; sent?: number; skipped?: number; expiresAt: Date }
+/** `saving`: hints are dropped. `critical`: new schedules go straight to the app. `exhausted`: Zalo refuses messages. */
+export type ZaloLevel = 'normal' | 'saving' | 'critical' | 'exhausted';
+export type ZaloUsageSummary = { level: ZaloLevel; month: string; sent: number; skipped: number; limit: number; observedSince: string | null; days: { date: string; sent: number; skipped: number }[];
+  users: number; userLimit: number; groups: number; groupLimit: number; retryAt: string | null };
+const vietnamDay = (at: number) => new Date(at + 7 * 3600_000).toISOString().slice(0, 10);
+export function zaloLevel(sent: number, limit: number, paused: boolean): ZaloLevel {
+  return paused ? 'exhausted' : sent >= limit * .95 ? 'critical' : sent >= limit * .8 ? 'saving' : 'normal';
+}
+
 const DAY = 86400_000, QUOTA = 'quota-pause';
-export const ZALO_COLLECTIONS = { links: 'zalo_links', tickets: 'zalo_link_tickets', events: 'zalo_events', payloads: 'zalo_payloads', drafts: 'zalo_drafts', limits: 'zalo_limits' } as const;
+export const ZALO_COLLECTIONS = { links: 'zalo_links', tickets: 'zalo_link_tickets', events: 'zalo_events', payloads: 'zalo_payloads', drafts: 'zalo_drafts', limits: 'zalo_limits', usage: 'zalo_usage' } as const;
 
 /** Removes the link and everything derived from it. Shared by unlinking and account deletion, inside their transaction. */
 export async function removeZaloData(connection: Connection, userId: string, session: mongo.ClientSession, keepEvent?: string): Promise<boolean> {
@@ -52,10 +63,11 @@ export class ZaloBotStore implements OnModuleInit {
   readonly payloads: mongo.Collection<ZaloPayload>;
   readonly drafts: mongo.Collection<ZaloDraft>;
   readonly limits: mongo.Collection<{ _id: string; count: number; expiresAt: Date; until?: Date; owner?: string }>;
+  readonly usage: mongo.Collection<ZaloUsage>;
   constructor(@InjectConnection() readonly connection: Connection) {
     const db = connection.db!;
     this.links = db.collection(ZALO_COLLECTIONS.links); this.tickets = db.collection(ZALO_COLLECTIONS.tickets); this.events = db.collection(ZALO_COLLECTIONS.events);
-    this.payloads = db.collection(ZALO_COLLECTIONS.payloads); this.drafts = db.collection(ZALO_COLLECTIONS.drafts); this.limits = db.collection(ZALO_COLLECTIONS.limits);
+    this.payloads = db.collection(ZALO_COLLECTIONS.payloads); this.drafts = db.collection(ZALO_COLLECTIONS.drafts); this.limits = db.collection(ZALO_COLLECTIONS.limits); this.usage = db.collection(ZALO_COLLECTIONS.usage);
   }
   async onModuleInit() {
     // `_id` is the Lens user, so these two indexes make the link one-to-one in both directions.
@@ -66,7 +78,7 @@ export class ZaloBotStore implements OnModuleInit {
     await this.payloads.createIndex({ zaloId: 1 });
     await this.drafts.createIndex({ userId: 1, createdAt: -1 });
     await this.drafts.createIndex({ 'push.state': 1, createdAt: 1 });
-    for (const collection of [this.tickets, this.events, this.payloads, this.drafts, this.limits]) await (collection as mongo.Collection<any>).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+    for (const collection of [this.tickets, this.events, this.payloads, this.drafts, this.limits, this.usage]) await (collection as mongo.Collection<any>).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   }
   /** Conflicts with a concurrent account deletion or lockout, so neither can be overtaken. False when the account is not active. */
   async holdUser(id: string, session: mongo.ClientSession): Promise<boolean> {
@@ -89,6 +101,32 @@ export class ZaloBotStore implements OnModuleInit {
     } catch (error: any) { if (error?.code === 11000) return false; throw error; }
   }
   async releasePoller(owner: string) { await this.limits.deleteOne({ _id: 'poller', owner }); }
+
+  /** Zalo gives no remaining count, so the bot counts its own messages. A message of unknown outcome counts too. */
+  async count(field: 'sent' | 'skipped', limit: number): Promise<void> {
+    const day = vietnamDay(Date.now()), before = field === 'sent' ? await this.monthly(day) : 0;
+    await this.usage.updateOne({ _id: `d:${day}` }, { $inc: { [field]: 1 }, $setOnInsert: { expiresAt: new Date(Date.now() + 100 * DAY) } }, { upsert: true });
+    if (field === 'sent' && zaloLevel(before, limit, false) !== zaloLevel(before + 1, limit, false)) console.warn(`ZALO_BOT_QUOTA_LOW sent=${before + 1} limit=${limit}`);
+  }
+  private async monthly(day: string): Promise<number> {
+    const rows = await this.usage.find({ _id: { $gte: `d:${day.slice(0, 7)}-01`, $lte: `d:${day.slice(0, 7)}-31` } }).toArray();
+    return rows.reduce((sum, row) => sum + (row.sent ?? 0), 0);
+  }
+  async sawGroup(chat: string): Promise<void> { await this.usage.updateOne({ _id: `g:${chat}` }, { $set: { expiresAt: new Date(Date.now() + 30 * DAY) } }, { upsert: true }); }
+  private async pausedUntil(): Promise<Date | null> { const row = await this.limits.findOne({ _id: QUOTA }); return row?.until && +row.until > Date.now() ? row.until : null; }
+  async level(limit: number): Promise<ZaloLevel> { const [sent, paused] = await Promise.all([this.monthly(vietnamDay(Date.now())), this.pausedUntil()]); return zaloLevel(sent, limit, !!paused); }
+  async repliesPaused(): Promise<boolean> { return !!await this.pausedUntil(); }
+  /** Counts for the admin page. */
+  async usageSummary(limits: { messages: number; users: number; groups: number }): Promise<ZaloUsageSummary> {
+    const today = vietnamDay(Date.now()), month = today.slice(0, 7), now = new Date();
+    const [rows, users, groups, paused] = await Promise.all([this.usage.find({ _id: /^d:/ }).sort({ _id: 1 }).toArray(), this.links.countDocuments(), this.usage.countDocuments({ _id: /^g:/, expiresAt: { $gt: now } }), this.pausedUntil()]);
+    const days = new Map(rows.map(row => [row._id.slice(2), row])), current = rows.filter(row => row._id.startsWith(`d:${month}`)), total = (field: 'sent' | 'skipped') => current.reduce((sum, row) => sum + (row[field] ?? 0), 0);
+    return { level: zaloLevel(total('sent'), limits.messages, !!paused), month, sent: total('sent'), skipped: total('skipped'), limit: limits.messages, observedSince: rows[0]?._id.slice(2) ?? null,
+      days: Array.from({ length: 7 }, (_, index) => vietnamDay(Date.now() - (6 - index) * DAY)).filter(date => rows[0] && date >= rows[0]._id.slice(2)).map(date => ({ date, sent: days.get(date)?.sent ?? 0, skipped: days.get(date)?.skipped ?? 0 })),
+      users, userLimit: limits.users, groups, groupLimit: limits.groups, retryAt: paused?.toISOString() ?? null };
+  }
+  /** After the plan was raised or the quota came back: the next reply tries again at once. */
+  async retryReplies(): Promise<void> { await this.limits.updateOne({ _id: QUOTA }, { $set: { until: new Date(0) } }); }
 
   /** Monthly quota: `paused` skips and counts the reply; `probe` lets one through to see whether it recovered. */
   async quotaState(): Promise<'open' | 'probe' | 'paused'> {

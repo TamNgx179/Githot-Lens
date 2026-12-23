@@ -24,7 +24,7 @@ import { FeatureFlagsService } from '../src/features/feature-flags/services/feat
 import { ZaloBotConfig } from '../src/features/zalo-bot/zalo-bot.config.js';
 import { cleanDraft, ZaloBotProcessor, ZALO_LIMITS } from '../src/features/zalo-bot/zalo-bot.processor.js';
 import { askReply, maskEmail, REPLY } from '../src/features/zalo-bot/zalo-bot.replies.js';
-import { ZaloBotStore } from '../src/features/zalo-bot/zalo-bot.store.js';
+import { zaloLevel, ZaloBotStore } from '../src/features/zalo-bot/zalo-bot.store.js';
 import { PUSH_DELIVERY } from '../src/features/notifications/adapters/push-delivery.js';
 import { ZaloDraftPushDispatcher } from '../src/features/zalo-bot/zalo-draft-push.dispatcher.js';
 import { ZaloBotPoller } from '../src/features/zalo-bot/zalo-bot.poller.js';
@@ -101,7 +101,7 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
   });
   beforeEach(async () => {
     Object.assign(config, enabled); names = ['Bot Lịch Lens']; webhook = false; polls = []; script = calls(meeting); delivery = []; sent.length = aiRequests.length = 0; await runtime.authRateLimitStore.resetAll();
-    for (const collection of [store.links, store.tickets, store.events, store.payloads, store.drafts, store.limits]) await (collection as any).deleteMany({});
+    for (const collection of [store.links, store.tickets, store.events, store.payloads, store.drafts, store.limits, store.usage]) await (collection as any).deleteMany({});
   });
   afterEach(async () => { await worker?.stop(); worker = undefined; });
   afterAll(async () => { spies.forEach(spy => spy.mockRestore()); jest.restoreAllMocks(); delete process.env.CHAT_PRIVATE_DATA_PROVIDERS; delete process.env.LENS_CHAT_ENABLED; await app?.close(); await mongo?.stop(); });
@@ -426,11 +426,35 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
   it('stops replies on the monthly quota, still drafts, and recovers with one probe', async () => {
     const zaloId = await link(await account()), from = logs.length, before = sent.length; delivery = ['quota'];
     await say(zaloId, SENTENCE); await say(zaloId, SENTENCE); await say(zaloId, SENTENCE);
-    expect(sent.length).toBe(before + 1); expect(await store.drafts.countDocuments()).toBe(1); expect(await store.events.countDocuments({ state: 'pending' })).toBe(0);
+    expect(sent.length).toBe(before + 1); expect(await store.drafts.countDocuments()).toBe(3); expect(await store.drafts.countDocuments({ 'ask.until': { $gt: new Date() } })).toBe(0); expect(await store.events.countDocuments({ state: 'pending' })).toBe(0);
     expect(logs.slice(from).filter(line => line.includes('ZALO_BOT_QUOTA_PAUSED'))).toHaveLength(1);
-    const row = (await store.limits.findOne({ _id: 'quota-pause' }))!; expect(row.count).toBe(3); expect(+row.until!).toBeLessThanOrEqual(Date.now() + 6 * 3600_000 + 60_000);
+    const row = (await store.limits.findOne({ _id: 'quota-pause' }))!; expect(row.count).toBe(2); expect(+row.until!).toBeLessThanOrEqual(Date.now() + 6 * 3600_000 + 60_000);
     await store.limits.updateOne({ _id: 'quota-pause' }, { $set: { until: new Date(0) } }); await say(zaloId, SENTENCE);
-    expect(sent.length).toBe(before + 2); expect(logs.at(-1)).toContain('ZALO_BOT_QUOTA_RESUMED skippedReplies=3'); expect(await store.limits.countDocuments({ _id: 'quota-pause' })).toBe(0);
+    expect(sent.length).toBe(before + 2); expect(logs.at(-1)).toContain('ZALO_BOT_QUOTA_RESUMED skippedReplies=2'); expect(await store.limits.countDocuments({ _id: 'quota-pause' })).toBe(0);
+  });
+  describe('monthly message budget', () => {
+    const used = async (sent: number) => { const day = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10); await store.usage.updateOne({ _id: `d:${day}` }, { $set: { sent, expiresAt: new Date(Date.now() + 1e8) } }, { upsert: true }); };
+    const summary = () => store.usageSummary(config.limits), drafts = async (who: any) => (await api(who, 'get', 'drafts')).body.items;
+    it('counts sent and unknown messages, groups and accounts without identities', async () => {
+      const zaloId = await link(await account()); await store.usage.deleteMany({}); delivery = ['sent', 'unknown', 'rejected', 'retry']; for (let i = 0; i < 4; i++) await say(zaloId, '/lich'); await due(); await drain(); await inGroup(zaloId, SENTENCE);
+      const value = await summary(); expect(value).toMatchObject({ level: 'normal', limit: 3000, users: 1, userLimit: 50, groups: 1, groupLimit: 3, retryAt: null }); expect(value.sent).toBeGreaterThanOrEqual(3); expect(value.days).toEqual([{ date: expect.any(String), sent: value.sent, skipped: 0 }]);
+      expect(JSON.stringify(await store.usage.find().toArray())).not.toMatch(/group-1|z-|Synthetic/);
+      expect([zaloLevel(2399, 3000, false), zaloLevel(2400, 3000, false), zaloLevel(2850, 3000, false), zaloLevel(0, 3000, true)]).toEqual(['normal', 'saving', 'critical', 'exhausted']);
+    });
+    it('drops only hints from 80 percent and logs once when it gets there', async () => {
+      const zaloId = await link(await account()); await used(2399); const from = logs.length; expect(await say(zaloId, SENTENCE)).toEqual([expect.stringContaining('Đúng chưa?')]);
+      expect(logs.slice(from).filter(line => line.includes('ZALO_BOT_QUOTA_LOW sent=2400 limit=3000'))).toHaveLength(1);
+      expect(await inGroup(zaloId, '@Bot Lịch Lens')).toEqual([]); expect(await inGroup('z-new', SENTENCE)).toEqual([]); expect(await say(zaloId, 'ok')).toHaveLength(1); expect((await say('z-other', 'hi'))[0]).toContain(ZALO_LINK_PAGE);
+    });
+    it('sends new schedules to the app from 95 percent, still finishing what waits for OK', async () => {
+      const who = await account(), zaloId = await link(who); await say(zaloId, SENTENCE); await used(2900); expect(await say(zaloId, 'ok')).toEqual([expect.stringContaining('Mở Lens')]); expect(await drafts(who)).toHaveLength(1);
+      script = calls({ ...meeting, title: 'Khác' }); expect(await say(zaloId, SENTENCE)).toEqual([REPLY.toApp]); expect(await say(zaloId, SENTENCE)).toEqual([]); expect(await drafts(who)).toHaveLength(3);
+      expect(await store.drafts.countDocuments({ 'push.state': 'pending', ask: { $exists: false } })).toBe(3);
+    });
+    it('releases a question nobody could see, tells the app, and can be retried early', async () => {
+      const who = await account(), zaloId = await link(who); delivery = ['quota']; await say(zaloId, SENTENCE); expect(await drafts(who)).toHaveLength(1); expect((await summary()).level).toBe('exhausted'); expect((await summary()).skipped).toBe(1);
+      expect((await api(who, 'get', 'status')).body.repliesPaused).toBe(true); await store.retryReplies(); expect((await api(who, 'get', 'status')).body).not.toHaveProperty('repliesPaused'); expect(await say(zaloId, SENTENCE)).toEqual([expect.stringContaining('Đúng chưa?')]);
+    });
   });
   describe('polling', () => {
     const poller = () => { const value = app.get(ZaloBotPoller) as any; value.nextAt = 0; return value as ZaloBotPoller; };
