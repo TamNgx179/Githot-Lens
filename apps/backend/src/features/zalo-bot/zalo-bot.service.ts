@@ -20,6 +20,8 @@ export const ZALO_MAX_TEXT = 4000;
 /** Version 2 says that a confirmed schedule is saved without opening the app. Every save still needs its own OK. */
 export const ZALO_CONSENT = 2;
 const YES = /^(?:ok(?: luu| nha| nhe| em| ban)?|oke|okay|okie|oki|dung|dung roi|dung vay|chuan|chuan roi|xac nhan|dong y|luu|luu di|luu lai|yes)$/;
+/** A greeting gets fixed instructions: the AI would answer it as small talk, sometimes in English. */
+const HELLO = /^(?:(?:hi+|hello|helo|hey|alo+|xin chao|chao)(?: (?:bot|ban|em|anh|chi|ad|ca nha))?|\/?start|\/?help|huong dan)$/;
 const NO = /^(?:huy|huy lich|huy bo|bo|bo di|khong luu)$/;
 
 export type ZaloInbound = { chatId: string; displayName: string | null; text?: string; group?: boolean };
@@ -110,7 +112,7 @@ export class ZaloBotService {
       const account = YES.test(plain) ? 'confirm' : NO.test(plain) ? 'undo' : plain === 'huy lien ket' || plain === 'huy ket noi' ? 'cancel' : null;
       // Unlinking belongs to the private chat; in a group people only answer about their own schedule there.
       if (group && account === 'cancel') return;
-      if (!text) kind = 'usage';
+      if (!text || HELLO.test(plain)) kind = 'usage';
       else if (account) {
         kind = account;
         // "Đúng" can also answer a question the bot asked about the schedule.
