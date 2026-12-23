@@ -51,8 +51,8 @@ import { projectDraftZone } from '../model/draft-timezone';
 export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = false, onEditorClose, onCreated, focusDate, focusVisit, accessory, onReviewSave }: {
   externalReview?: CalendarEditorRequest | null; onReviewConsumed?: () => void;
   editorOnly?: boolean; onEditorClose?: () => void; onCreated?: (date: string) => void; focusDate?: string; focusVisit?: string;
-  /** Extra entry shown with the calendar sources. */
-  accessory?: ReactNode;
+  /** Extra entry shown with the calendar sources. `editing` is true while something that must not be replaced is open. */
+  accessory?: (editing: boolean) => ReactNode;
   /** Outcome of creating the event for a review request. An uncertain save reports only 'started'. */
   onReviewSave?: (requestId: string, state: 'started' | 'saved' | 'failed') => void | Promise<void>;
 } = {}) {
@@ -635,7 +635,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
           })),
         } : null} />}
       </View> : <Button mode="contained" style={{ width: '100%' }} contentStyle={{ minHeight: 48 }} onPress={() => setPane('add')}>{t('Add', 'Thêm')}</Button>}
-      {accessory}
+      {accessory?.(pane !== null && pane !== 'detail')}
       {sourceError && <Text style={{ color: theme.colors.error }}>{t('Could not save calendar choice. Try again.', 'Chưa lưu được lựa chọn lịch. Vui lòng thử lại.')}</Text>}
       {activeError && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{message(activeError)}</Text>}
       {source === 'device' && device.createBatch && !batchComplete(device.createBatch) && <Button mode="outlined" disabled={batchWriting} onPress={() => setPane('batch')}>{t('Review unfinished creation', 'Xem lượt tạo chưa hoàn tất')}</Button>}

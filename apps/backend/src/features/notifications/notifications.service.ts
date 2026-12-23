@@ -98,6 +98,14 @@ export class NotificationsService {
    */
   async sendJobReady(userId: string, jobId: string, already: readonly string[] = []): Promise<JobReadyDelivery> {
     if (!/^[a-zA-Z0-9-]{1,80}$/.test(jobId)) throw new Error('INVALID_JOB_ID');
+    return this.deliver(userId, already, token => this.delivery.sendJobReady(token, jobId));
+  }
+  /** Same owner, session and device rules as `sendJobReady`; used only by the worker's Zalo draft outbox. */
+  async sendZaloDraft(userId: string, draftId: string, count: number, already: readonly string[] = []): Promise<JobReadyDelivery> {
+    if (!/^[a-f0-9]{32}$/.test(draftId)) throw new Error('INVALID_DRAFT_ID');
+    return this.deliver(userId, already, token => this.delivery.sendZaloDraft(token, draftId, count));
+  }
+  private async deliver(userId: string, already: readonly string[], send: (token: string) => Promise<'sent' | 'invalid-token'>): Promise<JobReadyDelivery> {
     if (process.env.FCM_ENABLED !== 'true')
       throw new ServiceUnavailableException({ code: 'PUSH_NOT_CONFIGURED' });
     const user = await this.users
@@ -125,7 +133,7 @@ export class NotificationsService {
       ) { await unbind(device.token); continue; }
       let outcome: 'sent' | 'invalid-token';
       try {
-        outcome = await this.delivery.sendJobReady(device.token, jobId);
+        outcome = await send(device.token);
       } catch {
         retry = true;
         continue;

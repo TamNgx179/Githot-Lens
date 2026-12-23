@@ -11,6 +11,6 @@ export function ConnectedCalendarScreen() {
   const route = useRoute<RouteProp<MainTabParams, 'Calendar'>>();
   return <CalendarScreen focusDate={route.params?.focusDate} focusVisit={route.params?.visit}
     externalReview={root.calendarReview} onReviewConsumed={() => root.setCalendarReview(null)}
-    accessory={<ZaloDrafts current={root.calendarReview} onReview={root.setCalendarReview} />}
+    accessory={editing => <ZaloDrafts current={root.calendarReview} editing={editing} onReview={root.setCalendarReview} />}
     onReviewSave={user ? (requestId, state) => zaloLedger(user.id).report(requestId, state) : undefined} />;
 }

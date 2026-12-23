@@ -58,13 +58,17 @@ export function useZaloDrafts() {
   const { manager, user } = useAuth(), owner = user?.id || 'none', ledger = zaloLedger(owner);
   const [items, setItems] = useState<ZaloDraft[]>([]), [failed, setFailed] = useState(false), [, redraw] = useState(0);
   const turn = useRef(0), removing = useRef(new Set<string>());
+  /** The load number of the newest successful load; a caller that must see fresh data waits for `fresh()`. */
+  const [loaded, setLoaded] = useState(0), wanted = useRef(0);
   const remove = useCallback(async (id: string) => {
     if (removing.current.has(id)) return false;
     removing.current.add(id);
     try {
       await manager.authorized(token => zaloApi.removeDraft(token, id));
       ++turn.current; if (alive.current) setItems(previous => previous.filter(item => item.id !== id));
-      await ledger.forget([id]); return true;
+      await ledger.forget([id]);
+      if (alive.current && wanted.current) void reload.current(); // The removal overtook a load someone waits for.
+      return true;
     } catch { return false; } finally { removing.current.delete(id); }
   }, [manager, ledger]);
   const load = useCallback(async () => {
@@ -75,16 +79,19 @@ export function useZaloDrafts() {
       const status = await manager.authorized(token => zaloApi.status(token)); linked = Boolean(status.link);
       const next = linked ? (await Promise.all([manager.authorized(token => zaloApi.drafts(token)), ledger.load()]))[0] : [];
       if (!alive.current || ticket !== turn.current) return;
-      setItems(next); setFailed(false);
+      setItems(next); setFailed(false); setLoaded(ticket);
       // A saved draft stays hidden and its removal is retried until the server accepts it.
       for (const item of next) if (ledger.state(item.id) === 'saved') void remove(item.id);
-    } catch { if (alive.current && ticket === turn.current && (linked || current.current.length)) setFailed(true); }
+    } catch { if (alive.current && ticket === turn.current && (linked || current.current.length || wanted.current)) setFailed(true); }
   }, [manager, owner, ledger, remove]);
   const alive = useActive(load), current = useRef(items); current.current = items;
+  const reload = useRef(load); reload.current = load;
+  const request = useCallback(() => { wanted.current = turn.current + 1; void load(); }, [load]);
+  const settle = useCallback(() => { wanted.current = 0; }, []);
   useEffect(() => ledger.subscribe(() => {
     if (!alive.current) return;
     redraw(value => value + 1);
     for (const item of current.current) if (ledger.state(item.id) === 'saved') void remove(item.id);
   }), [ledger, remove]);
-  return { items: items.filter(item => ledger.state(item.id) !== 'saved'), failed, load, remove, ledger };
+  return { items: items.filter(item => ledger.state(item.id) !== 'saved'), failed, load, remove, ledger, request, settle, fresh: wanted.current > 0 && loaded >= wanted.current };
 }

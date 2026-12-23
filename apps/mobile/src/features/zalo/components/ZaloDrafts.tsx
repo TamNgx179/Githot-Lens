@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Text, useTheme } from 'react-native-paper';
 import { randomUUID } from 'expo-crypto';
@@ -7,20 +7,23 @@ import { Button } from '../../../shared/components/DepthControls';
 import { KeyboardSafeDialog } from '../../../shared/components/KeyboardSafeDialog';
 import { surfaceDepth } from '../../../shared/components/surface-depth';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
+import { useFeedback } from '../../../shared/feedback/FeedbackProvider';
 import { useAuth } from '../../auth/context/AuthProvider';
 import { RepeatSummary } from '../../calendar/components/DraftReviewNotices';
 import type { CalendarEditorRequest } from '../../calendar/contracts';
 import { parseDate } from '../../calendar/model/calendar-model';
+import { usePushTarget } from '../../notifications/PushTargetProvider';
 import { useZaloDrafts } from '../hooks/useZalo';
 import { zaloReview, type ZaloDraft } from '../services/zalo-api';
 
-type Props = { current: CalendarEditorRequest | null; onReview(request: CalendarEditorRequest): void };
+/** `editing`: a calendar form or dialog is open, so a tapped notification must not replace it. */
+type Props = { current: CalendarEditorRequest | null; editing?: boolean; onReview(request: CalendarEditorRequest): void };
 export function ZaloDrafts(props: Props) {
   const { manager, user } = useAuth();
   return user ? <Drafts key={`${user.id}:${manager.sessionEpoch}`} {...props} /> : null;
 }
-function Drafts({ current, onReview }: Props) {
-  const { items, failed, load, remove, ledger } = useZaloDrafts(), { t, language } = usePreferences(), theme = useTheme(), { colors } = theme;
+function Drafts({ current, editing = false, onReview }: Props) {
+  const { items, failed, load, remove, ledger, request, settle, fresh } = useZaloDrafts(), push = usePushTarget(), feedback = useFeedback(), { t, language } = usePreferences(), theme = useTheme(), { colors } = theme;
   const [open, setOpen] = useState(false), [confirming, setConfirming] = useState<string | null>(null), [busy, setBusy] = useState(false), [notice, setNotice] = useState<'remove' | 'busy' | null>(null);
   const close = () => { if (!busy) { setOpen(false); setConfirming(null); setNotice(null); } };
   const day = (date: string) => parseDate(date)?.toLocaleDateString(language === 'vi' ? 'vi-VN' : 'en-GB', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }) || date;
@@ -29,9 +32,22 @@ function Drafts({ current, onReview }: Props) {
     if (ledger.state(item.id) === 'saved') return;
     // Never replace a different draft the user has not finished yet.
     if (current && !ledger.owns(current.requestId)) { setNotice('busy'); return; }
-    const request = zaloReview(item, ledger.begin(item.id, item.expiresAt, randomUUID));
-    close(); onReview(request);
+    const next = zaloReview(item, ledger.begin(item.id, item.expiresAt, randomUUID));
+    close(); onReview(next);
   };
+  // A tapped notification only names a draft. It opens after this account's own list has been fetched again.
+  const target = push.draft;
+  useEffect(() => { if (target) request(); }, [target, request]);
+  useEffect(() => { if (push.arrivals) void load(); }, [push.arrivals, load]);
+  useEffect(() => {
+    if (!target || !fresh) return;
+    settle(); push.draftDone(target.seq);
+    const item = items.find(row => row.id === target.draftId);
+    if (!item && (target.single || !items.length)) feedback.show(t('This Zalo draft was already saved, removed or has expired.', 'Bản nháp Zalo này đã được lưu, đã xóa hoặc hết hạn.'), 'info');
+    else if (editing) feedback.show(t('Finish what is open in Calendar first. The draft is waiting under From Zalo.', 'Hãy làm xong phần đang mở trong Lịch trước. Bản nháp vẫn nằm trong mục Từ Zalo.'), 'info');
+    else if (item && target.single && ledger.state(item.id) !== 'saving' && (!current || ledger.owns(current.requestId))) review(item);
+    else { setConfirming(null); setNotice(null); setOpen(true); }
+  }, [target, fresh]);
   if (!items.length) return failed ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
     <Text variant="bodySmall" accessibilityLiveRegion="polite" style={{ flex: 1, color: colors.onSurfaceVariant }}>{t('Could not load Zalo drafts.', 'Chưa tải được bản nháp từ Zalo.')}</Text>
     <Button compact accessibilityLabel={t('Retry Zalo drafts', 'Tải lại bản nháp Zalo')} onPress={() => void load()}>{t('Retry', 'Thử lại')}</Button>

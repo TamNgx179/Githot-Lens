@@ -14,6 +14,7 @@ import { createRagIndexHandler } from '../../backend/dist/src/features/rag/rag-i
 import { sweepRagIndexes } from '../../backend/dist/src/features/rag/rag-retriever.js';
 import { createCalendarDocumentHandler } from '../../backend/dist/src/features/document-jobs/calendar-document.handler.js';
 import { JobReadyPushDispatcher } from '../../backend/dist/src/features/notifications/job-ready-push.dispatcher.js';
+import { ZaloDraftPushDispatcher } from '../../backend/dist/src/features/zalo-bot/zalo-draft-push.dispatcher.js';
 import { AccountCleanupService } from '../../backend/dist/src/features/account-cleanup/account-cleanup.service.js';
 
 async function startConsumer() {
@@ -31,8 +32,8 @@ if (process.env.LENS_DOCUMENT_CALENDAR_ENABLED === 'true') {
 const worker = new CalendarWorkerRuntime(app.get(CalendarService), app.get(CalendarQuota), app.get(CalendarWebhook), app.get(CloudJobsService), app.get(AccountCleanupService));
 let stopping = false, ready = false;
 // Job-ready push (Phát): drains the completion outbox only while this process holds the worker singleton.
-const push = app.get(JobReadyPushDispatcher);
-const pushTimer = setInterval(() => { if (ready && !stopping) void worker.assertOwner().then(() => push.drain()).catch(() => undefined); }, 5000);
+const push = app.get(JobReadyPushDispatcher), draftPush = app.get(ZaloDraftPushDispatcher);
+const pushTimer = setInterval(() => { if (ready && !stopping) void worker.assertOwner().then(() => Promise.allSettled([push.drain(), draftPush.drain()])).catch(() => undefined); }, 5000);
 // Expired / model-orphaned RAG indexes (Phát, week 5): bounded sweep every 5 minutes, only under the singleton.
 // Counts only in the log line; never owner or document ids.
 const ragStore = app.get(RagIndexRepository, { strict: false });

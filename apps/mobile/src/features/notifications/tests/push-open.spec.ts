@@ -8,6 +8,16 @@ describe('job-ready push open', () => {
       expect(parsePushOpen(bad)).toBeNull();
   });
 
+  it('accepts a Zalo draft notification only with a server draft id', () => {
+    const draftId = 'a'.repeat(32);
+    expect(parsePushOpen({ kind: 'zalo-draft', draftId, count: '1' })).toEqual({ kind: 'zalo-draft', draftId, single: true });
+    for (const count of ['3', undefined, 1]) expect(parsePushOpen({ kind: 'zalo-draft', draftId, count })).toEqual({ kind: 'zalo-draft', draftId, single: false });
+    for (const bad of [undefined, '../x', 'A'.repeat(32), 'a'.repeat(31), 7]) expect(parsePushOpen({ kind: 'zalo-draft', draftId: bad, count: '1' })).toBeNull();
+    const ports = { open: jest.fn(), ready: jest.fn(), generic: jest.fn() }, router = new PushOpenRouter(ports), data = { kind: 'zalo-draft', draftId, count: '1' };
+    router.received(data); router.received(data); expect(ports.ready).toHaveBeenCalledTimes(1);
+    router.response('tap', data); router.response('tap', data); expect(ports.open).toHaveBeenCalledTimes(1); expect(ports.generic).not.toHaveBeenCalled();
+  });
+
   it('routes a tap once even when cold start and the listener both report it', () => {
     const ports = { open: jest.fn(), ready: jest.fn(), generic: jest.fn() };
     const router = new PushOpenRouter(ports);

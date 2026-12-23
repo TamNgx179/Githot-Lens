@@ -15,13 +15,17 @@ jest.mock('react-native-safe-area-context', () => jest.requireActual('react-nati
 jest.mock('expo-crypto', () => ({ randomUUID: () => `8ff68d83-3448-412b-8cb8-${String(++mockId).padStart(12, '0')}` }));
 jest.mock('../services/zalo-runtime', () => ({ zaloApi: { status: jest.fn(), createCode: jest.fn(), unlink: jest.fn(), drafts: jest.fn(), removeDraft: jest.fn() },
   zaloLedger: jest.fn(), codeCopier: () => mockCopy }));
-let mockAuth: any, mockId = 0;
+jest.mock('../../notifications/PushTargetProvider', () => ({ usePushTarget: () => mockPush }));
+jest.mock('../../../shared/feedback/FeedbackProvider', () => ({ useFeedback: () => ({ show: mockShow }) }));
+let mockAuth: any, mockId = 0, mockPush: any;
+const mockShow = jest.fn();
 const mockCopy = jest.fn(async () => {}), api = zaloApi as jest.Mocked<typeof zaloApi>;
 const unlinked = { available: true, botUrl: 'https://zalo.me/1', link: null, pendingDrafts: 0 }, linked = { ...unlinked, link: { displayName: 'An' }, pendingDrafts: 1 };
 const draft = { id: 'one', expiresAt: Date.now() + 1e8, draft: { title: 'Họp', date: '2026-12-28', endDate: '2026-12-28', start: '09:00', end: '10:00', allDay: false, location: 'A3', recurrence: { frequency: 'daily' as const, interval: 1, count: 3 } } };
 const wrap = (node: React.ReactNode) => <PaperProvider settings={{ icon: () => null }}>{node}</PaperProvider>;
 const press = async (name: string | RegExp) => { await fireEvent.press(screen.getByRole('button', { name })); };
 beforeEach(() => {
+  mockPush = { draft: null, draftDone: jest.fn(() => { mockPush = { ...mockPush, draft: null }; }), arrivals: 0 };
   mockAuth = { user: { id: 'a' }, manager: { sessionEpoch: 1, authorized: (action: any) => action('token') } };
   const ledgers = new Map<string, DraftLedger>();
   (zaloLedger as jest.Mock).mockImplementation((owner: string) => {
@@ -104,4 +108,29 @@ it('clears one account before another loads and ignores its late response', asyn
 it('offers a retry when a linked account cannot load drafts', async () => {
   api.drafts.mockRejectedValueOnce(new Error('offline')); await render(wrap(<ZaloDrafts current={null} onReview={jest.fn()} />));
   await fireEvent.press(await screen.findByRole('button', { name: 'Retry Zalo drafts' })); expect(await screen.findByRole('button', { name: 'From Zalo (1)' })).toBeTruthy();
+});
+const tap = async (target: any, props: any = {}) => { mockPush = { ...mockPush, draft: { draftId: 'one', single: true, seq: 1, ...target } }; const review = jest.fn();
+  const node = () => wrap(<ZaloDrafts current={null} onReview={review} {...props} />), view = await render(node()); return { review, view, node }; };
+it('opens the tapped draft for review after fetching the list again, once', async () => {
+  const { review, view, node } = await tap({}); await waitFor(() => expect(review).toHaveBeenCalledTimes(1));
+  expect(review).toHaveBeenCalledWith(expect.objectContaining({ draft: expect.objectContaining({ title: 'Họp' }) })); expect(mockPush.draftDone).toHaveBeenCalledWith(1); expect(mockShow).not.toHaveBeenCalled();
+  await view.rerender(node()); expect(review).toHaveBeenCalledTimes(1);
+});
+it('opens the list for several drafts and says when a tapped draft is gone', async () => {
+  const several = await tap({ single: false }); expect(await screen.findByText('Not saved yet. Review each one before saving.')).toBeTruthy(); expect(several.review).not.toHaveBeenCalled();
+  await cleanup(); const gone = await tap({ draftId: 'other' }); await waitFor(() => expect(mockShow).toHaveBeenCalledWith(expect.stringMatching(/already saved, removed or has expired/), 'info')); expect(gone.review).not.toHaveBeenCalled();
+});
+it('never replaces open work when a notification is tapped', async () => {
+  const { review } = await tap({}, { editing: true }); await waitFor(() => expect(mockShow).toHaveBeenCalledWith(expect.stringMatching(/Finish what is open/), 'info')); expect(review).not.toHaveBeenCalled();
+  await cleanup(); mockShow.mockClear(); await tap({ draftId: 'other' }, { editing: true }); await waitFor(() => expect(mockShow).toHaveBeenCalledWith(expect.stringMatching(/already saved, removed or has expired/), 'info'));
+  await cleanup(); const busy = await tap({}, { current: { source: 'document', requestId: 'other', draft: draft.draft } });
+  expect(await screen.findByText('Not saved yet. Review each one before saving.')).toBeTruthy(); expect(busy.review).not.toHaveBeenCalled();
+});
+it('keeps a tapped draft waiting through a failed load and opens it after the retry', async () => {
+  api.status.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
+  const { review } = await tap({}); await fireEvent.press(await screen.findByRole('button', { name: 'Retry Zalo drafts' })); await waitFor(() => expect(review).toHaveBeenCalledTimes(1));
+});
+it('refreshes the list when a notification arrives while Calendar is open', async () => {
+  api.drafts.mockResolvedValueOnce([]); const node = () => wrap(<ZaloDrafts current={null} onReview={jest.fn()} />), view = await render(node()); await waitFor(() => expect(api.drafts).toHaveBeenCalledTimes(1));
+  mockPush = { ...mockPush, arrivals: 1 }; await view.rerender(node()); expect(await screen.findByRole('button', { name: 'From Zalo (1)' })).toBeTruthy();
 });

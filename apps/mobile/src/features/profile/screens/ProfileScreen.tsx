@@ -108,7 +108,7 @@ export function ProfileScreen() {
             if (note) setMessage(note);
           })} />
         </View>
-        <Text variant="bodySmall" style={[styles.pushDescription, { color: theme.colors.onSurfaceVariant }]}>{t('Know when your results are ready', 'Nhận tin khi kết quả sẵn sàng')}</Text>
+        <Text variant="bodySmall" style={[styles.pushDescription, { color: theme.colors.onSurfaceVariant }]}>{t('Know when results or Zalo drafts are ready', 'Nhận tin khi có kết quả hoặc bản nháp từ Zalo')}</Text>
         {!permission && <Pressable accessibilityRole="button" accessibilityLabel={t('Notification settings', 'Cài đặt thông báo')}
           disabled={busy} onPress={() => void run(() => Linking.openSettings())}
           style={({ pressed }) => [styles.notificationSettings, { opacity: busy ? .5 : pressed ? .65 : 1 }]}>

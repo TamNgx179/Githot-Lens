@@ -247,6 +247,8 @@ export class ZaloBotProcessor implements OnModuleInit, WorkerTask {
       const warnings = scheduleWarnings({ date: draft.date, endDate: draft.endDate ?? null, start: draft.start ?? null, end: draft.end ?? null, allDay: draft.allDay === true }, said, said, now.toISOString(), draft.recurrence);
       return { _id: createHash('sha256').update(`${event._id}:${index}`).digest('hex').slice(0, 32), userId: link._id, draft, ...(warnings.length ? { warnings } : {}), createdAt: now, expiresAt: new Date(+now + ZALO_DRAFT_MS) };
     });
+    // One notification per message, however many events it held.
+    if (drafts.length) drafts[0].push = { state: 'pending', count: drafts.length, attempts: 0, at: now };
     if (drafts.length) return { reply: await say(draftReply(drafts), groupDraftReply(drafts, inbound.displayName)), write: async session => { await forget(session); await this.store.drafts.insertMany(drafts, { session }); } };
     // One short question at most; general chat answers are not forwarded.
     const question = answer.replace(/\s+/g, ' ').trim();
