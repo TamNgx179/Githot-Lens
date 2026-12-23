@@ -17,6 +17,7 @@ import { AccountCleanupService } from '../account-cleanup/account-cleanup.servic
 
 const accepted = { accepted: true, message: 'Nếu tài khoản phù hợp, email hướng dẫn sẽ được gửi.' };
 const invalidLink = () => new BadRequestException({ code: 'LINK_INVALID', message: 'Liên kết không hợp lệ, đã dùng hoặc hết hạn.' });
+import { removeZaloData } from '../zalo-bot/zalo-bot.store.js';
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -216,6 +217,7 @@ export class AuthService {
       await this.connection.collection('document_job_completions').deleteMany({ ownerId: principal.userId }, { session: transaction });
       // Admin TOTP secret (Phát, week 6). Audit rows stay: metadata only, 400-day retention.
       await this.connection.collection('admin_mfa').deleteOne({ _id: principal.userId } as never, { session: transaction });
+      await removeZaloData(this.connection, principal.userId, transaction);
       await this.connection.collection('calendar_connections').deleteMany({ userId: principal.userId }, { session: transaction });
       await this.connection.collection('calendar_jobs').deleteMany({ userId: principal.userId }, { session: transaction });
       await this.connection.collection('calendar_cache').deleteMany({ userId: principal.userId }, { session: transaction });
