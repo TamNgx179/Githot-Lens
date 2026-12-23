@@ -82,6 +82,8 @@ export type AiUsageDay = { date: string; provider: string; model: string; calls:
 export type CalendarLimits = { configured: boolean; ok: boolean; policy?: { projectPerMinute: number; connectionPerMinute: number };
   used?: number; quotaPaused?: boolean; blocked?: boolean; retryAt?: string | null; observedSince?: string | null;
   history?: { date: string; lensRate: number; lensQuota: number; googleRate: number; googleQuota: number }[] };
+export type ZaloUsage = { configured: boolean; ok: boolean; level?: 'normal' | 'saving' | 'critical' | 'exhausted'; month?: string; sent?: number; skipped?: number; limit?: number; observedSince?: string | null;
+  days?: { date: string; sent: number; skipped: number }[]; users?: number; userLimit?: number; groups?: number; groupLimit?: number; retryAt?: string | null };
 export type AdminStatus = {
   generatedAt: string;
   release: { image: string | null; apiStartedAt: string; node: string };
@@ -93,7 +95,7 @@ export type AdminStatus = {
   features: Record<string, FeatureGate>;
   rag?: { ok: boolean; live: number | null; expiredPendingCleanup: number | null };
   accountCleanup?: { ok: boolean; pending: number | null; attention: number | null };
-  rateLimits?: { calendar: CalendarLimits };
+  rateLimits?: { calendar: CalendarLimits; zalo?: ZaloUsage };
   ai: { provider: string | null; fallback?: string | null; gate?: ProviderGateStatus[] | null; usage?: AiUsageDay[] | null };
 };
 
@@ -101,6 +103,7 @@ export type AdminStatus = {
 export function errorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return 'Đã có lỗi. Hãy thử lại.';
   switch (error.code) {
+    case 'ZALO_NOT_PAUSED': return 'Bot đang gửi bình thường, không cần thử lại.';
     case 'NETWORK': return 'Không kết nối được máy chủ.';
     case 'SESSION_INVALID': return 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.';
     case 'ROLE_FORBIDDEN': return 'Tài khoản không có quyền thực hiện thao tác này.';

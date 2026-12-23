@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { AdminClient, AuditItem } from '../../api/client';
 import { Empty, ErrorNotice, Icon, Loading, PageHeading } from '../../shared/Ui';
 import { usePages } from '../../shared/useRemote';
-const ACTIONS: Record<string, string> = { 'flag.update': 'Đổi cờ tính năng', 'report.triage': 'Xử lý báo cáo', 'role.update': 'Đổi vai trò (CLI)', 'ai.resume': 'Mở lại AI provider', 'mfa.enable': 'Bật MFA (cũ)', 'mfa.reset': 'Reset MFA (cũ)', 'mfa.lock': 'Khóa mã MFA (cũ)' };
+const ACTIONS: Record<string, string> = { 'flag.update': 'Đổi cờ tính năng', 'report.triage': 'Xử lý báo cáo', 'role.update': 'Đổi vai trò (CLI)', 'ai.resume': 'Mở lại AI provider', 'zalo.retry': 'Thử gửi lại Zalo bot', 'mfa.enable': 'Bật MFA (cũ)', 'mfa.reset': 'Reset MFA (cũ)', 'mfa.lock': 'Khóa mã MFA (cũ)' };
 export function AuditView({ client }: { client: AdminClient }) {
   const page = usePages<AuditItem>(client, '/v1/admin/audit'), [search, setSearch] = useState('');
   const items = page.items.filter(item => [item.action, ACTIONS[item.action], item.target, item.actorId, item.reason].join(' ').toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi')));
