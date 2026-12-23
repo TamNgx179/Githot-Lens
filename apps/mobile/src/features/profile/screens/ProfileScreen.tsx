@@ -22,6 +22,7 @@ import { SecurityDialog } from '../components/SecurityDialog';
 import type { MainStackParams } from '../../../app/navigation/navigation.types';
 
 import { useResponsiveLayout } from '../../../shared/layout/useResponsiveLayout';
+import { ZaloConnection } from '../../zalo/components/ZaloConnection';
 import { TimezoneSetting } from '../../../shared/preferences/TimezoneSetting';
 
 export function ProfileScreen() {
@@ -115,6 +116,7 @@ export function ProfileScreen() {
           <Text variant="labelLarge" style={{ flex: 1, color: theme.colors.primary }}>{t('Notification settings', 'Cài đặt thông báo')}</Text>
         </Pressable>}
       </View>
+      <ZaloConnection />
       <Text variant="titleSmall" style={styles.heading}>{t('ABOUT & PRIVACY', 'THÔNG TIN & RIÊNG TƯ')}</Text>
       <View style={section}>
         {row(t('Help & FAQ', 'Hướng dẫn & FAQ'), 'help-circle-outline', () => navigation.navigate('Help'))}<Divider />

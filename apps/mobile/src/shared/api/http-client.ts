@@ -24,6 +24,7 @@ export function createHttpClient(baseUrl: string, errorFactory: HttpErrorFactory
         const error = await response.json().catch(() => ({}));
         throw errorFactory(response.status, error && typeof error.code === 'string' ? error.code : fallbackCode);
       }
+      if (response.status === 204) return undefined as T;
       return await response.json() as T;
     } finally { clearTimeout(timeout); }
   };
