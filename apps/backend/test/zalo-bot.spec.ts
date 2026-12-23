@@ -432,6 +432,11 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
     await store.limits.updateOne({ _id: 'quota-pause' }, { $set: { until: new Date(0) } }); await say(zaloId, SENTENCE);
     expect(sent.length).toBe(before + 2); expect(logs.at(-1)).toContain('ZALO_BOT_QUOTA_RESUMED skippedReplies=2'); expect(await store.limits.countDocuments({ _id: 'quota-pause' })).toBe(0);
   });
+  it('answers a greeting with instructions in Vietnamese and without the AI', async () => {
+    const zaloId = await link(await account()), before = aiRequests.length;
+    for (const text of ['hi', 'Xin chào!', 'chào bot', '/start']) expect(await say(zaloId, text)).toEqual([REPLY.usage]);
+    expect(aiRequests).toHaveLength(before);
+  });
   describe('monthly message budget', () => {
     const used = async (sent: number) => { const day = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10); await store.usage.updateOne({ _id: `d:${day}` }, { $set: { sent, expiresAt: new Date(Date.now() + 1e8) } }, { upsert: true }); };
     const summary = () => store.usageSummary(config.limits), drafts = async (who: any) => (await api(who, 'get', 'drafts')).body.items;
