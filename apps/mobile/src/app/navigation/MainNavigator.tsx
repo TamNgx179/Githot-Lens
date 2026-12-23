@@ -108,11 +108,12 @@ function MainNavigationContent() {
     feedback = useFeedback(),
     pushTarget = usePushTarget(),
     navigationRef = useMemo(() => createNavigationContainerRef<MainStackParams>(), []),
-    pendingDocuments = useRef(false);
-  const openDocuments = () => {
-    if (navigationRef.isReady()) navigationRef.navigate('MainTabs', { screen: 'Documents' });
-    else pendingDocuments.current = true;
+    pendingTab = useRef<'Documents' | 'Calendar' | null>(null);
+  const openTab = (screen: 'Documents' | 'Calendar') => {
+    if (navigationRef.isReady()) navigationRef.navigate('MainTabs', { screen });
+    else pendingTab.current = screen;
   };
+  const openDocuments = () => openTab('Documents');
   // Content shared from another app is reviewed in Documents; nothing runs until the user confirms there.
   const { sharedFiles } = useLocalFeatures();
   useEffect(() => { if (sharedFiles) openDocuments(); }, [sharedFiles]);
@@ -124,8 +125,8 @@ function MainNavigationContent() {
   const inboxHandlers = useRef(inbox);
   inboxHandlers.current = inbox;
   // Latest handlers for long-lived listeners (language can change while subscribed).
-  const handlers = useRef({ openDocuments, focus: pushTarget.focus, notice: (message: string) => feedback.show(message, 'info'), t });
-  handlers.current = { openDocuments, focus: pushTarget.focus, notice: (message: string) => feedback.show(message, 'info'), t };
+  const handlers = useRef({ openTab, push: pushTarget, notice: (message: string) => feedback.show(message, 'info'), t });
+  handlers.current = { openTab, push: pushTarget, notice: (message: string) => feedback.show(message, 'info'), t };
   useEffect(() => {
     void refreshPushRegistration().catch(() => {});
     const rotation = Notifications.addPushTokenListener(() => {
@@ -133,11 +134,16 @@ function MainNavigationContent() {
     });
     // Payload IDs are not authorization: focus only a job this session holds, refetched with owner checks.
     const router = new PushOpenRouter({
-      open: (target) => { void inboxHandlers.current.markPush(target.jobId); handlers.current.focus(target.jobId); handlers.current.openDocuments(); },
-      ready: () => handlers.current.notice(handlers.current.t(
-        'A cloud result is ready. Open Documents to view it.',
-        'Đã xử lý xong. Mở Tài liệu để xem kết quả.',
-      )),
+      open: (target) => {
+        const { openTab, push } = handlers.current;
+        if (target.kind === 'zalo-draft') { push.focusDraft(target.draftId, target.single); openTab('Calendar'); return; }
+        void inboxHandlers.current.markPush(target.jobId); push.focus(target.jobId); openTab('Documents');
+      },
+      ready: (target) => {
+        const { notice, push, t } = handlers.current;
+        if (target.kind === 'zalo-draft') { push.draftArrived(); notice(t('New calendar draft from Zalo. Open Calendar to review it.', 'Có bản nháp lịch mới từ Zalo. Mở Lịch để kiểm tra.')); return; }
+        notice(t('A cloud result is ready. Open Documents to view it.', 'Đã xử lý xong. Mở Tài liệu để xem kết quả.'));
+      },
       generic: () => setNotification(true),
     });
     const sub = Notifications.addNotificationResponseReceivedListener((response) =>
@@ -177,7 +183,8 @@ function MainNavigationContent() {
       <NavigationContainer
         ref={navigationRef}
         onReady={() => {
-          if (pendingDocuments.current) { pendingDocuments.current = false; openDocuments(); }
+          const screen = pendingTab.current;
+          if (screen) { pendingTab.current = null; openTab(screen); }
         }}
         theme={{
           ...(theme.dark ? DarkTheme : DefaultTheme),
