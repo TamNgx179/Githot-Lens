@@ -1,4 +1,5 @@
-import { parseCode, parseDrafts, parseStatus, secureBotUrl, zaloReview, createZaloApi } from '../services/zalo-api';
+import { offerZaloLink, zaloLinkInbox } from '../services/zalo-link-inbox';
+import { parseDrafts, parseStatus, secureBotUrl, zaloReview, createZaloApi } from '../services/zalo-api';
 import { DraftLedger } from '../services/draft-ledger';
 const now = Date.parse('2026-12-23T00:00:00Z'), later = '2026-12-30T00:00:00Z', id = 'ec178889-53c2-4d51-b2e1-38a5a5556789';
 const draft = { title: 'Họp', date: '2026-12-28', start: '09:00', end: '10:00' }; // Monday
@@ -12,10 +13,10 @@ it('accepts only a secure bot link and sanitizes the linked name', () => {
   expect(parseStatus({ available: true, botUrl: 'http://x', link: { displayName: ' An\n\u202e ' }, pendingDrafts: -4 })).toEqual({ available: true, botUrl: null, link: { displayName: 'An' }, pendingDrafts: 0 });
   expect(parseStatus({ available: false, link: { displayName: 'An' } }).link).toBeNull(); expect(() => parseStatus({})).toThrow();
 });
-it('validates the code and tolerates a wrong phone clock', () => {
-  expect(parseCode({ code: 'ABCD-2345', expiresAt: '2026-12-23T00:05:00Z', botUrl: null }, now).deadline).toBe(now + 300_000);
-  expect(parseCode({ code: 'ABCD-2345', expiresAt: '2026-12-22T00:00:00Z' }, now).deadline).toBe(now + 600_000);
-  for (const code of ['abcd-2345', '<b>', '', null]) expect(() => parseCode({ code, expiresAt: later }, now)).toThrow();
+it('takes each link that opens the app once and ignores everything else', () => {
+  const link = 'githotlens://zalo-link?t=' + 'a1'.repeat(16);
+  for (const url of ['githotlens://auth?t=' + 'a1'.repeat(16), link + '0', link.slice(0, -1), 'https://x/?' + link]) { offerZaloLink(url); expect(zaloLinkInbox.current()).toBeNull(); }
+  offerZaloLink(link); expect(zaloLinkInbox.current()).toBe('a1'.repeat(16)); zaloLinkInbox.clear(); offerZaloLink(link); expect(zaloLinkInbox.current()).toBeNull();
 });
 it('skips malformed, expired and duplicate drafts without hiding valid ones', () => {
   expect(drafts(null, item({ title: '' }, { id: 'a' }), item({ date: 'x' }, { id: 'b' }), item({}, { id: '../x' }), item({}, { id: 'c', expiresAt: '2026-01-01T00:00:00Z' }), item(), item()).map(value => value.id)).toEqual(['one']);

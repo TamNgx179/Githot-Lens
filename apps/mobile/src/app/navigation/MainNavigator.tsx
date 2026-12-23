@@ -29,6 +29,7 @@ import { FeatureRuntimeProvider, useLocalFeatures } from '../FeatureRuntimeProvi
 import { IntegratedChatScreen, IntegratedDocumentsScreen } from '../IntegratedFeatureScreens';
 import { PushOpenRouter } from '../../features/notifications/services/push-open';
 import { PushTargetProvider, usePushTarget } from '../../features/notifications/PushTargetProvider';
+import { ZaloLinkPrompt } from '../../features/zalo/components/ZaloLinkPrompt';
 import { HeaderNotification } from '../../shared/components/ScreenHeader';
 import { BackHeader } from '../../shared/components/BackHeader';
 import { useNotificationInbox } from '../../features/notifications/useNotificationInbox';
@@ -246,6 +247,7 @@ function MainNavigationContent() {
         })} />
         </Stack.Navigator>
       </NavigationContainer>
+      <ZaloLinkPrompt />
       <KeyboardSafeDialog visible={notification} busy={false} onClose={() => setNotification(false)}
         actions={<Button contentStyle={{ minHeight: 48 }} onPress={() => setNotification(false)}>{t('Got it', 'Đã hiểu')}</Button>}>
         <Text variant="titleLarge">{t('Lens update', 'Cập nhật Lens')}</Text>

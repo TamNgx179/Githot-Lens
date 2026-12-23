@@ -68,6 +68,7 @@ function Drafts({ current, editing = false, onReview }: Props) {
       {items.map(item => { const { draft } = item, unconfirmed = ledger.state(item.id) === 'saving', last = draft.endDate && draft.endDate !== draft.date ? ` – ${day(draft.endDate)}` : '';
         return <View key={item.id} style={{ padding: 14, gap: 6, borderRadius: 16, backgroundColor: colors.surfaceVariant }}>
           <Text variant="titleMedium">{draft.title}</Text>
+          {!!item.sharedBy && <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>{t(`Shared by ${item.sharedBy} in a Zalo group`, `${item.sharedBy} gửi từ nhóm Zalo`)}</Text>}
           <Text>{day(draft.date)}{last}</Text>
           <Text>{draft.allDay ? t('All day', 'Cả ngày') : draft.start ? `${draft.start} – ${draft.end}` : t('Time to confirm', 'Cần xác nhận giờ')}</Text>
           {!!draft.location && <Text>{t('Location or room', 'Địa điểm hoặc phòng')}: {draft.location}</Text>}
