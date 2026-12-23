@@ -11,6 +11,7 @@ import { CalendarFailure } from './calendar.policy.js';
 import type { CalendarDeleteDto, CalendarExchangeDto, CalendarSyncDto, CalendarWriteDto } from './calendar.dto.js';
 import { CalendarDispatch } from './calendar.dispatch.js';
 import { CalendarQuota } from './calendar.quota.js';
+import type { WorkerTask } from './worker-task.js';
 import { normalizeRepeat, nextCalendarDate, parseRepeat, repeatRRule, type CalendarColor } from './calendar-options.js';
 import type { CalendarGrantFence } from '../account-cleanup/account-cleanup.service.js';
 
@@ -71,6 +72,8 @@ export function toCalendarView(event: any, timezone: string) {
 }
 @Injectable()
 export class CalendarService implements OnModuleInit {
+  /** Other features add their work here; the single worker runtime drives it. */
+  readonly workerTasks: WorkerTask[] = [];
   private colorCache?: { at: number; items: CalendarColor[] };
   async colors(userId: string) {
     const c = await this.current(userId);
@@ -158,7 +161,7 @@ export class CalendarService implements OnModuleInit {
     const deadlines = [c?.pauseUntil, rateWait?.dueAt, budget.retryAt].filter((value): value is Date => Boolean(value));
     const retryAt = unknown ? null : deadlines.length ? new Date(Math.max(...deadlines.map(value => value.getTime()))) : null;
     const blocked = Boolean(unknown || retryAt && retryAt.getTime() > Date.now());
-    return { configured: this.config.ready(), status: c?.status || 'disconnected', calendarId: c?.calendarId || null,
+    return { supportsLocation: true, configured: this.config.ready(), status: c?.status || 'disconnected', calendarId: c?.calendarId || null,
       generation: c?.generation || 0,
       calendarName: c?.calendarName || null, accountEmail: c?.accountEmail || null, timezone: c?.timezone || null, lastSyncedAt: c?.viewLastSyncedAt || null,
       retryAt, manualRefresh: { blocked, reason: budget.blocked ? budget.reason : unknown ? 'quota' : blocked ? 'provider-backoff' : null, retryAt },
@@ -326,6 +329,7 @@ export class CalendarService implements OnModuleInit {
     try { repeat = normalizeRepeat(dto.recurrence, dto.date); } catch { throw new BadRequestException({ code: 'CALENDAR_REPEAT_INVALID' }); }
     if (dto.scope === 'instance' && dto.recurrence !== undefined) throw new BadRequestException({ code: 'CALENDAR_REPEAT_SCOPE_INVALID' });
     if (dto.colorKey && !(await this.colors(userId)).items.some(color => color.key === dto.colorKey)) throw new BadRequestException({ code: 'CALENDAR_COLOR_INVALID' });
+    const location = dto.location?.replace(/[\s\p{Cc}]+/gu, ' ').trim();
     const payload: Record<string, any> = { summary: dto.title.trim(),
       start: dto.allDay ? { date: dto.date } : { dateTime: wallTime(dto.date, dto.start, dto.timezone), timeZone: dto.timezone },
       end: dto.allDay ? { date: nextCalendarDate(lastDate) } : { dateTime: wallTime(lastDate, dto.end, dto.timezone), timeZone: dto.timezone },
@@ -333,6 +337,7 @@ export class CalendarService implements OnModuleInit {
       ...(dto.reminderMinutes !== undefined ? { reminders: { useDefault: false,
         overrides: dto.reminderMinutes === null ? [] : [{ method: 'popup', minutes: dto.reminderMinutes }] } } : {}),
       ...(dto.colorKey !== undefined ? { colorId: dto.colorKey } : {}),
+      ...(location || location === '' && dto.eventId ? { location } : {}),
       ...(dto.scope ? { _lens: { scope: dto.scope, originalStartTime: dto.originalStartTime } } : {}) };
     const hash = createHash('sha256').update(JSON.stringify({ generation: c.generation, payload, eventId: dto.eventId, etag: dto.etag })).digest('hex');
     // A caller's UUID is namespaced to its owner; never reveal another owner's job.

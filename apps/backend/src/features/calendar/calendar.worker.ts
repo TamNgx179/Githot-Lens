@@ -20,6 +20,7 @@ export class CalendarWorkerRuntime {
   private queue?: Queue; private consumer?: Worker; private heartbeat?: ReturnType<typeof setInterval>;
   private scheduler?: ReturnType<typeof setInterval>; private stopped = false; private ticking = false;
   private cloudScheduler?: ReturnType<typeof setInterval>;
+  private taskScheduler?: ReturnType<typeof setInterval>; private dispatchingTasks = false;
   private cloudRedis?: Redis;
   private readonly active = new Map<string, number>();
   private maintenanceAt = Date.now();
@@ -62,7 +63,11 @@ export class CalendarWorkerRuntime {
       } else if (queued.name === 'account.cleanup' && this.accountCleanup) {
         await this.accountCleanup.process(String(queued.data.id), new CalendarAccountCleanupProvider(this.calendar.config, this.calendar.google), () => this.assertOwner());
       } else if (this.cloud && ['document.process', 'rag.index'].includes(queued.name)) await this.cloud.process(String(queued.data.id), () => this.assertOwner(), queued.data);
-      else throw new Error('UNSUPPORTED_JOB_KIND');
+      else {
+        const task = this.calendar.workerTasks.find(item => item.name === queued.name);
+        if (!task) throw new Error('UNSUPPORTED_JOB_KIND');
+        await task.process(String(queued.data.id), () => this.assertOwner());
+      }
       } finally { this.active.delete(receipt); }
     }, { connection, concurrency: 3, lockDuration: 60000, maxStalledCount: 1 });
     this.consumer.on('error', () => { /* Error details may contain connection URLs. */ });
@@ -75,10 +80,17 @@ export class CalendarWorkerRuntime {
       if (this.cloud) await this.cloud.dispatch(this.queue!);
       if (this.accountCleanup) await this.accountCleanup.dispatch(this.queue!);
     }).catch(() => undefined); }, 1000);
+    if (this.calendar.workerTasks.length) this.taskScheduler = setInterval(() => { void this.dispatchTasks().catch(() => undefined); }, 1000);
     await this.consumer.waitUntilReady();
     await this.tick();
     if (this.progress.running) await redis.set('lens-worker:health', JSON.stringify({ owner: this.owner, at: Date.now(), ...this.progress }), 'PX', 30_000);
     return true;
+  }
+  /** Separate from cloud and cleanup dispatch, so a failure on either side cannot stop the other. */
+  private async dispatchTasks() {
+    if (this.dispatchingTasks) return; this.dispatchingTasks = true;
+    try { await this.assertOwner(); for (const task of this.calendar.workerTasks) await task.dispatch(this.queue!); }
+    finally { this.dispatchingTasks = false; }
   }
   async assertOwner() {
     if (this.stopped || await (await this.redis()).get(singletonKey) !== this.owner) throw new CalendarFailure('WORKER_LEASE_LOST');
@@ -417,7 +429,7 @@ export class CalendarWorkerRuntime {
   }
   async stop() {
     this.stopped = true; if (this.heartbeat) clearInterval(this.heartbeat); if (this.scheduler) clearInterval(this.scheduler);
-    if (this.cloudScheduler) clearInterval(this.cloudScheduler);
+    if (this.cloudScheduler) clearInterval(this.cloudScheduler); if (this.taskScheduler) clearInterval(this.taskScheduler);
     await this.consumer?.close(); await this.queue?.close();
     try { await (await this.redis()).eval(release, 1, singletonKey, this.owner); } catch { /* TTL expires. */ }
     this.cloudRedis?.disconnect();
@@ -432,7 +444,8 @@ function sameWrite(event: any, payload: any) {
       event.reminders.overrides.some((actual: { method: string; minutes: number }) => actual.method === expected.method && actual.minutes === expected.minutes)));
   return remindersMatch && event.summary === payload.summary && boundary(event.start, payload.start) && boundary(event.end, payload.end) &&
     (payload.recurrence === undefined || canonicalRules(event.recurrence) === canonicalRules(payload.recurrence)) &&
-    (payload.colorId === undefined || (event.colorId || null) === (payload.colorId || null));
+    (payload.colorId === undefined || (event.colorId || null) === (payload.colorId || null)) &&
+    (payload.location === undefined || (event.location || '') === payload.location);
 }
 function canonicalRules(lines: unknown) {
   return JSON.stringify((Array.isArray(lines) ? lines : []).map(line => typeof line === 'string' ? line.replace(/^RRULE:/, '').split(';').filter(part => part !== 'INTERVAL=1' && part !== 'WKST=MO').map(part => part.startsWith('BYDAY=') ? 'BYDAY=' + part.slice(6).split(',').sort().join(',') : part).sort().join(';') : 'INVALID').sort());

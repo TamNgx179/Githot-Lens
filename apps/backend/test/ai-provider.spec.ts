@@ -7,6 +7,8 @@ import { Test } from '@nestjs/testing';
 import { parseSse } from '../src/features/ai/stream/sse.js';
 import { withTimeouts } from '../src/features/ai/stream/with-timeouts.js';
 import { validateToolCall, assertToolDefinitions } from '../src/features/ai/tool-calls.js';
+import { CALENDAR_DRAFT_TOOL } from '../src/features/chat/chat-tools.js';
+import { GroqAdapter } from '../src/features/ai/adapters/groq.adapter.js';
 import { GeminiAdapter } from '../src/features/ai/adapters/gemini.adapter.js';
 import { CodexAdapter } from '../src/features/ai/adapters/codex/codex.adapter.js';
 import { CodexCredentialStore } from '../src/features/ai/adapters/codex/codex-credentials.js';
@@ -78,6 +80,21 @@ describe('tool call allowlist', () => {
   });
 });
 
+describe('calendar draft arguments', () => {
+  const check = (args: unknown) => validateToolCall('fake', [CALENDAR_DRAFT_TOOL], CALENDAR_DRAFT_TOOL.name, args);
+  const base = { title: 'Họp', date: '2027-01-05' }, recurrence = { frequency: 'weekly', interval: 1, weekdays: [2] };
+  it('treats null and unknown optional keys as absent and is idempotent', () => {
+    const args = check(JSON.stringify({ ...base, start: null, end: null, allDay: null, destination: null, location: null, recurrence: { ...recurrence, until: null, count: null }, recurrenceNeedsReview: null, attendees: ['a'] }));
+    expect(args).toEqual({ ...base, recurrence }); expect(check(args)).toEqual(args);
+  });
+  it('drops an unusable place or rule instead of failing the answer', () => {
+    expect(check({ ...base, location: 'x'.repeat(201), recurrence: 'RRULE:FREQ=WEEKLY' })).toEqual({ ...base, recurrenceNeedsReview: true });
+    expect(check({ ...base, location: 5, recurrence: { ...recurrence, weekdays: [3] } })).toEqual({ ...base, recurrenceNeedsReview: true });
+  });
+  it.each([[{ title: null, date: '2027-01-05' }], [{ title: 'Họp' }], [{ ...base, date: 5 }], [{ ...base, allDay: 'yes' }], [{ ...base, destination: 'other' }], [JSON.stringify({ ...base, note: 'x'.repeat(17_000) })]])(
+    'still rejects bad required fields, wrong types and oversized calls %#', args => expect(() => check(args)).toThrow(AiProviderError));
+});
+
 describe('GeminiAdapter', () => {
   const settings = { apiKey: 'synthetic-key', model: 'gemini-test', embeddingModel: 'embed-test', baseUrl: 'https://gemini.example/v1beta' };
   it('streams text and validated tool calls with key in header, not URL', async () => {
@@ -106,6 +123,19 @@ describe('GeminiAdapter', () => {
     expect(error.code).toBe('QUOTA_EXHAUSTED');
     expect(error.retryAfterMs).toBeGreaterThan(0);
     expect(error.retryAfterMs).toBeLessThanOrEqual(24 * 3_600_000);
+  });
+  it('never sends the server-only normaliser, and rejects a sixth call with its own code', async () => {
+    const part = { functionCall: { name: CALENDAR_DRAFT_TOOL.name, args: { title: 'Họp', date: '2027-01-05', end: null } } };
+    const ask = (count: number) => { const fetchFn: FetchMock = jest.fn(async () => sse([{ candidates: [{ content: { parts: [{ text: 'Kế hoạch' }, ...Array(count).fill(part)] } }] }]));
+      return { fetchFn, run: collect(new GeminiAdapter(settings, fetchFn).stream(request({ tools: [CALENDAR_DRAFT_TOOL] }), signal())) }; };
+    const five = ask(5); expect((await five.run).filter(e => e.type === 'tool_call')).toHaveLength(5);
+    expect(JSON.parse(five.fetchFn.mock.calls[0][1].body as string).tools[0].functionDeclarations[0]).toEqual({ name: CALENDAR_DRAFT_TOOL.name, description: CALENDAR_DRAFT_TOOL.description, parameters: CALENDAR_DRAFT_TOOL.parameters });
+    await expect(ask(6).run).rejects.toMatchObject({ code: 'TOO_MANY_TOOL_CALLS', retryable: false });
+  });
+  it('Groq rejects a sixth call with the same code', async () => {
+    const calls = Array.from({ length: 6 }, (_, index) => ({ index, id: `c${index}`, function: { name: CALENDAR_DRAFT_TOOL.name, arguments: '{"title":"Họp","date":"2027-01-05"}' } }));
+    const fetchFn: FetchMock = jest.fn(async () => sse([{ choices: [{ delta: { tool_calls: calls } }] }, '[DONE]']));
+    await expect(collect(new GroqAdapter({ apiKey: 'synthetic-key', model: 'groq-test', baseUrl: 'https://groq.example' } as any, fetchFn).stream(request({ tools: [CALENDAR_DRAFT_TOOL] }), signal()))).rejects.toMatchObject({ code: 'TOO_MANY_TOOL_CALLS' });
   });
   it('safety block is not retryable', async () => {
     const fetchFn = jest.fn(async () => sse([{ promptFeedback: { blockReason: 'SAFETY' } }]));
@@ -136,6 +166,15 @@ describe('CodexAdapter (Hermes-style ChatGPT OAuth)', () => {
   const adapter = (fetchFn: FetchMock) => new CodexAdapter({ model: 'gpt-test', baseUrl: 'https://codex.example' }, store(fetchFn), fetchFn);
   const completed = { type: 'response.completed', response: { usage: { input_tokens: 4, output_tokens: 2 } } };
 
+  it('tolerates null and unknown optional arguments, and keeps streamed text when a sixth call is rejected', async () => {
+    await writeAuth(fresh);
+    const call = { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'c', name: CALENDAR_DRAFT_TOOL.name, arguments: '{"title":"Họp","date":"2027-01-05","end":null,"color":"red"}' } };
+    const run = (count: number) => adapter(jest.fn(async () => sse([{ type: 'response.output_text.delta', delta: 'Kế hoạch' }, ...Array(count).fill(call), completed]))).stream(request({ tools: [CALENDAR_DRAFT_TOOL] }), signal());
+    expect((await collect(run(1)))[1]).toMatchObject({ type: 'tool_call', arguments: { title: 'Họp', date: '2027-01-05' } });
+    const seen: AiEvent[] = [];
+    await expect((async () => { for await (const event of run(17)) seen.push(event); })()).rejects.toMatchObject({ code: 'TOO_MANY_TOOL_CALLS' });
+    expect(seen[0]).toEqual({ type: 'delta', text: 'Kế hoạch' });
+  });
   it('sends Responses request with account/originator headers and parses text, tool calls and completion', async () => {
     await writeAuth(fresh);
     const fetchFn: FetchMock = jest.fn(async () => sse([

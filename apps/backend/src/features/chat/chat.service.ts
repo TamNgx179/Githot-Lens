@@ -12,7 +12,7 @@ import { CHAT_CONFIG, type ChatConfig } from './chat.config.js';
 import { CHAT_LIMITS, type ChatEnvelope, type ChatSourceRef } from './chat.contract.js';
 import { CHAT_RAG_RETRIEVER, CHAT_TOOLS, type ChatRagRetriever, type ChatToolRegistry } from './chat.ports.js';
 import { buildChatMessages, buildRagMessages, CHAT_INSTRUCTIONS, extractCitations, RAG_INSTRUCTIONS } from './chat-prompt.js';
-import { CALENDAR_INSTRUCTIONS, toolDateContext } from './chat-tools.js';
+import { CALENDAR_DRAFT_TOOL, CALENDAR_INSTRUCTIONS, groundCalendarDraft, toolDateContext } from './chat-tools.js';
 import type { ChatStreamDto } from './dto/chat-stream.dto.js';
 
 /** Distributes the Omit across the envelope union so each variant keeps its own fields. */
@@ -171,7 +171,9 @@ export class ChatService {
         } else if (event.type === 'tool_call') {
           if (toolCalls.length >= CHAT_LIMITS.maxToolCalls) throw new ChatFailure('TOO_MANY_TOOL_CALLS');
           // Adapters validate too; re-checking keeps the allowlist authoritative at the chat boundary.
-          const args = validateToolCall(info.id, tools, event.name, event.arguments);
+          let args = validateToolCall(info.id, tools, event.name, event.arguments);
+          if (event.name === CALENDAR_DRAFT_TOOL.name) args = groundCalendarDraft(args, dto.prompt,
+            (dto.history ?? []).filter((turn) => turn.role === 'user').map((turn) => turn.text), new Date());
           toolCalls.push({ callId: event.callId, name: event.name, arguments: args });
         } else {
           finishReason = event.finishReason;

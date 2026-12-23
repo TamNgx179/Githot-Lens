@@ -15,6 +15,7 @@ export type AiErrorCode =
   | 'SAFETY_BLOCKED' // never retried, never sent to another provider
   | 'INVALID_INPUT'
   | 'INVALID_OUTPUT' // malformed stream / tool call outside allowlist or schema
+  | 'TOO_MANY_TOOL_CALLS' // E-17: over the per-response cap; the whole set is rejected, never truncated
   | 'TIMEOUT'
   | 'ABORTED'
   | 'UNAVAILABLE'; // 5xx / network

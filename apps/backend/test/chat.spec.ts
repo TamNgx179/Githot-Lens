@@ -162,12 +162,35 @@ describe('chat stream envelope', () => {
 
   it('calendar draft tool is a valid definition whose arguments match the mobile draft fields', async () => {
     expect(() => assertToolDefinitions([CALENDAR_DRAFT_TOOL])).not.toThrow();
-    expect(Object.keys(CALENDAR_DRAFT_TOOL.parameters.properties).sort()).toEqual(['allDay', 'date', 'destination', 'end', 'endDate', 'start', 'title']);
+    expect(Object.keys(CALENDAR_DRAFT_TOOL.parameters.properties).sort()).toEqual(['allDay', 'date', 'destination', 'end', 'endDate', 'location', 'recurrence', 'recurrenceNeedsReview', 'start', 'title']);
     expect(CALENDAR_DRAFT_TOOL.parameters.properties.destination.enum).toEqual(['google', 'device']);
     expect(toolDateContext(new Date('2026-10-23T18:30:00Z'))).toBe('Hôm nay là Saturday, 2026-10-24 (múi giờ Asia/Ho_Chi_Minh).');
     const plain = setup();
     await collect(plain.service);
     expect(plain.provider.requests[0].instructions).not.toContain('Hôm nay là');
+  });
+
+  const propose = async (prompt: string, args: Record<string, unknown>, history?: ChatStreamDto['history']) => {
+    const { service } = setup(async function* () {
+      yield { type: 'tool_call', callId: 'c', name: 'propose_calendar_draft', arguments: args };
+      yield { type: 'complete', finishReason: 'tool_calls', model: 'scripted-1' };
+    }, { tools: [CALENDAR_DRAFT_TOOL] });
+    const frames = await collect(service, dto({ prompt, ...(history ? { history } : {}) }));
+    expect(frames.at(-1)).toMatchObject({ type: 'complete' });
+    return (frames.find((f) => f.type === 'tool_call') as any).arguments;
+  };
+  it('keeps one recurring draft with its place from an unaccented prompt', async () => {
+    const recurrence = { frequency: 'weekly', interval: 1, weekdays: [2], until: '2027-04-27' };
+    expect(await propose('Lich hoc MOB301 thu Ba hang tuan 13:30 den 16:30 phong B2-305 tu 05/01/2027 den 27/04/2027',
+      { title: 'Lịch học MOB301 tại phòng B2-305', date: '2027-01-05', start: '13:30', end: '16:30', endDate: '2027-04-27', location: 'phòng B2-305', recurrence }))
+      .toEqual({ title: 'Lịch học MOB301', date: '2027-01-05', start: '13:30', end: '16:30', endDate: '2027-01-05', location: 'phòng B2-305', recurrence });
+  });
+  it('strips a place or repetition only the model stated, and flags a stated rule it had to drop', async () => {
+    const base = { title: 'Họp', date: '2027-01-05', start: '09:00' }, recurrence = { frequency: 'weekly', interval: 1, weekdays: [2] };
+    expect(await propose('Họp 05/01/2027 9h', { ...base, location: 'Phòng 1', recurrence }, [{ role: 'user', text: 'Lên lịch họp' }, { role: 'assistant', text: 'Phòng 1 hằng tuần nhé?' }])).toEqual(base);
+    expect(await propose('9h', { ...base, location: 'Phòng 1', recurrence }, [{ role: 'user', text: 'Họp thứ Ba hằng tuần ở phòng 1' }, { role: 'assistant', text: 'Mấy giờ?' }])).toEqual({ ...base, location: 'Phòng 1', recurrence });
+    expect(await propose('Họp thứ Ba hằng tuần 9h', { ...base, recurrence: { frequency: 'weekly', weekdays: ['Tue'] } })).toEqual({ ...base, recurrenceNeedsReview: true });
+    expect(await propose('Họp thứ Ba hằng tuần trừ ngày lễ', { ...base, recurrence })).toEqual({ ...base, recurrenceNeedsReview: true });
   });
 
   it('tool proposals from a failing stream are dropped; unknown tools fail the answer', async () => {
@@ -192,6 +215,17 @@ describe('chat stream envelope', () => {
       yield { type: 'complete', finishReason: 'tool_calls', model: 'scripted-1' };
     }, { tools: [TOOL] });
     expect((await collect(service)).at(-1)).toMatchObject({ type: 'error', code: 'TOO_MANY_TOOL_CALLS' });
+  });
+
+  it('an adapter over the call cap keeps the text, sends no proposal and reports the specific code', async () => {
+    const { service } = setup(async function* () {
+      yield { type: 'delta', text: 'Mình đề xuất 17 buổi.' };
+      yield { type: 'tool_call', callId: 'c', name: 'propose_calendar_draft', arguments: { title: 't' } };
+      throw new AiProviderError('TOO_MANY_TOOL_CALLS', 'fake', 'Too many tool calls.');
+    }, { tools: [TOOL] });
+    const frames = await collect(service);
+    expect(frames.map((f) => f.type)).toEqual(['accepted', 'delta', 'error']);
+    expect(frames.at(-1)).toMatchObject({ code: 'TOO_MANY_TOOL_CALLS', partial: true, retryable: false });
   });
 
   it('client abort stops the provider and emits no terminal frame', async () => {

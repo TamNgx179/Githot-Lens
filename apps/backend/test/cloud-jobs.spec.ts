@@ -272,7 +272,7 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
     try {
       const source = 'Public meeting 2026-11-15 09:00-10:00'; let calls = 0;
       const candidate = { title: 'Public meeting', date: '2026-11-15', start: '09:00', end: '10:00',
-        endDate: '2026-11-15', allDay: false, sourceRefs: [{ page: 1, quote: source, start: scenario === 'source' ? 1 : 0, end: source.length }] };
+        endDate: '2026-11-15', allDay: false, sourceRefs: [{ page: 1, quote: scenario === 'source' ? 'Invented meeting' : source, start: 0, end: source.length }] };
       const provider = { id: 'codex' as const, model: scenario === 'consent' ? 'different-model' : 'synthetic-contract', async *stream() {
         calls++;
         if (scenario === 'provider') throw new AiProviderError('AUTH_REQUIRED', 'codex', 'SYNTHETIC_PRIVATE_PROVIDER_BODY');
@@ -364,10 +364,10 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
     const a = await account(), b = await account(); const previous = process.env.LENS_DOCUMENT_CALENDAR_ENABLED, previousProvider = process.env.AI_PROVIDER;
     process.env.LENS_DOCUMENT_CALENDAR_ENABLED = 'true'; process.env.AI_PROVIDER = 'gemini';
     try {
-      const source = 'Public meeting 2026-10-24 09:00-10:00'; let calls = 0;
+      const source = 'Public meeting 2026-10-24 09:00-10:00 weekly at Room 5'; let calls = 0;
       const provider = { id: 'gemini' as const, model: 'synthetic-contract', async *stream() { calls++;
         yield { type: 'delta' as const, text: JSON.stringify({ drafts: [{ title: 'Public meeting', date: '2026-10-24', start: '09:00', end: '10:00', endDate: '2026-10-24', allDay: false,
-          sourceRefs: [{ page: 1, quote: source, start: 0, end: source.length }] }], truncated: false }) };
+          location: 'Room 5', recurrence: { frequency: 'weekly', interval: 1, weekdays: [6] }, sourceRefs: [{ page: 1, quote: source, start: 3, end: source.length }] }], truncated: false }) };
         yield { type: 'complete' as const, finishReason: 'stop' as const, model: 'synthetic-contract' }; } };
       const gateway = new AiGateway(provider, readAiConfig({ NODE_ENV: 'test', AI_PROVIDER: 'fake' }), new ProviderGate());
       const registry = new DocumentJobHandlerRegistry(); registry.register(createCalendarDocumentHandler(gateway), ['calendar-draft']);
@@ -379,7 +379,7 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
       await service.upload(a.user.id, created.jobId, input.files[0].fileId, Readable.from([text])); await service.submit(a.user.id, created.jobId);
       await service.process(created.jobId, async () => {});
       const result = await new CloudJobsService(jobs.connection, registry).result(a.user.id, created.jobId);
-      expect(result.output).toMatchObject({ kind: 'calendar-drafts', source: { documentId: 'public-source', documentVersion: 1 }, drafts: [{ status: 'ready_for_review' }] });
+      expect(result.output).toMatchObject({ kind: 'calendar-drafts', source: { documentId: 'public-source', documentVersion: 1 }, drafts: [{ status: 'ready_for_review', location: 'Room 5', recurrence: { frequency: 'weekly', interval: 1, weekdays: [6] }, warnings: ['RECURRENCE_NO_END'] }] });
       expect(result.checksum).toBe(createHash('sha256').update(JSON.stringify(result.output)).digest('hex'));
       await expect(service.result(b.user.id, created.jobId)).rejects.toMatchObject({ status: 404 });
       await service.process(created.jobId, async () => {}); expect(calls).toBe(1); expect(calendarCalls).toBe(0);

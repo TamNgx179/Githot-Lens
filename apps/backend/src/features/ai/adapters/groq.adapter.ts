@@ -57,7 +57,7 @@ export class GroqAdapter implements AiProvider {
         const index = delta.index ?? 0;
         const call = calls.get(index) ?? { name: '', args: '' };
         if (!calls.has(index)) {
-          if (calls.size >= MAX_TOOL_CALLS_PER_RESPONSE) throw new AiProviderError('INVALID_OUTPUT', this.id, 'Too many tool calls.');
+          if (calls.size >= MAX_TOOL_CALLS_PER_RESPONSE) throw new AiProviderError('TOO_MANY_TOOL_CALLS', this.id, 'Too many tool calls.');
           calls.set(index, call);
         }
         if (delta.id) call.id = delta.id;
