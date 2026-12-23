@@ -78,7 +78,23 @@ export function nativeFeatureTools(features: Pick<LocalFeatures, 'ownerId' | 'is
         cancel: () => { controller.cancel(); } };
     },
   };
-  return { importTools, deleteFile,
+  /** Private copies of content shared from another app. Adopted here, so dispose() deletes them on sign-out. */
+  const takeSharedFiles = async (): Promise<ImportFile[]> => {
+    if (disposed || !features.isCurrent() || !LensDocuments?.takeSharedFiles) return [];
+    const raw = await LensDocuments.takeSharedFiles();
+    const items = (Array.isArray(raw) ? raw : []) as Partial<Record<'uri' | 'name' | 'kind' | 'sizeBytes', unknown>>[];
+    const uris = items.map(item => item?.uri).filter((uri): uri is string => typeof uri === 'string' && uri.startsWith(Paths.cache.uri));
+    for (const uri of uris) cached.add(uri);
+    const files = items.flatMap((item): ImportFile[] => {
+      const { uri, name, kind, sizeBytes } = item ?? {};
+      return typeof uri === 'string' && uris.includes(uri) && typeof name === 'string' && !!name && typeof sizeBytes === 'number' &&
+        (kind === 'pdf' || kind === 'image' || kind === 'docx' || kind === 'text') ? [{ id: randomUUID(), name, uri, kind, sizeBytes }] : [];
+    });
+    const valid = files.length === items.length && files.length <= 3 && (files.length < 2 || files.every(file => file.kind === 'pdf' || file.kind === 'image'));
+    if (!valid || disposed || !features.isCurrent()) { for (const uri of uris) await deleteFile(uri); return []; }
+    return files;
+  };
+  return { importTools, deleteFile, takeSharedFiles,
     readDeviceStatus: createDeviceStatusReader({ binding: LensDocuments, isForeground: () => AppState.currentState === 'active' }),
     writeText: async (name: string, text: string) => {
       check(); if (!/^[a-f0-9-]{36}\.txt$/i.test(name)) throw new Error('INVALID_CACHE_NAME');

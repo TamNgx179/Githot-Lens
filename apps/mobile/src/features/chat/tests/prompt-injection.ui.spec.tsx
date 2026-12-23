@@ -55,7 +55,7 @@ describe('injected document content stays data', () => {
     } };
     expect(calendarDraftInput(injected, 'request-1')).toEqual({ version: 2, requestId: 'request-1', draft: {
       title: 'Họp', date: '2026-11-20', start: '09:00', end: '10:00', allDay: false, endDate: '2026-11-20',
-    } });
+    }, review: { warnings: ['RECURRENCE_NEEDS_REVIEW'] } });
   });
 
   it('refuses tools the document tries to invent and never opens review for them', async () => {

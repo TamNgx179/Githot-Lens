@@ -12,7 +12,7 @@ import { parseRagIndexInput, parseRagIndexResult, type RagIndexResult } from '..
 import { validateChunkBatch } from '../rag/rag-index.js';
 import { AiProviderError } from '../ai/ai-provider.error.js';
 import { JobFailureError, jobDiagnostic, publicJobDiagnostic, type JobDiagnostic, type JobFailurePhase } from './job-diagnostic.js';
-import { bindCalendarCandidates, parseCalendarDocumentInput, parseCalendarDocumentResult, type CalendarDocumentResult } from './calendar-document.handler.js';
+import { rebindCalendarResult, parseCalendarDocumentInput, parseCalendarDocumentResult, type CalendarDocumentResult } from './calendar-document.handler.js';
 import { CloudAvailability } from './cloud-availability.service.js';
 
 type State = 'uploading' | 'waiting_handler' | 'dispatch_pending' | 'queued' | 'processing' | 'succeeded' | 'failed' | 'cancelled' | 'deletion_pending' | 'deleted' | 'expired';
@@ -427,8 +427,7 @@ export class CloudJobsService implements OnModuleInit {
           calendarResult = parseCalendarDocumentResult(output);
           const input = parseCalendarDocumentInput({ text: Buffer.concat(chunks).toString('utf8') });
           // Revalidate full candidate schema, provenance and server binding, including resumed results.
-          const rebound = bindCalendarCandidates({ drafts: calendarResult.drafts.map(({ title, date, start, end, allDay, endDate, sourceRefs }) => ({ title, date, start, end, allDay, endDate, sourceRefs })), truncated: calendarResult.truncated },
-            input, job.manifest.referenceTime, job.manifest.timezone, calendarResult.provider, calendarResult.model);
+          const rebound = rebindCalendarResult(calendarResult, input, job.manifest.referenceTime, job.manifest.timezone);
           if (JSON.stringify(rebound) !== JSON.stringify(calendarResult)) throw new JobFailureError('JOB_RESULT_INVALID');
           continue;
         }

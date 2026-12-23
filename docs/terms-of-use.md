@@ -1,6 +1,6 @@
 # Điều khoản sử dụng / Terms of use — Githot Lens
 
-Version: 2026-12-21. Technical draft; not a publication or legal/store approval receipt.
+Version: 2026-12-23. Technical draft; not a publication or legal/store approval receipt.
 
 Responsible app / Ứng dụng: **Githot Lens**. Contact / Liên hệ: **minhtam1792005@gmail.com** (owner supplied). Chủ dự án xác nhận tên chủ thể vận hành/pháp lý, điều kiện theo khu vực và nội dung cuối trước khi công bố.
 
@@ -20,7 +20,7 @@ Mạng, hạn mức nhà cung cấp và giới hạn Android có thể làm giá
 
 ### Liên hệ và thay đổi
 
-Liên hệ Githot Lens: minhtam1792005@gmail.com. Thay đổi quan trọng về xử lý hoặc điều khoản cần cập nhật thông báo; bản thử này chưa đồng nghĩa đã được duyệt phát hành công khai.
+Liên hệ Githot Lens: minhtam1792005@gmail.com. Khi điều khoản thay đổi, bản cập nhật được đăng tại https://lens.githot.io.vn/terms
 
 ## English
 
@@ -38,7 +38,7 @@ Internet, provider quotas and Android restrictions can interrupt AI, sync or not
 
 ### Contact and changes
 
-Contact Githot Lens at minhtam1792005@gmail.com. Material changes to processing or terms require updated notices; do not treat this testing build as an approved public service.
+Contact Githot Lens at minhtam1792005@gmail.com. When these terms change, the update is published at https://lens.githot.io.vn/terms
 
 ## References / Nguồn
 

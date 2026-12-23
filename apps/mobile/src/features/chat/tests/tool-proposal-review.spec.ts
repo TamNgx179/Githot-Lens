@@ -37,10 +37,23 @@ describe('chat → calendar draft handoff', () => {
     expect(reviews[0].draft).toEqual({ title: 'Hội thảo', date: '2026-11-02', start: '', end: '', allDay: true, endDate: '2026-11-03' });
   });
 
-  it('ignores fields the model must not control', async () => {
+  it('passes a location and validated repeat to review', async () => {
+    const { reviews, review } = host(), recurrence = { frequency: 'weekly', interval: 1, weekdays: [1, 3], count: 8 };
+    await review(proposal({ title: 'A', date: '2026-10-26', start: '09:00', location: ' Phòng\n A3 ', recurrence }));
+    expect(reviews[0].draft).toMatchObject({ location: 'Phòng A3', recurrence }); expect(reviews[0]).not.toHaveProperty('review');
+  });
+
+  it('keeps the single event when the model marks a repeat for review', async () => {
+    const { reviews, review } = host();
+    await review(proposal({ title: 'A', date: '2026-10-26', start: '09:00', recurrenceNeedsReview: true, recurrence: { frequency: 'daily', interval: 1 } }));
+    expect(reviews[0].draft).not.toHaveProperty('recurrence'); expect(reviews[0].review?.warnings).toEqual(['RECURRENCE_NEEDS_REVIEW']);
+  });
+
+  it('ignores uncontrolled fields and warns about an incomplete repeat', async () => {
     const { reviews, review } = host();
     await review(proposal({ title: 'A', date: '2026-10-26', start: '09:00', colorKey: 'red', recurrence: { frequency: 'daily' }, calendarId: 'x' }));
     expect(Object.keys(reviews[0].draft).sort()).toEqual(['allDay', 'date', 'end', 'endDate', 'start', 'title']);
+    expect(reviews[0].review?.warnings).toEqual(['RECURRENCE_NEEDS_REVIEW']);
   });
 
   it('rejects invalid drafts before any review opens', async () => {

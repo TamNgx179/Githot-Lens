@@ -1,6 +1,6 @@
 /** Date navigation and confirmed draft validation, without bundled event data. */
 import { normalizeRepeat, validCalendarDate, type RepeatRule } from './calendar-options';
-export type CalendarDraft = { title: string; date: string; start: string; end: string; endDate?: string; allDay?: boolean; recurrence?: RepeatRule | null; colorKey?: string | null; reminderMinutes?: number | null };
+export type CalendarDraft = { title: string; date: string; start: string; end: string; endDate?: string; allDay?: boolean; location?: string; recurrence?: RepeatRule | null; colorKey?: string | null; reminderMinutes?: number | null };
 export type DraftErrors = Partial<Record<keyof CalendarDraft, 'required' | 'date' | 'time' | 'order' | 'length'>>;
 
 export function dateKey(date: Date): string {
@@ -68,6 +68,7 @@ export function validateDraft(draft: CalendarDraft): DraftErrors {
   try { normalizeRepeat(draft.recurrence, draft.date); } catch { errors.recurrence = 'date'; }
   if (draft.allDay !== undefined && typeof draft.allDay !== 'boolean') errors.allDay = 'required';
   if (draft.colorKey !== undefined && draft.colorKey !== null && (typeof draft.colorKey !== 'string' || !draft.colorKey.length || draft.colorKey.length > 128)) errors.colorKey = 'required';
+  if (draft.location !== undefined && (typeof draft.location !== 'string' || draft.location.trim().length > 200)) errors.location = 'length';
   for (const field of draft.allDay ? [] : ['start', 'end'] as const) {
     if (!draft[field].trim()) errors[field] = 'required';
     else if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft[field])) errors[field] = 'time';

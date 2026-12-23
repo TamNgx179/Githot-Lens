@@ -95,12 +95,24 @@ class LensDocumentsModule : Module() {
       Unit
     }
 
+    AsyncFunction("takeSharedFiles") {
+      sharedFiles().take().map { file ->
+        mapOf("uri" to Uri.fromFile(File(file["path"] as String)).toString(),
+          "name" to file["name"], "kind" to file["kind"], "sizeBytes" to file["sizeBytes"])
+      }
+    }
+
+    // A new JS runtime cannot still be reviewing files claimed by the previous one.
+    OnCreate { runCatching { sharedFiles().discardClaimed() } }
+
     OnDestroy {
       for (task in tasks.values) task.file.delete()
       tasks.clear()
       cancelled.clear()
     }
   }
+
+  private fun sharedFiles() = SharedFiles(SharedFiles.directory(context.cacheDir))
 
   private fun readWordText(uri: String): String {
     val parsed = Uri.parse(uri)
@@ -267,18 +279,6 @@ class LensDocumentsModule : Module() {
       // files; the copy is not in `tasks` yet, so nothing else would ever delete it.
       target.delete()
       throw LensDocumentsException("SOURCE_UNREADABLE")
-    }
-  }
-
-  private fun detectKind(header: ByteArray, length: Int): String? {
-    fun starts(vararg bytes: Int) = length >= bytes.size && bytes.indices.all { header[it].toInt() and 0xff == bytes[it] }
-    return when {
-      starts(0x25, 0x50, 0x44, 0x46, 0x2d) -> "pdf" // %PDF-
-      starts(0xff, 0xd8, 0xff) -> "image" // JPEG
-      starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) -> "image" // PNG
-      length >= 12 && starts(0x52, 0x49, 0x46, 0x46) &&
-        header[8].toInt() == 0x57 && header[9].toInt() == 0x45 && header[10].toInt() == 0x42 && header[11].toInt() == 0x50 -> "image" // WEBP
-      else -> null
     }
   }
 
@@ -468,6 +468,18 @@ class LensDocumentsModule : Module() {
     private const val HEADER_BYTES = 16
     private const val OCR_TIMEOUT_SECONDS = 30L
     private val TASK_ID = Regex("^[A-Za-z0-9_-]{8,80}$")
+
+    internal fun detectKind(header: ByteArray, length: Int): String? {
+      fun starts(vararg bytes: Int) = length >= bytes.size && bytes.indices.all { header[it].toInt() and 0xff == bytes[it] }
+      return when {
+        starts(0x25, 0x50, 0x44, 0x46, 0x2d) -> "pdf" // %PDF-
+        starts(0xff, 0xd8, 0xff) -> "image" // JPEG
+        starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) -> "image" // PNG
+        length >= 12 && starts(0x52, 0x49, 0x46, 0x46) &&
+          header[8].toInt() == 0x57 && header[9].toInt() == 0x45 && header[10].toInt() == 0x42 && header[11].toInt() == 0x50 -> "image" // WEBP
+        else -> null
+      }
+    }
 
     /** Bound the initial decode too; scaling an oversized bitmap afterwards is too late. */
     fun decodeSampleSize(width: Int, height: Int, maxLongEdge: Int, maxPixels: Int): Int {

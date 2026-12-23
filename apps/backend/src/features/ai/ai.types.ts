@@ -11,10 +11,13 @@ export interface AiMessage {
   text: string;
 }
 
+export type AiToolValueSchema = { type: 'string' | 'number' | 'integer' | 'boolean' | 'object' | 'array'; description?: string; enum?: string[]; maxLength?: number;
+  properties?: Record<string, AiToolValueSchema>; required?: string[]; items?: AiToolValueSchema };
+
 /** JSON-schema subset accepted for tool parameters; validated again on every proposed call. */
 export interface AiToolParameterSchema {
   type: 'object';
-  properties: Record<string, { type: 'string' | 'number' | 'integer' | 'boolean'; description?: string; enum?: string[]; maxLength?: number }>;
+  properties: Record<string, AiToolValueSchema>;
   required?: string[];
 }
 
@@ -22,6 +25,8 @@ export interface AiToolDefinition {
   name: string;
   description: string;
   parameters: AiToolParameterSchema;
+  /** Server-only repair of optional arguments before validation. Must be idempotent; never sent to a provider. */
+  normalizeArguments?: (args: Record<string, unknown>) => Record<string, unknown>;
 }
 
 export interface AiRequest {

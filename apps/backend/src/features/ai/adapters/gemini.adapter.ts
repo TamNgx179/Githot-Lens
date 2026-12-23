@@ -54,7 +54,7 @@ export class GeminiAdapter implements AiProvider, EmbeddingProvider {
       for (const part of candidate?.content?.parts ?? []) {
         if (part.text) yield { type: 'delta', text: part.text };
         if (part.functionCall) {
-          if (++toolCalls > MAX_TOOL_CALLS_PER_RESPONSE) throw new AiProviderError('INVALID_OUTPUT', this.id, 'Too many tool calls.');
+          if (++toolCalls > MAX_TOOL_CALLS_PER_RESPONSE) throw new AiProviderError('TOO_MANY_TOOL_CALLS', this.id, 'Too many tool calls.');
           const name = part.functionCall.name ?? '';
           const args = validateToolCall(this.id, request.tools, name, part.functionCall.args ?? {});
           finish = 'tool_calls';

@@ -6,7 +6,6 @@ import { Button } from '../../../shared/components/DepthControls';
 import { surfaceDepth } from '../../../shared/components/surface-depth';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import type { CalendarOperation } from '../services/calendar-api';
-import type { CreateChild } from '../model/device-create-batch';
 import { operationRecovery } from '../model/calendar-recovery';
 
 export function CalendarRecoveryNotice({ operation, busy, detail, onCheck, onReconnect }: {
@@ -55,24 +54,5 @@ export function CalendarRecoveryNotice({ operation, busy, detail, onCheck, onRec
           finally { lock.current = false; if (alive.current) setChecking(false); }
         })();
       }}>{recovery.action === 'reconnect' ? t('Reconnect', 'Cấp lại quyền') : t('Check status', 'Kiểm tra trạng thái')}</Button>}
-  </View>;
-}
-
-export function CalendarBatchResult({ child, destination, writing, error }: { child: CreateChild; destination: string; writing: boolean; error?: string }) {
-  const theme = useTheme(), { t } = usePreferences();
-  const uncertain = child.state === 'unknown' || child.state === 'sending' && !writing;
-  const saved = child.state === 'done';
-  const label = saved ? t('Saved', 'Đã lưu') : uncertain ? t('Not confirmed', 'Chưa xác nhận') : child.state === 'sending' ? t('Saving…', 'Đang lưu…') : child.state === 'failed' ? t('Not sent', 'Chưa gửi được') : t('Not sent yet', 'Chưa gửi');
-  return <View style={{ ...surfaceDepth(theme.dark, 'card'), padding: 12, gap: 6, borderRadius: 14, backgroundColor: theme.colors.surfaceVariant }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      <AppIcon name={saved ? 'check' : uncertain || child.state === 'sending' ? 'clock-outline' : 'alert-circle-outline'} color={theme.colors.primary} size={20} />
-      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-        <Text variant="labelLarge">{destination}</Text>
-        <Text accessibilityLiveRegion="polite" variant="bodySmall">{label}</Text>
-      </View>
-    </View>
-    {uncertain && <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>{t('Check the source calendar. This copy will not be sent again.', 'Kiểm tra lịch nguồn. Bản này sẽ không được gửi lại.')}</Text>}
-    {saved && child.reminderUnconfirmed && <Text variant="bodySmall" style={{ color: theme.colors.error }}>{t('Reminder not confirmed', 'Chưa xác nhận được lời nhắc')}</Text>}
-    {child.state === 'failed' && !!error && <Text variant="bodySmall" style={{ color: theme.colors.error }}>{error}</Text>}
   </View>;
 }

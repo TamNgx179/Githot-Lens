@@ -8,7 +8,7 @@ class CalendarOwnerStateTest {
   @Test fun exactOwnerIncludesUnindexedLegacyChunksAndInventory() {
     for (prefix in listOf("", "key_v1-")) {
       for (suffix in listOf("", "-revisions", "-$revision-0", "-$revision-1999"))
-        assertTrue(CalendarOwnerState.isOwnerBatchKey("a", prefix + "lens-create-batch-61" + suffix))
+        for (kind in listOf("create", "edit")) assertTrue(CalendarOwnerState.isOwnerBatchKey("a", prefix + "lens-$kind-batch-61" + suffix))
     }
   }
   @Test fun neighboursSharedCredentialsAndOtherKeychainsArePreserved() {

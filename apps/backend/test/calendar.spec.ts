@@ -529,6 +529,29 @@ describe('Calendar HTTP + real Mongo replica set + isolated real Redis', () => {
     const patch = calls.find(x => x.method === 'PATCH'); expect(patch?.etag).toBe('"version1"'); expect(patch?.cost).toBe(3);
     expect(Object.keys(patch!.body).sort()).toEqual(['end', 'start', 'summary']); expect(provider.get('event1').location).toBe('Keep this location');
   });
+  it('writes a stated location on create, changes or clears it on edit, and rejects invalid values', async () => {
+    const a = await account(); await connect(a);
+    expect(await service.status(a.user.id)).toMatchObject({ supportsLocation: true });
+    for (const location of ['x'.repeat(201), null, 5]) await post('events', a.accessToken, { ...input(), location }).expect(400);
+    const create = { ...input(), location: ' Phòng \n B2-305 ' }; await post('events', a.accessToken, create).expect(201); await post('events', a.accessToken, create).expect(201);
+    await post('events', a.accessToken, { ...create, location: 'Phòng khác' }).expect(409);
+    const created = await service.jobs.findOne({ userId: a.user.id, kind: 'create' }); await startWorker(); await state(created!._id, 'done');
+    expect(calls.find(x => x.method === 'POST' && x.path.endsWith('/events'))?.body.location).toBe('Phòng B2-305');
+    provider.set('event1', { ...event(), location: 'Old room' });
+    await post('events', a.accessToken, { ...input(), eventId: 'event1', etag: '"version1"', location: '' }).expect(201);
+    const edit = await service.jobs.findOne({ userId: a.user.id, kind: 'edit' }); await worker!.tick(); await state(edit!._id, 'done');
+    expect(calls.find(x => x.method === 'PATCH')?.body.location).toBe('');
+    await post('events', a.accessToken, { ...input(), location: '' }).expect(201);
+    // The running worker may take this job at any moment, so assert what the provider received.
+    const blank = await service.jobs.findOne({ userId: a.user.id, kind: 'create', _id: { $ne: created!._id } }); await worker!.tick(); await state(blank!._id, 'done');
+    const sent = calls.filter(x => x.method === 'POST' && x.path.endsWith('/events')); expect(sent).toHaveLength(2); expect(sent[1].body).not.toHaveProperty('location');
+  });
+  it('never accepts a different location as the previously confirmed write', async () => {
+    const a = await account(); await connect(a); await post('events', a.accessToken, { ...input(), location: 'B2-305' }).expect(201);
+    const job = await service.jobs.findOne({ userId: a.user.id, kind: 'create' }).select('+payload');
+    provider.set(job!.eventId!, { ...job!.payload, location: 'Other', id: job!.eventId, etag: '"different"' });
+    await service.jobs.updateOne({ _id: job!._id }, { $set: { unknown: true } }); await startWorker(); await state(job!._id, 'failed');
+  });
   it('refuses etag conflict and recurring edit without overwriting provider', async () => {
     const a = await account(); await connect(a); provider.set('event1', { ...event(), etag: '"changed-elsewhere"' });
     await post('events', a.accessToken, { ...input(), eventId: 'event1', etag: '"version1"' }).expect(201);

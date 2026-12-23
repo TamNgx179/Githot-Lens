@@ -32,7 +32,8 @@ export function newCreateBatch(owner: string, draft: CalendarDraft, targets: Dev
   const batch: CreateBatch = { version: 1, id: uuid(), owner, createdAt: Date.now(), children: targets.map((calendar, index) => {
     const key = draft.colorKey == null ? null : palettes[index]?.find(color => color.color.toUpperCase() === draft.colorKey?.toUpperCase())?.key;
     if (draft.colorKey != null && !key) throw new Error('DEVICE_CALENDAR_COLOR_INVALID');
-    return { calendar: { ...calendar }, state: 'pending', input: { ...JSON.parse(JSON.stringify(draft)), allDay: Boolean(draft.allDay),
+    const { location, ...content } = JSON.parse(JSON.stringify(draft)) as CalendarDraft;
+    return { calendar: { ...calendar }, state: 'pending', input: { ...content, ...(location?.trim() ? { location: location.trim() } : {}), allDay: Boolean(draft.allDay),
       colorKey: key, clientRequestId: uuid(), confirmed: true, calendarId: calendar.id, deviceIdentity: calendar.identity, timezone, generation: 0 } };
   }) };
   if (new Set([batch.id, ...batch.children.map(child => child.input.clientRequestId)]).size !== targets.length + 1) throw new Error('DEVICE_CALENDAR_OPERATION_CONFLICT');

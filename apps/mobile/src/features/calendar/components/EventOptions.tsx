@@ -5,6 +5,7 @@ import { Text, useTheme } from 'react-native-paper';
 import { Button } from '../../../shared/components/DepthControls';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { AppIcon } from '../../../shared/components/AppIcon';
+import { withRepeatEnd } from '../model/draft-review';
 import { nextRepeatDate, type RepeatRule, type CalendarColor } from '../model/calendar-options';
 import { colorColumns } from '../model/source-colors';
 
@@ -13,7 +14,7 @@ const ordinalName = (n: number, vi: boolean) => vi ? n === -1 ? 'cuối cùng' :
 
 export function repeatLabel(rule: RepeatRule | null | undefined, vi: boolean): string {
   if (!rule) return vi ? 'Không lặp lại' : 'Does not repeat';
-  const suffix = rule.count ? ` · ${rule.count} ${vi ? 'lần' : 'times'}` : rule.until ? ` · ${vi ? 'đến' : 'until'} ${rule.until}` : '';
+  const suffix = rule.count ? ` · ${rule.count} ${vi ? 'lần' : 'times'}` : rule.until ? ` · ${vi ? 'đến' : 'until'} ${rule.until.split('-').reverse().join('/')}` : '';
   if (rule.interval === 1) {
     if (rule.frequency === 'daily') return (vi ? 'Mỗi ngày' : 'Every day') + suffix;
     if (rule.frequency === 'monthly' && rule.monthDay === -1) return (vi ? 'Mỗi tháng vào ngày cuối tháng' : 'Monthly on end of month') + suffix;
@@ -46,8 +47,10 @@ export function RepeatDropdown({ date, value, disabled, onConfirm, onExpandedCha
     { label: t('Every weekend', 'Mỗi cuối tuần (thứ Bảy, Chủ nhật)'), rule: { frequency: 'weekly', interval: 1, weekdays: [6, 7] } },
     { label: t('Every year', 'Mỗi năm'), rule: { frequency: 'yearly', interval: 1 } },
   ];
-  const select = (rule: RepeatRule | null) => {
-    if (!rule) { onConfirm(null, date); setOpen(false); return; }
+  const select = (preset: RepeatRule | null) => {
+    if (!preset) { onConfirm(null, date); setOpen(false); return; }
+    // Changing how often it repeats must not silently make a limited series endless.
+    const rule: RepeatRule = { ...preset, ...(value?.until ? { until: value.until } : value?.count ? { count: value.count } : {}) };
     setAlignmentError(false);
     const aligned = nextRepeatDate(rule, date);
     if (!aligned) { setAlignmentError(true); return; }
@@ -66,7 +69,7 @@ export function RepeatDropdown({ date, value, disabled, onConfirm, onExpandedCha
         <Button onPress={() => setPending(null)}>{t('Cancel', 'Hủy')}</Button>
       </View> : <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 320 }}>
         {options.map(option => {
-          const selected = JSON.stringify(value || null) === JSON.stringify(option.rule);
+          const selected = JSON.stringify(value ? withRepeatEnd(value) : null) === JSON.stringify(option.rule);
           return <Pressable key={option.label} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => select(option.rule)}
             style={{ minHeight: 48, paddingHorizontal: 12, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: selected ? theme.colors.secondaryContainer : theme.colors.surface }}>
             <Text style={{ flex: 1, color: theme.colors.onSurface }}>{option.label}</Text>{selected && <AppIcon name="check" size={20} color={theme.colors.primary} />}

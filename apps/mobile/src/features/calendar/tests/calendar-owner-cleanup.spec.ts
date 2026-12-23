@@ -29,13 +29,14 @@ it('erases only the confirmed owner calendar selections, operations, chunks and 
   const a = owner(), b = owner(), original = batch(a);
   await deviceBatchStore(a, SecureStore, uuid).save(original);
   await deviceBatchStore(b, SecureStore, uuid).save(batch(b));
-  for (const prefix of ['lens-calendar-operation-', 'lens-calendar-source-', 'lens-device-calendar-']) {
-    mockRows.set(prefix + a, 'private a'); mockRows.set(prefix + b, 'private b');
+  for (const prefix of ['lens-calendar-operation-', 'lens-calendar-source-', 'lens-device-calendar-', 'lens-calendar-links-']) {
+    mockRows.set(prefix + a + (prefix.includes('links') ? '-0' : ''), 'private a'); mockRows.set(prefix + b, 'private b');
   }
   await cleanupCalendarOwner(a);
   expect(clearNative).toHaveBeenCalledWith(a, original.children.map(item => item.input.clientRequestId));
   expect([...mockRows.keys()].some(key => key.startsWith(batchStorageKey(a)))).toBe(false);
   expect(mockRows.get('lens-calendar-operation-' + a)).toBeUndefined();
+  expect(mockRows.has('lens-calendar-links-' + a + '-0')).toBe(false);
   expect(mockRows.get('lens-calendar-operation-' + b)).toBe('private b');
   expect(await deviceBatchStore(b, SecureStore, uuid).load()).toEqual(expect.objectContaining({ owner: b }));
 });

@@ -4,7 +4,7 @@ import type { RepeatRule, CalendarColor } from '../model/calendar-options';
 import { AuthFailure } from '../../auth/services/session-manager';
 import { createHttpClient } from '../../../shared/api/http-client';
 import { appTimezone, canonicalTimezone } from '../../../shared/preferences/timezone';
-export type CalendarStatus = { configured: boolean; status: string; generation: number; calendarId: string | null; calendarName: string | null; accountEmail?: string | null; timezone: string | null; retryAt: string | null; serverNow?: string; error: string | null; lastSyncedAt: string | null;
+export type CalendarStatus = { configured: boolean; status: string; generation: number; calendarId: string | null; calendarName: string | null; accountEmail?: string | null; timezone: string | null; retryAt: string | null; serverNow?: string; error: string | null; lastSyncedAt: string | null; supportsLocation?: boolean;
   manualRefresh?: { blocked: boolean; reason: 'budget' | 'provider-backoff' | 'quota' | 'unavailable' | null; retryAt: string | null };
   syncJob?: { id: string; state: string; error: string | null; retryAt: string | null; window: { startDate: string; endDate: string } } | null };
 export type CalendarItem = { id: string; eventTimezone?: string; startInstant?: string | null; endInstant?: string | null; deviceCalendar?: DeviceCalendar; nativeId?: string; date: string; endDate: string; title: string; start: string; end: string; location: string; note: string; allDay: boolean; etag?: string; editable: boolean; recurringEventId?: string; originalStartTime?: string; recurrence?: RepeatRule | null; colorKey?: string | null; color?: string; series?: boolean; reminderMinutes?: number | null; colorEditable?: boolean };
@@ -14,7 +14,7 @@ export type CalendarExport = {
   items: (Pick<CalendarItem, 'title' | 'date' | 'start' | 'endDate' | 'end' | 'allDay' | 'startInstant' | 'endInstant' | 'location' | 'note'> & { timezone: string; calendarName?: string })[];
 };
 export type CalendarOption = { id: string; name: string; timezone: string; primary: boolean };
-export type CalendarWrite = { clientRequestId: string; confirmed: true; calendarId: string; generation: number; title: string; date: string; start: string; end: string; timezone: string; eventId?: string; etag?: string; deviceIdentity?: string; allDay?: boolean; endDate?: string; recurrence?: RepeatRule | null; colorKey?: string | null; reminderMinutes?: number | null; scope?: 'instance' | 'series'; originalStartTime?: string };
+export type CalendarWrite = { clientRequestId: string; confirmed: true; calendarId: string; generation: number; title: string; date: string; start: string; end: string; timezone: string; eventId?: string; etag?: string; deviceIdentity?: string; location?: string; allDay?: boolean; endDate?: string; recurrence?: RepeatRule | null; colorKey?: string | null; reminderMinutes?: number | null; scope?: 'instance' | 'series'; originalStartTime?: string };
 export type CalendarDelete = { kind: 'delete'; clientRequestId: string; confirmed: true; calendarId: string; generation: number; eventId: string; etag: string; deviceIdentity?: string; scope?: 'instance' | 'series'; originalStartTime?: string };
 export type CalendarMutation = CalendarWrite | CalendarDelete;
 export type CalendarOperation = { clientRequestId: string; state: string; error: string | null; retryAt: string | null; event: CalendarItem | null; deletedId?: string | null };

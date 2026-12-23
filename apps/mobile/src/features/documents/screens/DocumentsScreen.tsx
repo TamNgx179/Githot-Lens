@@ -13,7 +13,7 @@ import { ListLoading } from '../../../shared/components/ListLoading';
 import { DocumentProcessingIndicator } from '../components/DocumentProcessingIndicator';
 import type { DocumentService } from '../services/document-service';
 import type { LocalDocument, SelectedContent } from '../types/document.types';
-import { DocumentImportPanel, type DocumentImportTools } from '../components/DocumentImportPanel';
+import { DocumentImportPanel, type DocumentImportTools, type ImportFile } from '../components/DocumentImportPanel';
 import { DocumentRagPanel, type DocumentRagTools, type ReadyDocumentSelection } from '../components/DocumentRagPanel';
 import { CloudSubmitPanel, type CloudSubmitTools } from '../components/CloudSubmitPanel';
 import type { DeviceStatusSnapshot } from '../services/device-state-reader';
@@ -24,6 +24,9 @@ export interface DocumentsScreenProps {
   onSelectedContent?: (content: SelectedContent) => void;
   importTools?: DocumentImportTools;
   chatFileRequest?: string;
+  /** Private copies shared from another app, waiting for the user's review. */
+  sharedFiles?: ImportFile[] | null;
+  onSharedFilesOpened?: () => void;
   ragTools?: DocumentRagTools;
   onAskDocument?: (selection: ReadyDocumentSelection) => void;
   openPage?: { documentId: string; version: number; page: number } | null;
@@ -43,7 +46,7 @@ export function DocumentsScreen(props: DocumentsScreenProps) {
   return <FeedbackBoundary><DocumentsContent {...props} /></FeedbackBoundary>;
 }
 
-function DocumentsContent({ service, onSelectedContent, onCreateFromDocument, importTools, chatFileRequest, ragTools, onAskDocument, openPage, readDeviceStatus, cloudTools, cloudOverview, inlineLibrary = false, isFocused, uploadingCalendarDocumentId }: DocumentsScreenProps) {
+function DocumentsContent({ service, onSelectedContent, onCreateFromDocument, importTools, chatFileRequest, sharedFiles, onSharedFilesOpened, ragTools, onAskDocument, openPage, readDeviceStatus, cloudTools, cloudOverview, inlineLibrary = false, isFocused, uploadingCalendarDocumentId }: DocumentsScreenProps) {
   const { t } = usePreferences();
   const feedback = useFeedback();
   const theme = useTheme();
@@ -537,7 +540,7 @@ function DocumentsContent({ service, onSelectedContent, onCreateFromDocument, im
         </View>
       )}
       {/* No idle device banner: warnings appear only on running/paused processing inside the import panel. */}
-      {importTools && <DocumentImportPanel tools={importTools} scope={service} pickerRef={picker} readDeviceStatus={readDeviceStatus}
+      {importTools && <DocumentImportPanel tools={importTools} scope={service} pickerRef={picker} sharedFiles={sharedFiles} onSharedFilesOpened={onSharedFilesOpened} readDeviceStatus={readDeviceStatus}
         saveText={async (file, content) => { await service.importText(file.name, content, file.kind === 'markdown' ? 'markdown' : 'text'); }}
         resumeDocument={selected && selected.status !== 'ready' && selected.status !== 'processing' ? { documentId: selected.id, version: selected.version, name: selected.name, pagesDone: selected.pages.length, pageCount: selected.pageCount } : null}
         onSettled={() => {

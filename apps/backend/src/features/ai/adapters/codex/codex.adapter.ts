@@ -83,7 +83,7 @@ export class CodexAdapter implements AiProvider {
           break;
         case 'response.output_item.done':
           if (event.item?.type === 'function_call') {
-            if (++toolCalls > MAX_TOOL_CALLS_PER_RESPONSE) throw new AiProviderError('INVALID_OUTPUT', this.id, 'Too many tool calls.');
+            if (++toolCalls > MAX_TOOL_CALLS_PER_RESPONSE) throw new AiProviderError('TOO_MANY_TOOL_CALLS', this.id, 'Too many tool calls.');
             const name = event.item.name ?? '';
             const args = validateToolCall(this.id, request.tools, name, event.item.arguments ?? '');
             finish = 'tool_calls';

@@ -33,6 +33,9 @@ export interface DocumentImportPanelProps {
   resumeDocument?: { documentId: string; version: number; name: string; pagesDone: number; pageCount: number } | null;
   saveText?(file: ImportFile, text: string): Promise<void>;
   pickerRef?: Ref<{ open(): void; resume(): void }>;
+  /** Shared from another app: opens the review dialog. Never processed before the user confirms. */
+  sharedFiles?: ImportFile[] | null;
+  onSharedFilesOpened?(): void;
   /** Local device reading: one-line warning while processing, and the cool-down check for a heat pause. */
   readDeviceStatus?(): Promise<DeviceStatusSnapshot>;
   /** How often a heat-paused file re-checks whether the device cooled down. */
@@ -42,14 +45,17 @@ export interface DocumentImportPanelProps {
 const HOT = new Set(['severe', 'critical', 'emergency', 'shutdown']);
 
 /** Foreground local extraction. Resumption is explicit and keeps original file/checkpoint IDs. */
-export function DocumentImportPanel({ tools, scope, onSettled, onImported, resumeDocument, pickerRef, saveText, readDeviceStatus, deviceCheckMs = 15_000 }: DocumentImportPanelProps) {
+export function DocumentImportPanel({ tools, scope, onSettled, onImported, resumeDocument, pickerRef, saveText, sharedFiles, onSharedFilesOpened, readDeviceStatus, deviceCheckMs = 15_000 }: DocumentImportPanelProps) {
   const { t } = usePreferences();
   const theme = useTheme();
   const [items, setItems] = useState<ImportItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState('');
-  const [selection, setSelection] = useState<ImportFile | null>(null);
+  /** One picked file, or up to three shared ones. */
+  const [selection, setSelectionState] = useState<ImportFile[]>([]);
+  const selected = useRef<ImportFile[]>([]);
+  const setSelection = (next: ImportFile[]) => { selected.current = next; setSelectionState(next); };
   const selecting = useRef(false);
   const generation = useRef(0);
   const lock = useRef(false);
@@ -83,7 +89,7 @@ export function DocumentImportPanel({ tools, scope, onSettled, onImported, resum
     files.current = [];
     lock.current = false;
     selecting.current = false;
-    setSelection(null);
+    setSelection([]);
     setItems([]); setBusy(false); setStopping(false); setError('');
     try {
       controller.current = tools.createController((changes) => {
@@ -122,6 +128,13 @@ export function DocumentImportPanel({ tools, scope, onSettled, onImported, resum
   const release = (batch: ImportFile[]) => {
     for (const file of batch) void tools.releaseFile?.(file.uri).catch(() => undefined);
   };
+  // Declared after the scope reset above, so a share that arrives with a new session is kept.
+  useEffect(() => {
+    if (!sharedFiles?.length || busy || lock.current) return;
+    release(selected.current);
+    setSelection(sharedFiles); setError('');
+    onSharedFilesOpened?.();
+  }, [sharedFiles, busy, tools, scope]);
   const reviewFiles = async () => {
     if (selecting.current || lock.current) return;
     const version = generation.current;
@@ -136,33 +149,40 @@ export function DocumentImportPanel({ tools, scope, onSettled, onImported, resum
         setError(t('Choose one file at a time.', 'Chọn một tệp mỗi lần.'));
         return;
       }
-      if (selection) release([selection]);
-      setSelection(picked[0]);
+      release(selected.current);
+      setSelection([picked[0]]);
     } catch (cause) {
       if (generation.current === version) setError(importError(cause instanceof DocumentError ? cause.code : '', t));
     } finally { if (generation.current === version) selecting.current = false; }
   };
   const closeSelection = () => {
     if (selecting.current || lock.current) return;
-    if (selection) release([selection]);
-    setSelection(null); setError('');
+    release(selected.current);
+    setSelection([]); setError('');
+  };
+  const removeSelected = (file: ImportFile) => {
+    if (selection.length < 2) { closeSelection(); return; }
+    if (selecting.current || lock.current) return;
+    release([file]);
+    setSelection(selection.filter(item => item.id !== file.id)); setError('');
   };
   const processSelection = () => {
-    if (!selection || selecting.current || lock.current) return;
-    const file = selection;
+    if (!selection.length || selecting.current || lock.current) return;
+    const batch = selection, file = batch[0];
+    const media = batch.filter((item): item is PickedFile => item.kind === 'image' || item.kind === 'pdf');
     void execute(async (active, version) => {
-      const item = { fileId: file.id, name: file.name, status: 'waiting' as const, pagesDone: 0 };
-      setItems([item]);
+      setItems(batch.map(item => ({ fileId: item.id, name: item.name, status: 'waiting' as const, pagesDone: 0 })));
       try {
-        if (file.kind === 'image' || file.kind === 'pdf') {
-          const completed = await active.importAll([{ ...file, kind: file.kind }]);
+        if (media.length === batch.length) {
+          const completed = await active.importAll(media);
           if (generation.current !== version) return;
           release(files.current);
-          files.current = completed[0]?.status === 'ready' ? [] : [{ ...file, kind: file.kind }];
-          if (!files.current.length) release([file]);
-          if (completed[0]?.status === 'ready' && completed[0].documentId) onImported?.(completed[0].documentId);
+          const ready = completed.filter(item => item.status === 'ready');
+          files.current = media.filter(item => !ready.some(done => done.fileId === item.id));
+          release(media.filter(item => !files.current.includes(item)));
+          for (const item of ready) if (item.documentId) onImported?.(item.documentId);
         } else {
-          if (!tools.readText || !saveText) throw new DocumentError('UNSUPPORTED_TYPE');
+          if (batch.length !== 1 || !tools.readText || !saveText) throw new DocumentError('UNSUPPORTED_TYPE');
           const content = await tools.readText(file);
           if (generation.current !== version) return;
           await saveText(file, content);
@@ -170,7 +190,7 @@ export function DocumentImportPanel({ tools, scope, onSettled, onImported, resum
           release([file]);
           setItems([]);
         }
-        setSelection(null);
+        setSelection([]);
       } catch (cause) {
         if (generation.current === version) setItems([]);
         throw cause;
@@ -238,11 +258,12 @@ export function DocumentImportPanel({ tools, scope, onSettled, onImported, resum
 
   useImperativeHandle(pickerRef, () => ({ open: () => void reviewFiles(), resume: () => void resumeSaved() }));
   const activeItems = items.filter(item => item.status !== 'ready');
-  const showProgress = !!pickerRef && busy && (selection !== null || items.length > 0);
+  const showProgress = !!pickerRef && busy && (selection.length > 0 || items.length > 0);
   const progressItems = items.length ? items : [];
   const count = progressItems.length;
+  const currentItem = progressItems.find(item => item.status === 'processing') ?? progressItems[0];
   const progress = count ? progressItems.reduce((total, item) => total + (item.status === 'ready' ? 1 : item.pagesDone / (item.pageCount || 1)), 0) / count : 0;
-  if (pickerRef && !selection && !busy && !error && !activeItems.length) return null;
+  if (pickerRef && !selection.length && !busy && !error && !activeItems.length) return null;
 
   return <View style={{ gap: 12 }}>
     {!pickerRef && <>
@@ -257,38 +278,38 @@ export function DocumentImportPanel({ tools, scope, onSettled, onImported, resum
       </Button>
     </View>}
     </>}
-    {pickerRef && <KeyboardSafeDialog visible={selection !== null || showProgress} busy={busy}
+    {pickerRef && <KeyboardSafeDialog visible={selection.length > 0 || showProgress} busy={busy}
       onClose={closeSelection} actionsLayout="row"
       actions={showProgress ? null : <>
         <Button onPress={closeSelection}>{t('Cancel', 'Hủy')}</Button>
-        <Button mode="contained" disabled={!selection} onPress={processSelection}>{t('Confirm and process', 'Xác nhận xử lý')}</Button>
+        <Button mode="contained" disabled={!selection.length} onPress={processSelection}>{t('Confirm and process', 'Xác nhận xử lý')}</Button>
       </>}>
-      <Text accessibilityRole="header" variant="titleLarge">{showProgress ? t('Processing file', 'Đang xử lý tệp') : t('Selected file', 'Tệp đã chọn')}</Text>
+      <Text accessibilityRole="header" variant="titleLarge">{showProgress ? t('Processing file', 'Đang xử lý tệp') : selection.length > 1 ? t('Selected files', 'Các tệp đã chọn') : t('Selected file', 'Tệp đã chọn')}</Text>
       {showProgress ? <>
         <View style={{ ...surfaceDepth(theme.dark, 'field'), borderRadius: 24, padding: 16, gap: 16, backgroundColor: theme.colors.surface }}>
           <View style={{ alignItems: 'center' }}>
             <DocumentProcessingIndicator label={t('Processing file', 'Đang xử lý tệp')} />
           </View>
-          <Text variant="titleSmall">{selection?.name ?? items[0]?.name}</Text>
+          <Text variant="titleSmall">{currentItem?.name ?? selection[0]?.name}</Text>
           {readDeviceStatus && <DeviceStatusBanner readStatus={readDeviceStatus} active={busy} />}
           <ProgressBar indeterminate={!progressItems.some(item => item.pageCount)} progress={progress}
             style={{ height: 8, borderRadius: 4 }}
             accessibilityRole="progressbar" accessibilityLabel={t('File processing progress', 'Tiến độ xử lý tệp')}
             accessibilityValue={progressItems.some(item => item.pageCount) ? { min: 0, max: 100, now: Math.floor(progress * 100) } : undefined} />
-          {!!progressItems[0]?.pageCount && <Text variant="bodySmall" accessibilityLiveRegion="polite" style={{ color: theme.colors.onSurfaceVariant }}>
-            {t(`Pages processed: ${progressItems[0].pagesDone}/${progressItems[0].pageCount}`, `Trang đã xử lý: ${progressItems[0].pagesDone}/${progressItems[0].pageCount}`)}</Text>}
+          {!!currentItem?.pageCount && <Text variant="bodySmall" accessibilityLiveRegion="polite" style={{ color: theme.colors.onSurfaceVariant }}>
+            {t(`Pages processed: ${currentItem.pagesDone}/${currentItem.pageCount}`, `Trang đã xử lý: ${currentItem.pagesDone}/${currentItem.pageCount}`)}</Text>}
         </View>
       </> : <>
         {!!error && <Text accessibilityRole="alert" style={{ color: theme.colors.error }}>{error}</Text>}
-        {selection && <View style={{ ...surfaceDepth(theme.dark, 'card'), paddingLeft: 12, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>
-          <DocumentFileIcon kind={selection.kind} />
-          <Text variant="titleSmall" style={{ flex: 1 }} numberOfLines={2}>{selection.name}</Text>
+        {selection.map(file => <View key={file.id} style={{ ...surfaceDepth(theme.dark, 'card'), paddingLeft: 12, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 12, backgroundColor: theme.colors.surfaceVariant }}>
+          <DocumentFileIcon kind={file.kind} />
+          <Text variant="titleSmall" style={{ flex: 1 }} numberOfLines={2}>{file.name}</Text>
           <IconButton icon="close" style={{ width: 48, height: 48, margin: 0 }}
-            accessibilityLabel={t(`Remove ${selection.name}`, `Bỏ ${selection.name}`)} onPress={closeSelection} />
-        </View>}
-        <Button icon="file-upload-outline" contentStyle={{ minHeight: 48 }}
+            accessibilityLabel={t(`Remove ${file.name}`, `Bỏ ${file.name}`)} onPress={() => removeSelected(file)} />
+        </View>)}
+        {selection.length < 2 && <Button icon="file-upload-outline" contentStyle={{ minHeight: 48 }}
           style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: theme.colors.outline, borderRadius: 12 }}
-          onPress={() => void reviewFiles()}>{t('Replace', 'Thay tệp')}</Button>
+          onPress={() => void reviewFiles()}>{t('Replace', 'Thay tệp')}</Button>}
       </>}
     </KeyboardSafeDialog>}
     {readDeviceStatus && !pickerRef && <DeviceStatusBanner readStatus={readDeviceStatus} active={busy} />}
@@ -297,7 +318,7 @@ export function DocumentImportPanel({ tools, scope, onSettled, onImported, resum
       stopRequested.current = true; setStopping(true); controller.current?.cancel();
     }}>{t('Stop after this page', 'Dừng sau trang này')}</Button>}
     {!pickerRef && stopping && <Text accessibilityLiveRegion="polite">{t('Stopping. Saved pages are kept.', 'Đang dừng. Các trang đã lưu vẫn được giữ.')}</Text>}
-    {!!error && !selection && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{error}</Text>}
+    {!!error && !selection.length && <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{error}</Text>}
     {(!pickerRef ? items : busy ? [] : activeItems).map((item) => <View key={item.fileId} style={{ ...surfaceDepth(theme.dark, 'card'), padding: 12, gap: 8, borderRadius: 12, backgroundColor: theme.colors.surface }}>
       <Text variant="titleSmall" numberOfLines={2}>{item.name}</Text>
       <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.onSurfaceVariant }}>

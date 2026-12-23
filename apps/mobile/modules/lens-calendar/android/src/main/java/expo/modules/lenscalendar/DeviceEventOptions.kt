@@ -269,6 +269,11 @@ class DeviceEventOptions(private val context: Context) {
       values.put("title", title); values.put("dtstart", begin); values.put("eventTimezone", if (allDay) "UTC" else zone); values.put("allDay", if (allDay) 1 else 0)
       if (rule != null) { values.put("rrule", rule); values.put("duration", if (allDay) "P${(end - begin) / 86400000}D" else "PT${(end - begin) / 1000}S"); values.putNull("dtend") }
       else { values.put("dtend", end); values.putNull("duration"); if (scope != "instance") values.putNull("rrule") }
+      // An absent key leaves an existing location unchanged.
+      if (input.containsKey("location")) {
+        val location = (input["location"] as? String ?: error("DEVICE_CALENDAR_INVALID")).trim(); require(location.length <= 200) { "DEVICE_CALENDAR_INVALID" }
+        if (location.isEmpty()) values.putNull("eventLocation") else values.put("eventLocation", location)
+      }
       if (input.containsKey("colorKey")) {
         val color = input["colorKey"] as? String
         require(color == null || colors(id, identity).any { it["key"] == color }) { "DEVICE_CALENDAR_COLOR_INVALID" }
@@ -328,6 +333,7 @@ class DeviceEventOptions(private val context: Context) {
       check(confirmed["title"] == values.getAsString("title") && confirmed["dtstart"]?.toLongOrNull() == values.getAsLong("dtstart") && confirmed["allDay"] == values.getAsString("allDay")) { "DEVICE_CALENDAR_UNKNOWN_RESULT" }
       val confirmedEnd = confirmed["dtend"]?.toLongOrNull() ?: (confirmed["dtstart"]!!.toLong() + duration(confirmed["duration"]))
       check(confirmedEnd == desiredEnd) { "DEVICE_CALENDAR_UNKNOWN_RESULT" }
+      if (input.containsKey("location")) check(confirmed["eventLocation"].orEmpty() == values.getAsString("eventLocation").orEmpty()) { "DEVICE_CALENDAR_UNKNOWN_RESULT" }
       if (input.containsKey("colorKey")) check(confirmed["eventColor_index"].orEmpty() == (input["colorKey"] as? String).orEmpty()) { "DEVICE_CALENDAR_UNKNOWN_RESULT" }
     }
     record.put("id", saved); check(prefs.edit().putString(key, record.toString()).commit()) { "DEVICE_CALENDAR_UNKNOWN_RESULT" }

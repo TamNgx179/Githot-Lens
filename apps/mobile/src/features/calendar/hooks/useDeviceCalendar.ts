@@ -9,7 +9,9 @@ import { calendarRange, weekDates } from '../model/calendar-model';
 import type { CalendarColor } from '../model/calendar-options';
 import { nativeVisible, readCalendars, restoreSelection, sameCalendar, validateSelection } from '../model/device-selection';
 import { batchComplete, commonColors, newCreateBatch, runCreateBatch, type CreateBatch } from '../model/device-create-batch';
-import { deviceBatchStore } from '../services/device-batch-store';
+import { deviceBatchStore, deviceEditStore } from '../services/device-batch-store';
+import { eventLinks } from '../services/event-links';
+import { editComplete, newEditBatch, runEditBatch, sameLink, type EditBatch, type EventLink, type LinkedCopy } from '../model/linked-edit';
 import type { CalendarDraft } from '../model/calendar-model';
 import { randomUUID } from 'expo-crypto';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
@@ -31,6 +33,8 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
   const [manualEpoch, setManualEpoch] = useState<number | null>(null);
   const [createBatch, setCreateBatch] = useState<CreateBatch | null>(null), [batchRestored, setBatchRestored] = useState(false);
   const batchOwner = useRef<string | null>(null);
+  const [links, setLinks] = useState<{ owner: string; groups: EventLink[][] }>({ owner: '', groups: [] });
+  const [editBatch, setEditBatch] = useState<EditBatch | null>(null);
   const [colors, setColors] = useState<CalendarColor[]>([]), [colorError, setColorError] = useState(false), [colorsLoading, setColorsLoading] = useState(false);
   const epoch = useRef(0), locked = useRef(false), alive = useRef(true);
   const paletteRequest = useRef(0);
@@ -71,8 +75,26 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
   useEffect(() => {
     let cancelled = false; batchOwner.current = null; setCreateBatch(null); setBatchRestored(false);
     void deviceBatchStore(owner).load().then(value => {
-      if (!cancelled && ownerRef.current === owner) { batchOwner.current = owner; setCreateBatch(value); setBatchRestored(true); }
+      if (!cancelled && ownerRef.current === owner) { batchOwner.current = owner; setCreateBatch(value); setBatchRestored(true); void linkBatch(value); }
     }).catch(() => { if (!cancelled && ownerRef.current === owner) setError('DEVICE_CALENDAR_STORAGE_FAILED'); });
+    return () => { cancelled = true; };
+  }, [owner]);
+  const linkTurn = useRef(0);
+  /** A failed link update only hides the "also update" choice; it never affects a saved event. */
+  const changeLinks = async (change?: (store: ReturnType<typeof eventLinks>) => Promise<void>) => {
+    const turn = ++linkTurn.current, store = eventLinks(owner);
+    try { await change?.(store); const groups = await store.load(); if (alive.current && ownerRef.current === owner && turn === linkTurn.current) setLinks({ owner, groups }); } catch { /* Restored on the next start. */ }
+  };
+  const linkBatch = async (batch: CreateBatch | null) => {
+    const saved = batch?.children.flatMap(child => child.state === 'done' && child.eventId ? [{ calendarId: child.calendar.id, identity: child.calendar.identity, eventId: child.eventId }] : []) || [];
+    if (saved.length > 1) await changeLinks(store => store.add(saved));
+  };
+  useEffect(() => {
+    let cancelled = false; setEditBatch(null); setLinks({ owner: '', groups: [] });
+    if (owner === 'none') return;
+    void changeLinks();
+    void deviceEditStore(owner).load().then(value => { if (!cancelled && ownerRef.current === owner) setEditBatch(value); })
+      .catch(() => { if (!cancelled && ownerRef.current === owner) setError('DEVICE_CALENDAR_STORAGE_FAILED'); });
     return () => { cancelled = true; };
   }, [owner]);
   const run = async <T,>(action: (ticket: number) => Promise<T>): Promise<T | undefined> => {
@@ -195,6 +217,7 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
         write: async input => { guard(); return deviceCalendar.write(owner, input, guard); },
         status: async input => { await prepareMutation(input, confirmedTargets); guard(); return deviceCalendar.createStatus(owner, input); },
       }, value => { if (alive.current && ownerRef.current === owner) setCreateBatch(value); });
+      await linkBatch(result);
       guard();
       const joined = [...current.current.bindings];
       for (const child of result.children.filter(item => item.state === 'done')) {
@@ -212,7 +235,59 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
       return result;
     } finally { if (alive.current && ownerRef.current === owner && current.current.enabled) await load().catch(() => {}); }
   });
-  return { ownerKey: owner, linked, viewMode, binding, bindings, readErrors, options, events, discoveryEvents: discoverySnapshot === discoveryDataKey ? events : [], discoveryReady: discoverySnapshot === discoveryDataKey, busy, colors, colorError, colorsLoading,
+  /** Starts an edit of the opened event and its copies, or resumes the stored one when called without input. */
+  const updateCopies = (input?: CalendarWrite, original?: CalendarItem, copies?: LinkedCopy[], rgb?: string) => run(async () => {
+    const state = current.current, revision = sourceRevision.current.value, zone = appTimezone();
+    const mine = () => alive.current && ownerRef.current === owner;
+    const guard = () => {
+      if (appTimezone() !== zone) throw new Error('DEVICE_CALENDAR_TIMEZONE_CHANGED');
+      if (owner === 'none' || !mine() || sourceRevision.current.value !== revision || !current.current.enabled || !current.current.focused || AppState.currentState !== 'active') throw new Error('DEVICE_CALENDAR_SOURCE_CHANGED');
+    };
+    const store = deviceEditStore(owner), stored = await store.load(); guard();
+    let batch = stored;
+    if (input && original && copies) {
+      if (stored) throw new Error('DEVICE_CALENDAR_OPERATION_PENDING');
+      const opened = state.bindings.find(item => item.id === input.calendarId && item.identity === input.deviceIdentity);
+      if (!opened) throw new Error('DEVICE_CALENDAR_SOURCE_CHANGED');
+      batch = newEditBatch(owner, input, original, opened, copies, randomUUID, rgb);
+    }
+    if (!batch) throw new Error('DEVICE_CALENDAR_SELECTION_REQUIRED');
+    const available = await deviceCalendar.calendars(); guard();
+    // Write access may have changed since the link or the stored edit was made.
+    for (const child of batch.children) child.calendar = available.find(item => sameCalendar(item, child.calendar)) || child.calendar;
+    const targets = batch.children.map(child => child.calendar), first = batch.children[0];
+    const publish = (value: EditBatch | null) => { if (mine()) setEditBatch(value); };
+    try {
+      await runEditBatch(batch, store, { guard, zone: appTimezone, uuid: randomUUID,
+        inspect: (item, id) => deviceCalendar.inspect(item.id, item.identity, id),
+        colors: item => deviceCalendar.colors(item.id, item.identity),
+        write: async value => { await prepareMutation(value, targets); guard(); return deviceCalendar.write(owner, value, guard); },
+      }, publish);
+    } catch (cause) {
+      // Nothing was sent: the form stays open with its values.
+      if (input && first.state === 'pending') { await store.clear().catch(() => undefined); publish(null); throw cause; }
+      if (mine()) setError(deviceError(cause));
+    }
+    const rejected = Boolean(input) && ['failed', 'skipped'].includes(first.state);
+    if (rejected || editComplete(batch)) await store.clear().catch(() => undefined);
+    const gone = batch.children.filter(child => child.error === 'DEVICE_CALENDAR_REMOVED');
+    if (gone.length) await changeLinks(value => value.remove(gone.map(child => ({ calendarId: child.calendar.id, identity: child.calendar.identity, eventId: child.eventId }))));
+    if (rejected) { publish(null); return { saved: false as const, error: first.error || 'DEVICE_CALENDAR_UNAVAILABLE' }; }
+    const result: EditBatch = JSON.parse(JSON.stringify(batch));
+    publish(result);
+    if (mine() && current.current.enabled) await load().catch(() => {});
+    return { saved: true as const, batch: result };
+  });
+  /** Other copies of this event that Lens saved, matched by stored provider IDs only. */
+  const linkedCopies = (event: CalendarItem) => {
+    const origin = event.deviceCalendar, eventId = event.recurringEventId || event.nativeId;
+    const group = origin && eventId && links.owner === owner ? links.groups.find(items => items.some(link => sameLink(link, { calendarId: origin.id, identity: origin.identity, eventId }))) : undefined;
+    const others = group?.filter(link => link.calendarId !== origin!.id) || [], known = [...options, ...bindings];
+    const copies = others.flatMap((link): LinkedCopy[] => { const calendar = known.find(item => item.id === link.calendarId && item.identity === link.identity); return calendar ? [{ calendar, eventId: link.eventId }] : []; });
+    return { copies, missing: others.length - copies.length };
+  };
+  return { ownerKey: owner, linked, linkedCopies, updateCopies, editBatch: editBatch?.owner === owner ? editBatch : null,
+    finishEditBatch: () => run(async () => { await deviceEditStore(owner).clear(); if (alive.current && ownerRef.current === owner) setEditBatch(null); return true; }), viewMode, binding, bindings, readErrors, options, events, discoveryEvents: discoverySnapshot === discoveryDataKey ? events : [], discoveryReady: discoverySnapshot === discoveryDataKey, busy, colors, colorError, colorsLoading,
     createBatch: createBatch?.owner === owner ? createBatch : null, batchRestored: batchRestored && batchOwner.current === owner, createCopies,
     finishCreateBatch: () => run(async () => {
       await deviceBatchStore(owner).clear();
@@ -264,6 +339,7 @@ export function useDeviceCalendar(selected: string, enabled: boolean) {
       try {
         ticket = await prepareMutation(input);
         await deviceCalendar.remove(owner, input);
+        if (input.scope !== 'instance' && input.deviceIdentity) void changeLinks(store => store.remove([{ calendarId: input.calendarId, identity: input.deviceIdentity!, eventId: input.eventId }]));
         if (ticket !== epoch.current || ownerRef.current !== owner || !current.current.enabled) return;
         setEvents(previous => previous.filter(event => event.deviceCalendar?.id !== input.calendarId || (input.scope === 'instance' ? event.originalStartTime !== input.originalStartTime || event.nativeId !== input.eventId : event.nativeId !== input.eventId && event.recurringEventId !== input.eventId)));
         try { await load(); } catch (cause) { if (ticket === epoch.current) setError(deviceError(cause)); }

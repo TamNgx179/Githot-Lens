@@ -20,6 +20,7 @@
 			request>uri query {
 				delete *
 			}
+			request>headers>X-Bot-Api-Secret-Token delete
 		}
 	}
 }

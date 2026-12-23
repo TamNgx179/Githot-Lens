@@ -10,6 +10,8 @@ export interface LensDocumentsBinding {
   getNetworkState?(): unknown;
   inspect(uri: string, taskId: string): Promise<unknown>;
   readWordText?(uri: string): Promise<string>;
+  /** Optional: older builds have no share target. Hands each shared batch over once. */
+  takeSharedFiles?(): Promise<unknown>;
   extractPage(taskId: string, page: number, maxLongEdge: number, maxPixels: number): Promise<unknown>;
   cancel(taskId: string): void;
   release(taskId: string): Promise<void>;

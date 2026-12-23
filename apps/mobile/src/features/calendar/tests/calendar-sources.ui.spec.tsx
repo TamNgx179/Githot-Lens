@@ -474,17 +474,21 @@ it('announces pending Google creation once only on its matching done result, not
   mockGoogle.operation = { clientRequestId: '8ff68d83-3448-412b-8cb8-d1a01bbfc2ad', state: 'done', event: { id: 'saved' } };
   await view.rerender(<PaperProvider settings={{ icon: () => null }}><CalendarScreen /></PaperProvider>);
   await view.rerender(<PaperProvider settings={{ icon: () => null }}><CalendarScreen /></PaperProvider>);
-  expect(mockFeedback.show).toHaveBeenCalledTimes(1); expect(mockFeedback.show).toHaveBeenCalledWith('Event created.');
+  expect(mockFeedback.show).toHaveBeenCalledTimes(1); expect(mockFeedback.show).toHaveBeenCalledWith('Created · My Google');
+  expect(screen.queryByLabelText('Calendar dialog')).toBeNull();
 });
 it.each([true, false])('reports multi-account creation honestly when all copies succeeded=%s', async all => {
   mockInitialSource = 'device'; mockDevice.binding = accountOne; mockDevice.bindings = [accountOne, accountTwo];
-  mockDevice.createCopies.mockResolvedValue({ id: 'batch', children: [{ state: 'done' }, { state: all ? 'done' : 'unknown' }] });
+  mockDevice.createCopies.mockImplementation(async (draft: any) => (mockDevice.createBatch = { id: 'batch', children: [accountOne, accountTwo].map((calendar, index) => ({ calendar, state: index && !all ? 'unknown' : 'done', input: { ...draft, clientRequestId: String(index) } })) }));
   await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Save to calendars' })); await fireEvent.press(screen.getByRole('checkbox', { name: 'Create in account two@example.com' }));
   await fireEvent.changeText(screen.getByLabelText('Title'), 'Copies'); await fireEvent.press(screen.getByRole('button', { name: 'Confirm and create' }));
-  expect(mockFeedback.show).toHaveBeenCalledTimes(1);
-  if (all) expect(mockFeedback.show).toHaveBeenCalledWith('Events created in selected accounts.');
-  else expect(mockFeedback.show).toHaveBeenCalledWith('Created 1/2 copies. Review the remaining results.', 'info');
+  if (all) {
+    expect(mockFeedback.show.mock.calls).toEqual([['Created in 2 calendars']]); expect(screen.queryByLabelText('Calendar dialog')).toBeNull();
+  } else {
+    expect(mockFeedback.show).not.toHaveBeenCalled(); expect(screen.getByRole('header', { name: "Some calendars weren't saved" })).toBeTruthy();
+    expect(screen.queryByText('Copies')).toBeNull(); expect(screen.queryByText(/1\/2/)).toBeNull();
+  }
 });
 it('localizes confirmed feedback and does not announce an unsuccessful disconnect', async () => {
   mockLanguage = 'vi'; mockGoogle.disconnect.mockResolvedValueOnce(false);
@@ -608,11 +612,11 @@ it('shows event colors only after choosing a device account', async () => {
   await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
   expect(screen.queryByRole('button', { name: 'Event color' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Choose event color' })).toBeNull();
-  expect(screen.queryByText(/Selected calendars have no shared event colors/)).toBeNull();
+  expect(screen.queryByText(/No event color to choose/)).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Save to calendars' }));
   await fireEvent.press(screen.getByRole('checkbox', { name: 'Create in account two@example.com' }));
   expect(screen.getByRole('button', { name: 'Event color' })).toBeTruthy();
-  expect(screen.getByText(/Selected calendars have no shared event colors/)).toBeTruthy();
+  expect(screen.getByText(/No event color to choose/)).toBeTruthy();
 });
 it('labels the primary refresh button and locks it for the backend cooldown', async () => {
   mockGoogle.status = { ...mockGoogle.status, retryAt: new Date(Date.now() + 60000).toISOString() };
@@ -739,21 +743,25 @@ it('keeps explicit red selection when reopening the picker or changing dates', a
   await fireEvent.changeText(screen.getByLabelText('Title'), 'Red stays'); await fireEvent.press(screen.getByRole('button', { name: 'Confirm and create' }));
   expect(mockGoogle.submit).toHaveBeenCalledWith(expect.objectContaining({ colorKey: '2' }));
 });
-it.each(['empty', 'red-only', 'error'])('never submits a pretend default blue when palette is %s', async mode => {
-  mockGoogle.colors = mode === 'red-only' ? [{ key: 'red', color: '#D50000', name: 'Red' }] : [];
+it.each(['empty', 'red-only', 'error'])('never blocks creation or pretends a blue when the palette is %s', async mode => {
+  mockGoogle.colors = mode === 'red-only' ? [{ key: 'bad', color: 'x', name: 'Bad' }, { key: 'red', color: '#D50000', name: 'Red' }] : [];
   if (mode === 'error') mockGoogle.loadColors.mockResolvedValue(undefined); // The real hook records errors and returns no accepted palette.
   await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
   await fireEvent.changeText(screen.getByLabelText('Title'), 'No fake blue');
-  expect(screen.getByRole('button', { name: 'Confirm and create' })).toBeDisabled(); expect(mockGoogle.submit).not.toHaveBeenCalled();
-  await fireEvent.press(screen.getByRole('button', { name: 'Choose event color' }));
-  if (mode === 'red-only') {
-    await fireEvent.press(screen.getByRole('radio', { name: 'Color Red' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Confirm and create' })); expect(mockGoogle.submit).toHaveBeenCalledWith(expect.objectContaining({ colorKey: 'red' }));
-  } else if (mode === 'error') {
-    mockGoogle.loadColors.mockResolvedValue([{ key: 'blue', color: '#039BE5', name: 'Blue' }]);
-    await fireEvent.press(screen.getByRole('button', { name: 'Retry' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('button', { name: 'Confirm and create' })).not.toBeDisabled();
+  if (mode !== 'red-only') expect(screen.getByText(mode === 'error' ? /Could not load colors/ : /No event color to choose/)).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Confirm and create' }));
+  expect(mockGoogle.submit).toHaveBeenCalledTimes(1);
+  if (mode === 'red-only') expect(mockGoogle.submit).toHaveBeenCalledWith(expect.objectContaining({ colorKey: 'red' }));
+  else expect(mockGoogle.submit.mock.calls[0][0]).not.toHaveProperty('colorKey');
+});
+it('uses the only color of a local calendar and saves without a color when it has none', async () => {
+  mockInitialSource = 'device'; mockDevice.binding = accountOne; mockDevice.bindings = [accountOne];
+  for (const palette of [[{ key: '#3333FF', color: '#3333FF', name: 'One' }], []]) {
+    mockDevice.createCopies.mockClear(); mockDevice.createColors.mockResolvedValue(palette);
+    const view = await show(); await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
+    await fireEvent.changeText(screen.getByLabelText('Title'), 'Local'); await fireEvent.press(screen.getByRole('button', { name: 'Confirm and create' }));
+    expect(mockDevice.createCopies).toHaveBeenCalledWith(expect.objectContaining({ colorKey: palette[0]?.key ?? null }), [accountOne]);
+    await view.unmount();
   }
 });
 it('ticks multiple accounts inside the create dropdown and keeps the dialog blocked during fan-out', async () => {
@@ -773,7 +781,7 @@ it('ticks multiple accounts inside the create dropdown and keeps the dialog bloc
   await fireEvent(screen.getByLabelText('Calendar dialog'), 'requestClose');
   expect(screen.getByText('Saving copies to selected accounts…')).toBeTruthy();
   await act(async () => finish());
-  expect(screen.getByRole('header', { name: 'Creation results' })).toBeTruthy();
+  expect(screen.getByRole('header', { name: "The event wasn't saved" })).toBeTruthy();
 });
 it('requires a concrete calendar when a checked account has several writable calendars', async () => {
   mockInitialSource = 'device'; mockDevice.bindings = [accountOne, { ...accountOne, id: '99', name: 'Second' }]; mockDevice.binding = null;
@@ -797,7 +805,7 @@ it('offers manual recovery with per-email results without dispatching on restore
   mockDevice.createBatch = { children: [accountOne, accountTwo].map((calendar, index) => ({ calendar, state: index ? 'unknown' : 'done', input: { clientRequestId: String(index), title: 'test', date: '2026-10-17', start: '09:00', end: '10:00', timezone: calendar.timezone } })) };
   await show(); expect(mockDevice.createCopies).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Review unfinished creation' }));
-  expect(screen.getByText('Saved')).toBeTruthy(); expect(screen.getByText('Not confirmed')).toBeTruthy(); expect(screen.getByText(/Check the source calendar. This copy/)).toBeTruthy();
+  expect(screen.getByText('Saved')).toBeTruthy(); expect(screen.getByText('Not confirmed')).toBeTruthy(); expect(screen.getByText(/This copy will not be sent again/)).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Close' })); expect(mockDevice.createCopies).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Create task' }));
   expect(screen.queryByLabelText('Title')).toBeNull();
@@ -1495,8 +1503,8 @@ it('Part3 reports native partial results and reminder uncertainty in Vietnamese 
   jest.spyOn(Native, 'useWindowDimensions').mockReturnValue({ width: 320, height: 640, scale: 1, fontScale: 2 });
   mockDevice.createBatch = { children: [accountOne, accountTwo].map((calendar, index) => ({ calendar, state: index ? 'failed' : 'done', reminderUnconfirmed: !index, input: { clientRequestId: String(index), title: 'Cuộc họp dài cần kiểm tra', date: '2026-12-13', start: '09:00', end: '10:00' } })) };
   await show(true); await fireEvent.press(screen.getByRole('button', { name: 'Xem lượt tạo chưa hoàn tất' }));
-  expect(screen.getByText('Đã lưu 1/2')).toBeTruthy(); expect(screen.getByText('Đã lưu')).toBeTruthy();
-  expect(screen.getByText('Chưa xác nhận được lời nhắc')).toBeTruthy(); expect(screen.getByRole('button', { name: 'Tiếp tục lưu' })).toBeTruthy();
+  expect(screen.queryByText('Đã lưu 1/2')).toBeNull(); expect(screen.getByText('Đã lưu')).toBeTruthy();
+  expect(screen.getByText('Chưa xác nhận lời nhắc.')).toBeTruthy(); expect(screen.getByRole('button', { name: 'Tiếp tục lưu' })).toBeTruthy();
   expect(screen.getAllByLabelText('Hộp thoại lịch')).toHaveLength(1); expect(mockDevice.createCopies).not.toHaveBeenCalled();
 });
 
