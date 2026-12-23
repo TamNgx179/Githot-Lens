@@ -28,6 +28,9 @@ export class AdminController {
   resume(@Req() req: { user: Principal }, @Param('provider') provider: string, @Body() body: { reason?: unknown }) {
     return this.statusService.resumeProvider(req.user.userId, String(provider).slice(0, 20), body?.reason as string);
   }
+  /** Tries Zalo again before the automatic retry time. Same rules as resuming a provider. */
+  @Post('zalo/retry') @HttpCode(200) @Roles(...ADMIN_WRITE)
+  retryZalo(@Req() req: { user: Principal }, @Body() body: { reason?: unknown }) { return this.statusService.retryZalo(req.user.userId, body?.reason as string); }
   @Get('audit') list(@Query('before') before?: string, @Query('limit') limit?: string) {
     return this.audit.list(before || undefined, Number(limit) || 50);
   }

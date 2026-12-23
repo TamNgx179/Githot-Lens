@@ -1,3 +1,4 @@
+import { offerZaloLink } from '../../zalo/services/zalo-link-inbox';
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text as NativeText, TextInput, View } from 'react-native';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
@@ -89,7 +90,7 @@ function SessionScreen() {
   const [actionUrl, setActionUrl] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
-    const accept = (url: string) => { if (active && readAuthAction(url)) setActionUrl(url); };
+    const accept = (url: string) => { if (!active) return; offerZaloLink(url); if (readAuthAction(url)) setActionUrl(url); };
     void Linking.getInitialURL().then(url => { if (url) accept(url); });
     const subscription = Linking.addEventListener('url', event => accept(event.url));
     return () => { active = false; subscription.remove(); };

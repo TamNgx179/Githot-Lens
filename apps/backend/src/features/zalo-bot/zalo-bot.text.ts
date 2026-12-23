@@ -1,19 +1,10 @@
 import { fold } from '../calendar/calendar-evidence.js';
 
-export const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-const WHOLE = new RegExp(`^([${CODE_ALPHABET}]{4})([- ]?)([${CODE_ALPHABET}]{4})$`);
-// Zero-width, so overlapping candidates are all found.
-const ANYWHERE = new RegExp(`(?<![A-Z0-9])(?=([${CODE_ALPHABET}]{4})[- ]?([${CODE_ALPHABET}]{4})(?![A-Z0-9]))`, 'g');
-
-/** The text is exactly one link code. */
-export function wholeCode(text: string): string | null {
-  const match = WHOLE.exec(text.toUpperCase());
-  return match && (match[2] === '-' || /\d/.test(text)) ? match[1] + match[3] : null;
-}
-/** Everything that could be a link code; real codes always contain a letter and a digit. */
-export function possibleCodes(text: string): string[] {
-  return [...new Set([...text.toUpperCase().matchAll(ANYWHERE)].map(match => match[1] + match[2]).filter(code => /\d/.test(code) && /[A-Z]/.test(code)))].slice(0, 200);
-}
+const EMAIL = /[a-z0-9][a-z0-9._%+-]{0,63}@(?:[a-z0-9-]{1,63}\.)+[a-z]{2,24}/gi;
+/** E-mail addresses written in a message, lower case and without repeats. */
+export function findEmails(text: string): string[] { return [...new Set((text.match(EMAIL) ?? []).map(email => email.toLowerCase()))].slice(0, 10); }
+/** The AI does not need other people's addresses to read a schedule. */
+export function withoutEmails(text: string): string { return text.replace(EMAIL, ' ').replace(/[ \t]{2,}/g, ' ').trim(); }
 
 /** Same length as the input, so positions found here are valid in the original. */
 function comparable(text: string) { const folded = fold(text); return folded.length === text.length ? folded : text.toLowerCase(); }

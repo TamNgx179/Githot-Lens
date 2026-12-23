@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 
+const whole = (value: string | undefined, fallback: number) => /^[1-9]\d{0,8}$/.test(value ?? '') ? Number(value) : fallback;
+
 /** Every value is required: a partly configured bot stays off. Secrets are never put in errors or logs. */
 @Injectable()
 export class ZaloBotConfig {
@@ -13,6 +15,8 @@ export class ZaloBotConfig {
   /** Optional: only needed when Zalo does not return the name that people see in mentions. */
   readonly botName: string = process.env.ZALO_BOT_NAME || '';
   readonly debugShape: boolean = process.env.ZALO_BOT_DEBUG_SHAPE === 'true';
+  /** Limits of the Zalo plan; the defaults are the free Basic plan. Zalo has no API for them, so change these after an upgrade. */
+  readonly limits = { messages: whole(process.env.ZALO_BOT_MONTHLY_LIMIT, 3000), users: whole(process.env.ZALO_BOT_USER_LIMIT, 50), groups: whole(process.env.ZALO_BOT_GROUP_LIMIT, 3) };
   production(): boolean { return process.env.NODE_ENV === 'production'; }
   shapeLog(): boolean { return this.debugShape && !this.production(); }
   webhookReady(): boolean { return this.mode === 'webhook' && this.ready(); }
@@ -30,7 +34,7 @@ export class ZaloBotConfig {
     return typeof value === 'string' && value.length <= 512 && timingSafeEqual(digest(value), digest(this.webhookSecret)) && this.webhookReady();
   }
   private key(purpose: string) { return Buffer.from(hkdfSync('sha256', this.webhookSecret, 'githot-lens-zalo', purpose, 32)); }
-  codeHash(code: string) { return createHmac('sha256', this.key('link-code')).update(code).digest('hex'); }
+  ticketHash(ticket: string) { return createHmac('sha256', this.key('link-ticket')).update(ticket).digest('hex'); }
   /** Short-lived message content is unreadable in the database and bound to its row. */
   seal(value: unknown, row: string): string {
     const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', this.key('payload'), iv).setAAD(Buffer.from(row));

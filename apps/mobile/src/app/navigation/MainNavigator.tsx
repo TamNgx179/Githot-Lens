@@ -29,6 +29,8 @@ import { FeatureRuntimeProvider, useLocalFeatures } from '../FeatureRuntimeProvi
 import { IntegratedChatScreen, IntegratedDocumentsScreen } from '../IntegratedFeatureScreens';
 import { PushOpenRouter } from '../../features/notifications/services/push-open';
 import { PushTargetProvider, usePushTarget } from '../../features/notifications/PushTargetProvider';
+import { ZaloConfirmedSaver } from '../../features/zalo/components/ZaloConfirmedSaver';
+import { ZaloLinkPrompt } from '../../features/zalo/components/ZaloLinkPrompt';
 import { HeaderNotification } from '../../shared/components/ScreenHeader';
 import { BackHeader } from '../../shared/components/BackHeader';
 import { useNotificationInbox } from '../../features/notifications/useNotificationInbox';
@@ -141,7 +143,7 @@ function MainNavigationContent() {
       },
       ready: (target) => {
         const { notice, push, t } = handlers.current;
-        if (target.kind === 'zalo-draft') { push.draftArrived(); notice(t('New calendar draft from Zalo. Open Calendar to review it.', 'Có bản nháp lịch mới từ Zalo. Mở Lịch để kiểm tra.')); return; }
+        if (target.kind === 'zalo-draft') { push.draftArrived(); notice(t('New schedule from Zalo. Open Calendar to see it.', 'Có lịch mới từ Zalo. Mở Lịch để xem.')); return; }
         notice(t('A cloud result is ready. Open Documents to view it.', 'Đã xử lý xong. Mở Tài liệu để xem kết quả.'));
       },
       generic: () => setNotification(true),
@@ -246,6 +248,7 @@ function MainNavigationContent() {
         })} />
         </Stack.Navigator>
       </NavigationContainer>
+      <ZaloLinkPrompt /><ZaloConfirmedSaver />
       <KeyboardSafeDialog visible={notification} busy={false} onClose={() => setNotification(false)}
         actions={<Button contentStyle={{ minHeight: 48 }} onPress={() => setNotification(false)}>{t('Got it', 'Đã hiểu')}</Button>}>
         <Text variant="titleLarge">{t('Lens update', 'Cập nhật Lens')}</Text>

@@ -5,10 +5,8 @@ import { validCalendarDate } from '../../calendar/model/calendar-options';
 import { knownWarnings, type DraftReviewNotes } from '../../calendar/model/draft-review';
 import { createHttpClient } from '../../../shared/api/http-client';
 
-export type ZaloStatus = { available: boolean; botUrl: string | null; link: { displayName: string | null } | null; pendingDrafts: number };
-export type ZaloCode = { code: string; deadline: number; botUrl: string | null };
-export type ZaloDraft = { id: string; expiresAt: number; draft: CalendarDraft; notes?: DraftReviewNotes };
-const CODE_LIFETIME = 10 * 60_000;
+export type ZaloStatus = { available: boolean; botUrl: string | null; link: { displayName: string | null } | null; pendingDrafts: number; /** The bot cannot answer this month; schedules still arrive as drafts. */ repliesPaused?: true };
+export type ZaloDraft = { id: string; expiresAt: number; draft: CalendarDraft; notes?: DraftReviewNotes; sharedBy?: string; /** The person already said OK in Zalo; only this phone can save it. */ approved?: true };
 const unavailable: ZaloStatus = { available: false, botUrl: null, link: null, pendingDrafts: 0 };
 const invalid = (): never => { throw new AuthFailure(502, 'ZALO_RESPONSE_INVALID'); };
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -22,13 +20,7 @@ export function parseStatus(value: unknown): ZaloStatus {
   if (!object(value) || typeof value.available !== 'boolean') return invalid();
   if (!value.available) return unavailable;
   return { available: true, botUrl: secureBotUrl(value.botUrl), link: object(value.link) ? { displayName: plain(value.link.displayName, 80) || null } : null,
-    pendingDrafts: Number.isInteger(value.pendingDrafts) && value.pendingDrafts > 0 ? Math.min(value.pendingDrafts, 50) : 0 };
-}
-export function parseCode(value: unknown, now = Date.now()): ZaloCode {
-  if (!object(value) || typeof value.code !== 'string' || !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(value.code)) return invalid();
-  // The code was just issued. A wrong phone clock must not make it look expired already.
-  const left = Date.parse(value.expiresAt) - now;
-  return { code: value.code, deadline: now + (left > 0 && left <= CODE_LIFETIME ? left : CODE_LIFETIME), botUrl: secureBotUrl(value.botUrl) };
+    pendingDrafts: Number.isInteger(value.pendingDrafts) && value.pendingDrafts > 0 ? Math.min(value.pendingDrafts, 50) : 0, ...(value.repliesPaused === true ? { repliesPaused: true as const } : {}) };
 }
 const PLACEHOLDER = '00000000-0000-4000-8000-000000000000';
 /** One malformed item is skipped; it must not hide the others. */
@@ -45,7 +37,8 @@ export function parseDrafts(value: unknown, now = Date.now()): ZaloDraft[] {
       allDay: item.draft.allDay, location: item.draft.location, recurrence: item.draft.recurrence, recurrenceNeedsReview: item.draft.recurrenceNeedsReview } }, PLACEHOLDER) as { draft: CalendarDraft; review?: DraftReviewNotes };
     const { draft, review } = input, warnings = [...new Set([...knownWarnings(item.warnings), ...(review?.warnings ?? [])])];
     seen.add(item.id);
-    return [{ id: item.id, expiresAt, draft, ...(warnings.length ? { notes: { ...review, warnings,
+    const sharedBy = plain(item.sharedBy, 80);
+    return [{ id: item.id, expiresAt, draft, ...(sharedBy ? { sharedBy } : {}), ...(item.approved === true && !sharedBy ? { approved: true as const } : {}), ...(warnings.length ? { notes: { ...review, warnings,
       extracted: { date: draft.date, endDate: draft.endDate ?? draft.date, start: draft.start, end: draft.end } } } : {}) }];
   });
 }
@@ -62,7 +55,9 @@ export function createZaloApi(baseUrl: string) {
       try { return parseStatus(await call<unknown>('zalo-bot/status', 'GET', undefined, token)); }
       catch (error) { if (error instanceof AuthFailure && error.status === 404) return unavailable; throw error; }
     },
-    createCode: async (token: string) => parseCode(await call<unknown>('zalo-bot/link-codes', 'POST', { consent: true, disclosureVersion: 1 }, token)),
+    /** The Zalo name behind a one-time link; null when Zalo sent none. */
+    previewLink: async (token: string, ticket: string) => { const value = await call<unknown>('zalo-bot/link/preview', 'POST', { ticket }, token); return object(value) ? plain(value.displayName, 80) || null : invalid(); },
+    link: (token: string, ticket: string) => call<void>('zalo-bot/link', 'POST', { ticket, consent: true, disclosureVersion: 2 }, token),
     unlink: (token: string) => call<void>('zalo-bot/link', 'DELETE', undefined, token),
     drafts: async (token: string) => parseDrafts(await call<unknown>('zalo-bot/drafts', 'GET', undefined, token)),
     removeDraft: (token: string, id: string) => call<void>('zalo-bot/drafts/' + id, 'DELETE', undefined, token),

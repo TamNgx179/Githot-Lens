@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectConnection } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
@@ -6,6 +6,8 @@ import { Redis } from 'ioredis';
 import { FeatureFlagsService } from '../../feature-flags/services/feature-flags.service.js';
 import { AiGateway } from '../../ai/ai-gateway.service.js';
 import { AdminAuditService } from './admin-audit.service.js';
+import { ZaloBotConfig } from '../../zalo-bot/zalo-bot.config.js';
+import { ZaloBotStore } from '../../zalo-bot/zalo-bot.store.js';
 import { CalendarQuota } from '../../calendar/calendar.quota.js';
 
 const JOB_STATES = ['uploading', 'waiting_handler', 'dispatch_pending', 'queued', 'processing', 'succeeded', 'failed', 'cancelled', 'deletion_pending', 'deleted', 'expired'] as const;
@@ -24,15 +26,15 @@ export class AdminStatusService implements OnModuleDestroy {
   onModuleDestroy() { this.redis?.disconnect(); }
 
   async status() {
-    const [database, worker, jobs, push, reports, flags, rag, gate, accountCleanup, usage, calendarLimits] = await Promise.all([
-      this.database(), this.worker(), this.jobs(), this.push(), this.reports(), this.flags.snapshot(), this.rag(), this.gate(), this.accountCleanup(), this.usage(), this.calendarLimits(),
+    const [database, worker, jobs, push, reports, flags, rag, gate, accountCleanup, usage, calendarLimits, zalo] = await Promise.all([
+      this.database(), this.worker(), this.jobs(), this.push(), this.reports(), this.flags.snapshot(), this.rag(), this.gate(), this.accountCleanup(), this.usage(), this.calendarLimits(), this.zalo(),
     ]);
     const env = process.env;
     return {
       version: 1, generatedAt: new Date().toISOString(),
       release: { image: env.LENS_RELEASE_IMAGE || null, apiStartedAt: startedAt.toISOString(), node: process.version },
       database, worker, jobs, push, reports, rag, accountCleanup,
-      rateLimits: { calendar: calendarLimits },
+      rateLimits: { calendar: calendarLimits, zalo },
       // `configured` is the deployment (env) gate; `flag` is the admin kill switch. Effective = both.
       features: {
         chat: { configured: env.LENS_CHAT_ENABLED === 'true', flag: flags.chat },
@@ -54,6 +56,27 @@ export class AdminStatusService implements OnModuleDestroy {
     catch { return { configured: false, ok: false }; }
     try { return await quota.monitoring(); }
     catch { return { configured: true, ok: false }; }
+  }
+
+  /** Zalo has no API for the remaining quota: these are the bot's own counts against the configured plan. */
+  private async zalo() {
+    try {
+      const config = this.modules.get(ZaloBotConfig, { strict: false });
+      return { configured: config.ready(), ok: true, ...await this.modules.get(ZaloBotStore, { strict: false }).usageSummary(config.limits) };
+    } catch { return { configured: false, ok: false }; }
+  }
+  /** Lets the next bot reply try Zalo again, for example after the plan was raised. Audited first, like resumeProvider. */
+  async retryZalo(actorId: string, reason: string) {
+    const trimmed = typeof reason === 'string' ? reason.trim() : '';
+    if (trimmed.length < 5 || trimmed.length > 200) throw new BadRequestException({ code: 'REASON_REQUIRED' });
+    const before = await this.zalo();
+    if (!before.ok || !('retryAt' in before) || !before.retryAt) throw new ConflictException({ code: 'ZALO_NOT_PAUSED' });
+    const session = await this.connection.startSession();
+    try {
+      await session.withTransaction(() => this.audit.record({ actorId, action: 'zalo.retry', target: 'zalo-bot', before: { retryAt: before.retryAt }, after: { retryAt: null }, reason: trimmed }, session));
+    } finally { await session.endSession(); }
+    await this.modules.get(ZaloBotStore, { strict: false }).retryReplies();
+    return { retrying: true };
   }
 
   private async accountCleanup() {

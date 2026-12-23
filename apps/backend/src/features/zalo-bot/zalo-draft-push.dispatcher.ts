@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { FeatureFlagsService } from '../feature-flags/services/feature-flags.service.js';
 import { PUSH_FRESH_MS, PUSH_MAX_ATTEMPTS, PUSH_RETRY_MS } from '../notifications/job-ready-push.dispatcher.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
-import { ZaloBotStore, type ZaloDraft, type ZaloDraftPush } from './zalo-bot.store.js';
+import { released, ZaloBotStore, type ZaloDraft, type ZaloDraftPush } from './zalo-bot.store.js';
 
 type Outcome = Pick<ZaloDraftPush, 'state' | 'devices' | 'nextAt' | 'code'>;
 
@@ -20,16 +20,18 @@ export class ZaloDraftPushDispatcher {
     if (this.draining) return;
     this.draining = true;
     try {
-      const fresh = { $gt: new Date(Date.now() - PUSH_FRESH_MS) };
+      const now = new Date(), from = { $gt: new Date(+now - PUSH_FRESH_MS) };
+      // A draft that waited for an answer in Zalo is new to the app only once that wait is over.
+      const fresh = { $and: [released(now), { $or: [{ createdAt: from }, { 'ask.until': from }] }] };
       const disabled = process.env.FCM_ENABLED !== 'true' ? 'PUSH_NOT_CONFIGURED' : !await this.flags.isEnabled('jobReadyPush') ? 'FEATURE_DISABLED' : null;
       if (disabled) {
         // Closed instead of left pending, so enabling later cannot announce old drafts.
-        await this.store.drafts.updateMany({ 'push.state': { $in: ['pending', 'retry'] }, createdAt: fresh }, { $set: { 'push.state': 'skipped', 'push.code': disabled, 'push.at': new Date() } });
+        await this.store.drafts.updateMany({ 'push.state': { $in: ['pending', 'retry'] }, ...fresh }, { $set: { 'push.state': 'skipped', 'push.code': disabled, 'push.at': new Date() } });
         return;
       }
       for (let count = 0; count < limit; count++) {
         const claim = await this.store.drafts.findOneAndUpdate(
-          { createdAt: fresh, $or: [{ 'push.state': 'pending' }, { 'push.state': 'retry', 'push.nextAt': { $lte: new Date() } }] },
+          { ...fresh, $or: [{ 'push.state': 'pending' }, { 'push.state': 'retry', 'push.nextAt': { $lte: new Date() } }] },
           { $set: { 'push.state': 'sending', 'push.at': new Date() }, $inc: { 'push.attempts': 1 }, $unset: { 'push.nextAt': '' } },
           { sort: { createdAt: 1 }, returnDocument: 'after' });
         if (!claim) break;
@@ -42,10 +44,10 @@ export class ZaloDraftPushDispatcher {
   private async send(claim: ZaloDraft): Promise<Outcome> {
     const { count, attempts, devices: before = [] } = claim.push!;
     try {
-      const result = await this.notifications.sendZaloDraft(claim.userId, claim._id, count, before), devices = [...before, ...result.delivered];
+      const result = await this.notifications.sendZaloDraft(claim.userId, claim._id, count, before, claim.approved === true), devices = [...before, ...result.delivered];
       if (result.retry) {
         const nextAt = new Date(Date.now() + (PUSH_RETRY_MS[attempts - 1] ?? 0));
-        if (attempts < PUSH_MAX_ATTEMPTS && +nextAt < +claim.createdAt + PUSH_FRESH_MS) return { state: 'retry', devices, nextAt };
+        if (attempts < PUSH_MAX_ATTEMPTS && +nextAt < Math.max(+claim.createdAt, +(claim.ask?.until ?? 0)) + PUSH_FRESH_MS) return { state: 'retry', devices, nextAt };
         return { state: devices.length ? 'sent' : 'failed', devices, code: 'PUSH_TEMPORARILY_UNAVAILABLE' };
       }
       return devices.length ? { state: 'sent', devices } : { state: 'skipped', code: 'NO_ELIGIBLE_DEVICE' };

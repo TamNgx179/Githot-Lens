@@ -9,8 +9,10 @@ import { ZaloBotPoller } from './zalo-bot.poller.js';
 import { ZaloBotService } from './zalo-bot.service.js';
 import { ZaloBotStore } from './zalo-bot.store.js';
 import { ZaloDraftPushDispatcher } from './zalo-draft-push.dispatcher.js';
+import { ZaloLinkPageController } from './zalo-link.page.js';
+import { ZaloCalendarSaver } from './zalo-calendar.saver.js';
 import { ZaloBotTransport } from './zalo-bot.transport.js';
 
-@Module({ imports: [CalendarModule, FeatureFlagsModule, NotificationsModule], controllers: [ZaloBotController, ZaloWebhookController],
-  providers: [ZaloBotConfig, ZaloBotStore, ZaloBotService, ZaloBotTransport, ZaloBotProcessor, ZaloBotPoller, ZaloDraftPushDispatcher] })
+@Module({ imports: [CalendarModule, FeatureFlagsModule, NotificationsModule], controllers: [ZaloBotController, ZaloWebhookController, ZaloLinkPageController],
+  providers: [ZaloBotConfig, ZaloBotStore, ZaloBotService, ZaloBotTransport, ZaloBotProcessor, ZaloBotPoller, ZaloDraftPushDispatcher, ZaloCalendarSaver], exports: [ZaloBotConfig, ZaloBotStore] })
 export class ZaloBotModule {}

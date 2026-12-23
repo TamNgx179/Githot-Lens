@@ -13,6 +13,7 @@ export class DraftLedger {
   constructor(owner: string, private readonly storage: Storage) { this.key = 'lens-zalo-drafts-' + owner; }
   subscribe(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   state(id: string): LedgerState | undefined { return this.entries.get(id)?.state; }
+  request(id: string): string | undefined { return this.entries.get(id)?.requestId; }
   owns(requestId: string) { return [...this.entries.values()].some(entry => entry.requestId === requestId); }
   /** Rejects when the record cannot be read, so a draft of unknown state is not offered as new. */
   load() {

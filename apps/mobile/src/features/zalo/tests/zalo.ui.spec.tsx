@@ -1,39 +1,42 @@
 import React from 'react';
-import { AppState, Linking } from 'react-native';
+import { Linking } from 'react-native';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { PaperProvider } from 'react-native-paper';
 import { AuthFailure } from '../../auth/services/session-manager';
 import { ZaloConnection } from '../components/ZaloConnection';
 import { ZaloDrafts } from '../components/ZaloDrafts';
+import { ZaloConfirmedSaver } from '../components/ZaloConfirmedSaver';
+import { ZaloLinkPrompt } from '../components/ZaloLinkPrompt';
+import { offerZaloLink, zaloLinkInbox } from '../services/zalo-link-inbox';
 import { DraftLedger } from '../services/draft-ledger';
-import { zaloApi, zaloLedger } from '../services/zalo-runtime';
+import { autoSaveConfirmed, onConfirmedSaved, zaloApi, zaloLedger } from '../services/zalo-runtime';
 jest.mock('../../auth/context/AuthProvider', () => ({ useAuth: () => mockAuth }));
 jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 jest.mock('../../../shared/preferences/PreferencesProvider', () => ({ usePreferences: () => ({ language: 'en', t: (en: string) => en }) }));
 jest.mock('../../../shared/components/AppIcon', () => ({ AppIcon: () => null }));
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('expo-crypto', () => ({ randomUUID: () => `8ff68d83-3448-412b-8cb8-${String(++mockId).padStart(12, '0')}` }));
-jest.mock('../services/zalo-runtime', () => ({ zaloApi: { status: jest.fn(), createCode: jest.fn(), unlink: jest.fn(), drafts: jest.fn(), removeDraft: jest.fn() },
-  zaloLedger: jest.fn(), codeCopier: () => mockCopy }));
+jest.mock('../services/zalo-runtime', () => ({ zaloApi: { status: jest.fn(), previewLink: jest.fn(), link: jest.fn(), unlink: jest.fn(), drafts: jest.fn(), removeDraft: jest.fn() },
+  zaloLedger: jest.fn(), autoSaveConfirmed: jest.fn(async () => undefined), onConfirmedSaved: jest.fn(() => () => undefined) }));
 jest.mock('../../notifications/PushTargetProvider', () => ({ usePushTarget: () => mockPush }));
 jest.mock('../../../shared/feedback/FeedbackProvider', () => ({ useFeedback: () => ({ show: mockShow }) }));
 let mockAuth: any, mockId = 0, mockPush: any;
 const mockShow = jest.fn();
-const mockCopy = jest.fn(async () => {}), api = zaloApi as jest.Mocked<typeof zaloApi>;
+const api = zaloApi as jest.Mocked<typeof zaloApi>;
 const unlinked = { available: true, botUrl: 'https://zalo.me/1', link: null, pendingDrafts: 0 }, linked = { ...unlinked, link: { displayName: 'An' }, pendingDrafts: 1 };
 const draft = { id: 'one', expiresAt: Date.now() + 1e8, draft: { title: 'Họp', date: '2026-12-28', endDate: '2026-12-28', start: '09:00', end: '10:00', allDay: false, location: 'A3', recurrence: { frequency: 'daily' as const, interval: 1, count: 3 } } };
 const wrap = (node: React.ReactNode) => <PaperProvider settings={{ icon: () => null }}>{node}</PaperProvider>;
 const press = async (name: string | RegExp) => { await fireEvent.press(screen.getByRole('button', { name })); };
 beforeEach(() => {
   mockPush = { draft: null, draftDone: jest.fn(() => { mockPush = { ...mockPush, draft: null }; }), arrivals: 0 };
-  mockAuth = { user: { id: 'a' }, manager: { sessionEpoch: 1, authorized: (action: any) => action('token') } };
+  mockAuth = { user: { id: 'a', email: 'an@example.com' }, manager: { sessionEpoch: 1, authorized: (action: any) => action('token') } };
   const ledgers = new Map<string, DraftLedger>();
   (zaloLedger as jest.Mock).mockImplementation((owner: string) => {
     if (!ledgers.has(owner)) ledgers.set(owner, new DraftLedger(owner, { getItemAsync: async () => null, setItemAsync: async () => {}, deleteItemAsync: async () => {} }));
     return ledgers.get(owner);
   });
   api.status.mockResolvedValue(linked); api.drafts.mockResolvedValue([draft]); api.removeDraft.mockResolvedValue(undefined); api.unlink.mockResolvedValue(undefined);
-  api.createCode.mockResolvedValue({ code: 'ABCD-2345', deadline: Date.now() + 600_000, botUrl: 'https://zalo.me/1' });
+  api.previewLink.mockResolvedValue('An'); api.link.mockResolvedValue(undefined); zaloLinkInbox.clear();
 });
 afterEach(() => { cleanup(); jest.clearAllMocks(); jest.restoreAllMocks(); });
 
@@ -42,32 +45,38 @@ it.each(['unavailable', 'unknown'])('shows nothing in Profile when the feature i
   await render(wrap(<ZaloConnection />)); await waitFor(() => expect(api.status).toHaveBeenCalled());
   expect(screen.queryByRole('button', { name: /Zalo/ })).toBeNull();
 });
-it('requests a code only after agreement and updates itself when linking completes', async () => {
-  api.status.mockResolvedValue(unlinked); const foreground: any[] = [];
-  jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => { foreground.push(listener); return { remove: jest.fn() } as any; });
-  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+it('explains how to connect without any code', async () => {
+  api.status.mockResolvedValue(unlinked); const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
   await render(wrap(<ZaloConnection />)); await fireEvent.press(await screen.findByRole('button', { name: 'Zalo, Not connected' }));
-  expect(screen.getByText(/privately or by mentioning it in a group, are processed by Zalo, the Lens server and the AI provider/)).toBeTruthy(); expect(screen.getByText(/visible to everyone/)).toBeTruthy(); expect(api.createCode).not.toHaveBeenCalled();
-  await press('Agree and get code'); expect(await screen.findByText('ABCD-2345')).toBeTruthy(); expect(screen.getByText(/Expires in/)).toBeTruthy(); expect(screen.getByText(/private chat only, never in a group/)).toBeTruthy();
-  await press('Copy code'); expect(mockCopy).toHaveBeenCalledWith('ABCD-2345'); await press('Open Zalo'); expect(open).toHaveBeenCalledWith('https://zalo.me/1');
-  api.status.mockResolvedValue(linked); await act(async () => { foreground.forEach(listener => listener('active')); });
-  expect(await screen.findByText(/Connected as An\./)).toBeTruthy(); expect(screen.queryByText('ABCD-2345')).toBeNull(); expect(screen.getByText(/In a group, type @ and pick the bot/)).toBeTruthy();
+  expect(screen.getByText(/Send the Lens bot any message/)).toBeTruthy(); expect(screen.getByText(/privately or by mentioning it in a group, are processed by Zalo, the Lens server and the AI provider/)).toBeTruthy(); expect(screen.getByText(/visible to everyone/)).toBeTruthy(); expect(screen.queryByText(/code/i)).toBeNull();
+  await press('Open Zalo'); expect(open).toHaveBeenCalledWith('https://zalo.me/1');
+  open.mockRejectedValueOnce(new Error('none')); await press('Open Zalo'); expect(await screen.findByText(/Could not open Zalo/)).toBeTruthy();
 });
-it('offers a new code after expiry and reports a failed request with a retry', async () => {
-  api.status.mockResolvedValue(unlinked); api.createCode.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ code: 'ABCD-2345', deadline: Date.now() - 1, botUrl: null });
-  await render(wrap(<ZaloConnection />)); await fireEvent.press(await screen.findByRole('button', { name: 'Zalo, Not connected' }));
-  await press('Agree and get code'); expect(await screen.findByText(/That did not work/)).toBeTruthy();
-  await press('Agree and get code'); expect(await screen.findByText('This code has expired.')).toBeTruthy(); expect(screen.getByRole('button', { name: 'Get a new code' })).toBeTruthy();
+it.each([[unlinked, /cannot send the connection link/], [linked, /You can still send schedules/]])('says when the bot cannot answer', async (state, text) => {
+  api.status.mockResolvedValue({ ...state, repliesPaused: true }); await render(wrap(<ZaloConnection />)); await fireEvent.press(await screen.findByRole('button', { name: /^Zalo/ })); expect(screen.getByText(text)).toBeTruthy();
 });
-it('explains the hourly code limit', async () => {
-  api.status.mockResolvedValue(unlinked); api.createCode.mockRejectedValue(new AuthFailure(429, 'ZALO_RATE_LIMITED'));
-  await render(wrap(<ZaloConnection />)); await fireEvent.press(await screen.findByRole('button', { name: 'Zalo, Not connected' })); await press('Agree and get code');
-  expect(await screen.findByText('Too many codes. Try again in an hour.')).toBeTruthy(); expect(screen.queryByText(/That did not work/)).toBeNull();
+let tickets = 0; const opened = () => offerZaloLink('githotlens://zalo-link?t=' + String(++tickets).padStart(32, '0'));
+it('connects only after confirming both accounts and refreshes an open Profile', async () => {
+  api.status.mockResolvedValue(unlinked); await render(wrap(<><ZaloConnection /><ZaloLinkPrompt /></>)); await screen.findByRole('button', { name: 'Zalo, Not connected' });
+  await act(async () => opened()); expect(await screen.findByText(/an@example\.com/)).toBeTruthy(); expect(screen.getByText(/Continue only if this is your own Zalo/)).toBeTruthy(); expect(api.link).not.toHaveBeenCalled();
+  api.status.mockResolvedValue(linked); await press('Connect'); expect(api.link).toHaveBeenCalledWith('token', expect.stringMatching(/^0+1$/)); expect(mockShow).toHaveBeenCalledWith('Zalo connected', 'success');
+  expect(await screen.findByRole('button', { name: 'Zalo, Connected as An' })).toBeTruthy(); expect(screen.queryByText(/Continue only if/)).toBeNull();
 });
-it('shows the linked account when the server says it is already linked', async () => {
-  api.status.mockResolvedValueOnce(unlinked); api.createCode.mockRejectedValue(new AuthFailure(409, 'ZALO_ALREADY_LINKED'));
-  await render(wrap(<ZaloConnection />)); await fireEvent.press(await screen.findByRole('button', { name: 'Zalo, Not connected' })); await press('Agree and get code');
-  expect(await screen.findByText(/Connected as An\./)).toBeTruthy(); expect(screen.queryByText(/That did not work/)).toBeNull();
+it('waits for sign-in and can be declined', async () => {
+  const user = mockAuth.user; mockAuth = { ...mockAuth, user: null }; opened(); const view = await render(wrap(<ZaloLinkPrompt />)); expect(api.previewLink).not.toHaveBeenCalled();
+  mockAuth = { ...mockAuth, user }; await view.rerender(wrap(<ZaloLinkPrompt />)); await screen.findByRole('button', { name: 'Connect' }); await press('Close'); expect(screen.queryByText('Connect this Zalo?')).toBeNull(); expect(api.link).not.toHaveBeenCalled();
+});
+it.each([['ZALO_LINK_EXPIRED', /expired or was already used/], ['ZALO_ALREADY_LINKED', /already connected to a Zalo account/], ['ZALO_ACCOUNT_TAKEN', /another Lens account/], ['ZALO_DISABLED', /not available right now/], ['ZALO_RATE_LIMITED', /Too many attempts/]])('explains %s without a useless retry', async (code, text) => {
+  api.previewLink.mockRejectedValue(new AuthFailure(409, code)); opened(); await render(wrap(<ZaloLinkPrompt />)); expect(await screen.findByText(text)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Connect|Retry/ })).toBeNull();
+});
+it('can retry after a network failure at either step', async () => {
+  api.previewLink.mockRejectedValueOnce(new Error('offline')); api.link.mockRejectedValueOnce(new Error('offline')); opened(); await render(wrap(<ZaloLinkPrompt />));
+  await fireEvent.press(await screen.findByRole('button', { name: 'Retry' })); await fireEvent.press(await screen.findByRole('button', { name: 'Connect' })); expect(await screen.findByText(/That did not work/)).toBeTruthy();
+  await press('Connect'); await waitFor(() => expect(zaloLinkInbox.current()).toBeNull());
+});
+it('shows a draft shared by a group member without a linked Zalo account', async () => {
+  api.status.mockResolvedValue(unlinked); api.drafts.mockResolvedValue([{ ...draft, sharedBy: 'Bình' }]); await list(); expect(screen.getByText('Shared by Bình in a Zalo group')).toBeTruthy();
 });
 it('disconnects only after confirming that waiting drafts are deleted', async () => {
   await render(wrap(<ZaloConnection />)); await fireEvent.press(await screen.findByRole('button', { name: 'Zalo, Connected as An' }));
@@ -85,6 +94,15 @@ it('reviews a draft without deleting it, then removes it after the save and retr
   expect(api.removeDraft).toHaveBeenCalledTimes(1); expect(screen.queryByRole('button', { name: /From Zalo/ })).toBeNull();
   await cleanup(); await render(wrap(<ZaloDrafts current={null} onReview={review} />));
   await waitFor(() => expect(api.removeDraft).toHaveBeenCalledTimes(2)); expect(screen.queryByRole('button', { name: /From Zalo/ })).toBeNull();
+});
+it('saves what was confirmed in Zalo before listing it, then removes it and says so', async () => {
+  const confirmed = { ...draft, approved: true as const }; api.drafts.mockResolvedValue([confirmed]); let told!: (items: any[]) => void; (onConfirmedSaved as jest.Mock).mockImplementation(listener => { told = listener; return () => undefined; });
+  (autoSaveConfirmed as jest.Mock).mockImplementation(async () => { const ledger = zaloLedger('a'); await ledger.report(ledger.begin('one', draft.expiresAt, () => 'r'), 'saved'); told([confirmed]); });
+  await render(wrap(<><ZaloConfirmedSaver /><ZaloDrafts current={null} onReview={jest.fn()} /></>));
+  await waitFor(() => expect(api.removeDraft).toHaveBeenCalled()); expect(mockShow).toHaveBeenCalledWith('Saved "Họp" to the device calendar', 'success'); expect(screen.queryByRole('button', { name: /From Zalo/ })).toBeNull();
+});
+it('offers a confirmed schedule for review when the phone could not save it', async () => {
+  (autoSaveConfirmed as jest.Mock).mockResolvedValue(undefined); api.drafts.mockResolvedValue([{ ...draft, approved: true }]); await list(); expect(screen.getByText(/You confirmed this in Zalo/)).toBeTruthy(); expect(screen.getByRole('button', { name: 'Review Họp' })).toBeTruthy();
 });
 it('warns before repeating an unconfirmed save', async () => {
   const { review } = await list(); await press('Review Họp'); await act(async () => { await zaloLedger('a').report(review.mock.calls[0][0].requestId, 'started'); });
