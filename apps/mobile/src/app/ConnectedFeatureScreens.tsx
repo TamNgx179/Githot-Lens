@@ -130,7 +130,7 @@ export function ConnectedDocumentsScreen() {
   const ragTools = useMemo(() => online ? { service: online.rag, requestConsent: root.requestIndexConsent } : undefined,
     [online, root.requestIndexConsent]);
   const documents = (available: boolean) => root.features && <DocumentsScreen service={root.features.documents} importTools={root.integration?.native.importTools}
-    inlineLibrary chatFileRequest={route.params?.chatFileRequest}
+    inlineLibrary chatFileRequest={route.params?.chatFileRequest} sharedFiles={root.sharedFiles} onSharedFilesOpened={root.clearSharedFiles}
     cloudOverview={online && root.features ? (renderCompleted, hasCompleted, openDocument) =>
       <CloudJobsPanel features={root.features!} shared={online} compact inlineHistory
         renderCompleted={renderCompleted} hasCompleted={hasCompleted} openDocument={openDocument} /> : undefined}

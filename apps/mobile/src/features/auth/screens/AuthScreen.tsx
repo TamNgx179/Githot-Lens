@@ -62,9 +62,23 @@ function Field({ label, placeholder, error, onBlur, onMeasured, value, onChange,
   </View>{error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.error, fontSize: 12, lineHeight: 18, marginTop: 4 }}>{error}</Text>}</View>;
 }
 export function AuthRoot() {
-  const [intro, setIntro] = useState(true), finish = useCallback(() => setIntro(false), []);
+  const { timezoneReady: preferencesReady, introSeen, markIntroSeen } = usePreferences();
+  // A plain cover hides Auth until storage says whether this is the first launch, so nothing flashes.
+  const [phase, setPhase] = useState<'loading' | 'intro' | 'done'>('loading'), finish = useCallback(() => setPhase('done'), []);
+  const intro = phase !== 'done';
+  useEffect(() => {
+    if (phase !== 'loading') return;
+    if (preferencesReady) {
+      setPhase(introSeen ? 'done' : 'intro');
+      // Saved at the start: closing the app mid-animation must not replay it.
+      if (!introSeen) markIntroSeen();
+      return;
+    }
+    const timeout = setTimeout(finish, 3500);
+    return () => clearTimeout(timeout);
+  }, [phase, preferencesReady, introSeen, markIntroSeen, finish]);
   // Root màn hình Auth luôn mount để link cold/warm start không bị bỏ lỡ trong splash.
-  return <View style={{ flex: 1 }}><View style={{ flex: 1 }} pointerEvents={intro ? 'none' : 'auto'} accessibilityElementsHidden={intro} importantForAccessibility={intro ? 'no-hide-descendants' : 'auto'}><AuthScreen/></View>{intro && <View style={StyleSheet.absoluteFill}><IntroAnimation onDone={finish}/></View>}</View>;
+  return <View style={{ flex: 1 }}><View style={{ flex: 1 }} pointerEvents={intro ? 'none' : 'auto'} accessibilityElementsHidden={intro} importantForAccessibility={intro ? 'no-hide-descendants' : 'auto'}><AuthScreen/></View>{intro && <View testID="startup-cover" style={[StyleSheet.absoluteFill, { backgroundColor: '#fff9f2' }]}>{phase === 'intro' && <IntroAnimation onDone={finish}/>}</View>}</View>;
 }
 export function AuthScreen() {
   return authManager ? <SessionScreen/> : <AuthView profile={null} sessionStatus="preview"/>;

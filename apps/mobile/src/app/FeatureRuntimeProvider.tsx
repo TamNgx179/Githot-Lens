@@ -11,8 +11,9 @@ import { localFeatures } from './local-storage';
 import type { LocalFeatures } from './local-feature-runtime';
 import { createExpoChatTransport } from '../features/chat/api/expo-chat-transport';
 import { useFeatureIntegration } from './use-feature-integration';
+import { useSharedFiles } from './use-shared-files';
 
-type ContextValue = { features: LocalFeatures | null; error: boolean; retry(): void } & ReturnType<typeof useFeatureIntegration>;
+type ContextValue = { features: LocalFeatures | null; error: boolean; retry(): void } & ReturnType<typeof useFeatureIntegration> & ReturnType<typeof useSharedFiles>;
 const Context = createContext<ContextValue | null>(null);
 export function useLocalFeatures() {
   const value = useContext(Context);
@@ -29,6 +30,7 @@ export function FeatureRuntimeProvider({ children }: PropsWithChildren) {
   const [error, setError] = useState(false);
   const features = ready?.epoch === epoch && ready.isCurrent() ? ready : null;
   const integration = useFeatureIntegration(features);
+  const shared = useSharedFiles(integration.integration?.native ?? null);
   useEffect(() => {
     let alive = true;
     setError(false); setReady(null);
@@ -39,7 +41,7 @@ export function FeatureRuntimeProvider({ children }: PropsWithChildren) {
       .catch(() => { if (alive) setError(true); });
     return () => { alive = false; localFeatures.stop(); };
   }, [manager, epoch, user?.id, attempt]);
-  const value: ContextValue = { features, error, retry: () => setAttempt(x => x + 1), ...integration };
+  const value: ContextValue = { features, error, retry: () => setAttempt(x => x + 1), ...integration, ...shared };
   return <Context.Provider value={value}>{children}{integration.consentDialog}</Context.Provider>;
 }
 

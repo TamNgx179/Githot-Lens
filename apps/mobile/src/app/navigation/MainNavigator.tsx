@@ -25,7 +25,7 @@ import { ConnectedCalendarScreen as CalendarScreen } from '../ConnectedCalendarS
 import { usePreferences } from '../../shared/preferences/PreferencesProvider';
 import { refreshPushRegistration } from '../../features/notifications/services/push';
 import { KeyboardSafeDialog } from '../../shared/components/KeyboardSafeDialog';
-import { FeatureRuntimeProvider } from '../FeatureRuntimeProvider';
+import { FeatureRuntimeProvider, useLocalFeatures } from '../FeatureRuntimeProvider';
 import { IntegratedChatScreen, IntegratedDocumentsScreen } from '../IntegratedFeatureScreens';
 import { PushOpenRouter } from '../../features/notifications/services/push-open';
 import { PushTargetProvider, usePushTarget } from '../../features/notifications/PushTargetProvider';
@@ -113,6 +113,9 @@ function MainNavigationContent() {
     if (navigationRef.isReady()) navigationRef.navigate('MainTabs', { screen: 'Documents' });
     else pendingDocuments.current = true;
   };
+  // Content shared from another app is reviewed in Documents; nothing runs until the user confirms there.
+  const { sharedFiles } = useLocalFeatures();
+  useEffect(() => { if (sharedFiles) openDocuments(); }, [sharedFiles]);
   const inbox = useNotificationInbox(jobId => {
     pushTarget.focus(jobId);
     if (navigationRef.isReady() && navigationRef.getCurrentRoute()?.name === 'Notifications') navigationRef.goBack();

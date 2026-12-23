@@ -40,6 +40,7 @@ const Context = createContext({
   timezoneReady: false,
   preferenceError: false,
   setTimezone: async (_: string): Promise<void> => { throw new Error('PREFERENCES_UNAVAILABLE'); },
+  markIntroSeen: () => {},
   t: (...copy: readonly string[]) => copy[0],
 });
 export function PreferencesProvider({ children }: PropsWithChildren) {
@@ -133,6 +134,7 @@ export function PreferencesProvider({ children }: PropsWithChildren) {
         ...prefs,
         setMode: mode => { void update({ mode }).catch(() => {}); },
         setLanguage: language => { void update({ language }).catch(() => {}); },
+        markIntroSeen: () => { void update({ introSeen: true }).catch(() => {}); },
         effectiveTimezone: prefs.timezone === 'system' ? deviceZone : canonicalTimezone(prefs.timezone),
         timezoneReady: ready, preferenceError,
         setTimezone: async timezone => {
