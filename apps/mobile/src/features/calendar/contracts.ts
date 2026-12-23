@@ -1,13 +1,14 @@
 import { validateDraft, type CalendarDraft } from './model/calendar-model';
 import { normalizeRepeat } from './model/calendar-options';
+import { parseReviewNotes, type DraftReviewNotes } from './model/draft-review';
 
 export type { CalendarDraft } from './model/calendar-model';
 export const CALENDAR_CONTRACT_VERSION = 1 as const;
-export type CalendarDraftRequest = Readonly<{ version: 1 | 2; requestId: string; draft: CalendarDraft; destination?: 'google' | 'device' }>;
+export type CalendarDraftRequest = Readonly<{ version: 1 | 2; requestId: string; draft: CalendarDraft; destination?: 'google' | 'device'; review?: DraftReviewNotes }>;
 export type CalendarDraftReview = Readonly<CalendarDraftRequest & { requiresConfirmation: true }>;
 // Local UI handoff after checking the document source. Fields may still need input.
 export type CalendarEditorRequest = CalendarDraftReview | Readonly<{
-  source: 'document'; requestId: string; draft: CalendarDraft;
+  source: 'document'; requestId: string; draft: CalendarDraft; review?: DraftReviewNotes;
 }>;
 export interface CalendarAction {
   readonly mode: 'interactive' | 'fixture';
@@ -22,11 +23,12 @@ function record(value: unknown, keys: string[]): value is Record<string, unknown
     [Object.prototype, null].includes(Object.getPrototypeOf(value)) && Object.keys(value).every(key => keys.includes(key)));
 }
 export function parseCalendarDraftRequest(input: unknown): CalendarDraftRequest {
-  if (!record(input, ['version', 'requestId', 'draft', 'destination']) || ![1, 2].includes(input.version as number) || typeof input.requestId !== 'string' || !uuid.test(input.requestId) ||
-    ('destination' in input && (input.version !== 2 || (input.destination !== 'google' && input.destination !== 'device'))) ||
-    !record(input.draft, input.version === 1 ? ['title', 'date', 'start', 'end'] : ['title', 'date', 'start', 'end', 'endDate', 'allDay', 'recurrence', 'colorKey']) || !['title', 'date', 'start', 'end'].every(key => typeof (input.draft as Record<string, unknown>)[key] === 'string'))
+  if (!record(input, ['version', 'requestId', 'draft', 'destination', 'review']) || ![1, 2].includes(input.version as number) || typeof input.requestId !== 'string' || !uuid.test(input.requestId) ||
+    ('review' in input && input.version !== 2) || ('destination' in input && (input.version !== 2 || (input.destination !== 'google' && input.destination !== 'device'))) ||
+    !record(input.draft, input.version === 1 ? ['title', 'date', 'start', 'end'] : ['title', 'date', 'start', 'end', 'endDate', 'allDay', 'recurrence', 'colorKey', 'location']) || !['title', 'date', 'start', 'end'].every(key => typeof (input.draft as Record<string, unknown>)[key] === 'string'))
     throw new CalendarContractError('CALENDAR_DRAFT_INVALID');
   const value = input.draft as CalendarDraft;
+  if (value.location !== undefined && typeof value.location !== 'string') throw new CalendarContractError('CALENDAR_DRAFT_INVALID');
   if (input.version === 2 && (typeof value.allDay !== 'boolean' || typeof value.endDate !== 'string')) throw new CalendarContractError('CALENDAR_DRAFT_INVALID');
   let repeat;
   try { repeat = normalizeRepeat(value.recurrence, value.date); } catch { throw new CalendarContractError('CALENDAR_DRAFT_INVALID'); }
@@ -34,11 +36,12 @@ export function parseCalendarDraftRequest(input: unknown): CalendarDraftRequest 
   if (repeat) Object.freeze(repeat);
   const draft: CalendarDraft = { title: value.title.trim(), date: value.date, start: value.start, end: value.end,
     ...(input.version === 2 ? { ...(value.allDay !== undefined ? { allDay: value.allDay } : {}), ...(value.endDate !== undefined ? { endDate: value.endDate } : {}),
-      ...(value.recurrence !== undefined ? { recurrence: repeat } : {}), ...(value.colorKey !== undefined ? { colorKey: value.colorKey } : {}) } : {}) };
+      ...(value.recurrence !== undefined ? { recurrence: repeat } : {}), ...(value.colorKey !== undefined ? { colorKey: value.colorKey } : {}),
+      ...(value.location?.trim() ? { location: value.location.trim() } : {}) } : {}) };
   if (Object.keys(validateDraft(draft)).length) throw new CalendarContractError('CALENDAR_DRAFT_INVALID');
-  const destination = input.destination;
+  const destination = input.destination, review = parseReviewNotes(input.review);
   return Object.freeze({ version: input.version as 1 | 2, requestId: input.requestId, draft: Object.freeze(draft),
-    ...(destination === 'google' || destination === 'device' ? { destination } : {}) });
+    ...(destination === 'google' || destination === 'device' ? { destination } : {}), ...(review ? { review } : {}) });
 }
 /** Session key is supplied by the authenticated host, never by chat/model output.
  * The callback opens a review UI only. It MUST NOT call the provider write adapter. */

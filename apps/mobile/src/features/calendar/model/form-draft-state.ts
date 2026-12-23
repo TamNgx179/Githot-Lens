@@ -6,7 +6,7 @@ export function formDraftState(draft: CalendarDraft, targets: Record<string, Dev
   const rule = draft.recurrence;
   return {
     content: JSON.stringify([
-      draft.title, draft.date, draft.endDate ?? draft.date, Boolean(draft.allDay), draft.start, draft.end,
+      draft.title, draft.date, draft.endDate ?? draft.date, Boolean(draft.allDay), draft.start, draft.end, draft.location ?? null,
       draft.reminderMinutes === undefined ? 'provider-default' : draft.reminderMinutes,
       rule ? [rule.frequency, rule.interval, [...(rule.weekdays ?? [])].sort(), rule.monthDay, rule.ordinal, rule.weekday, rule.until, rule.count] : null,
       Object.entries(targets).map(([key, item]) => item ? [item.id, item.identity] : ['unselected', key])

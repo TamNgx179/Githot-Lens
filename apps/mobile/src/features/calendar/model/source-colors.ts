@@ -13,6 +13,10 @@ export function defaultSourceBlue(colors: CalendarColor[]): CalendarColor | null
     .sort((a, b) => a.rgb.reduce((sum, value, index) => sum + (value - target[index]) ** 2, 0) - b.rgb.reduce((sum, value, index) => sum + (value - target[index]) ** 2, 0) || a.color.key.localeCompare(b.color.key))[0]?.color || null;
 }
 
+/** A calendar without a suitable blue still gets one of its own colors. */
+export const defaultSourceColor = (colors: CalendarColor[]): CalendarColor | null =>
+  defaultSourceBlue(colors) ?? colors.find(color => /^#[a-f\d]{6}$/i.test(color.color)) ?? null;
+
 export function colorColumns(width: number, fontScale = 1) {
   return Math.max(1, Math.min(6, Math.floor(Math.max(0, width) / (Math.max(48, 48 * fontScale) + 4))));
 }

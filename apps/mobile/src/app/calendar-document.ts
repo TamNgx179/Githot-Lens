@@ -33,6 +33,9 @@ export type CalendarDocumentOutput = { kind: 'calendar-drafts'; schemaVersion: 1
   referenceTime: string; timezone: string; provider: string; model: string; truncated: boolean; issues: string[];
   drafts: { draftId: string; title: string; date: string | null; start: string | null; end: string | null; allDay: boolean;
     endDate: string | null; status: 'ready_for_review' | 'needs_input'; missingFields: string[];
+    location?: string | null; warnings?: string[];
+    /** Checked by reviewRepeat before use; a malformed rule must not hide the other drafts. */
+    recurrence?: unknown;
     sourceRefs: { page: number; quote: string; start: number; end: number }[] }[] };
 export function validCalendarDocumentOutput(value: any): value is CalendarDocumentOutput {
   const time = (v: any) => v === null || typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
@@ -47,6 +50,8 @@ export function validCalendarDocumentOutput(value: any): value is CalendarDocume
       typeof d.draftId === 'string' && d.draftId.length <= 128 && typeof d.title === 'string' && d.title.trim().length > 0 && d.title.length <= 120 &&
       date(d.date) && date(d.endDate) && time(d.start) && time(d.end) && typeof d.allDay === 'boolean' &&
       ['ready_for_review', 'needs_input'].includes(d.status) && Array.isArray(d.missingFields) && d.missingFields.every((s: any) => ['date', 'start', 'end', 'endDate'].includes(s)) &&
+      (d.location === undefined || d.location === null || typeof d.location === 'string' && d.location.length <= 200) &&
+      (d.warnings === undefined || Array.isArray(d.warnings) && d.warnings.length <= 10 && d.warnings.every((s: any) => typeof s === 'string' && s.length <= 64)) &&
       Array.isArray(d.sourceRefs) && d.sourceRefs.length > 0 && d.sourceRefs.length <= 10 && d.sourceRefs.every((r: any) => value.source.pages.includes(r.page) &&
         typeof r.quote === 'string' && r.quote.length <= 4000 && Number.isInteger(r.start) && r.start >= 0 && Number.isInteger(r.end) && r.end > r.start));
 }

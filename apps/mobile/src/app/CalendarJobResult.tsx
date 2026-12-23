@@ -15,8 +15,23 @@ import { appTimezone, wallInstant, zonedParts } from '../shared/preferences/time
 import { CalendarDialog } from '../features/calendar/components/CalendarDialog';
 import { DatePicker, TimePicker } from '../features/calendar/components/CalendarPickers';
 import { RepeatDropdown } from '../features/calendar/components/EventOptions';
+import { LocationField } from '../features/calendar/components/LocationField';
+import { RepeatEnd, RepeatReviewNotice, RepeatSummary, SourceMismatchNotice } from '../features/calendar/components/DraftReviewNotices';
+import { knownWarnings, proposedLocation, reviewRepeat, withRepeatEnd, type DraftReviewNotes } from '../features/calendar/model/draft-review';
 import { nextCalendarDate } from '../features/calendar/model/calendar-options';
 import { parseDate, validateDraft, type CalendarDraft } from '../features/calendar/model/calendar-model';
+
+/** Shown dates may be converted to another zone; a repeat is never carried across a changed start day. */
+function proposalReview(item: CalendarDocumentOutput['drafts'][number],
+  shown = { date: item.date ?? '', endDate: item.endDate ?? '', start: item.start ?? '', end: item.end ?? '' }): { draft: CalendarDraft; notes: DraftReviewNotes } {
+  const known = knownWarnings(item.warnings);
+  const moved = item.recurrence != null && shown.date !== (item.date ?? '');
+  const { recurrence, proposedRepeat, warnings } = reviewRepeat(item.recurrence, shown.date, moved || known.includes('RECURRENCE_NEEDS_REVIEW'));
+  const location = proposedLocation(item.location);
+  return { draft: { title: item.title, ...shown, allDay: item.allDay, ...(location ? { location } : {}), ...(recurrence ? { recurrence } : {}) },
+    notes: { warnings: [...new Set([...known, ...warnings])], extracted: shown, ...(proposedRepeat ? { proposedRepeat } : {}),
+      ...(item.sourceRefs[0]?.quote ? { quote: item.sourceRefs[0].quote } : {}) } };
+}
 
 export function CalendarJobResult({ jobId, action, reviewRequest = 0, inline = false, onDismiss, onHandoff, onUseDocument }: {
   jobId: string; action: CloudJobAction; reviewRequest?: number; inline?: boolean;
@@ -25,8 +40,8 @@ export function CalendarJobResult({ jobId, action, reviewRequest = 0, inline = f
   const root = useLocalFeatures(), navigation = useNavigation(), feedback = useFeedback(), { t } = usePreferences();
   const { colors } = useTheme();
   type Proposal = CalendarDocumentOutput['drafts'][number];
-  const [edit, setEdit] = useState<{ original: Proposal; draft: CalendarDraft; timezone: string } | null>(null);
-  const [field, setField] = useState<'date' | 'endDate' | 'start' | 'end' | null>(null);
+  const [edit, setEdit] = useState<{ original: Proposal; draft: CalendarDraft; notes: DraftReviewNotes; timezone: string } | null>(null);
+  const [field, setField] = useState<'date' | 'endDate' | 'start' | 'end' | 'until' | null>(null);
   const [editError, setEditError] = useState('');
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [result, setResult] = useState<CalendarDocumentOutput | null>(null), [busy, setBusy] = useState(false);
@@ -62,13 +77,19 @@ export function CalendarJobResult({ jobId, action, reviewRequest = 0, inline = f
         endDate = convertedEnd?.date ?? '';
         end = convertedEnd?.time ?? '';
       }
-      setEdit({ original: proposal, timezone: zone, draft: { title: proposal.title, date, endDate, start, end, allDay: proposal.allDay } });
+      const { draft, notes } = proposalReview(proposal, { date, endDate, start, end });
+      setEdit({ original: proposal, timezone: zone, draft, notes });
       setEditError('');
     } catch { error(); }
   };
   const update = (changes: Partial<CalendarDraft>) => {
     setEditError('');
     setEdit(current => current ? { ...current, draft: { ...current.draft, ...changes } } : null);
+  };
+  const applyRepeat = (recurrence: CalendarDraft['recurrence'], date: string) => {
+    if (!edit) return;
+    const offset = Math.round((Date.parse(date) - Date.parse(edit.draft.date)) / 86400000), endDate = edit.draft.endDate;
+    update({ recurrence, date, endDate: endDate && parseDate(endDate) ? nextCalendarDate(endDate, offset) : endDate });
   };
   const apply = async () => {
     if (!edit || busy) return;
@@ -85,7 +106,8 @@ export function CalendarJobResult({ jobId, action, reviewRequest = 0, inline = f
         setEditError(t('The app time zone changed. Reopen the draft to review its times.', 'Múi giờ đã đổi. Mở lại bản nháp để kiểm tra giờ.'));
         return;
       }
-      root.setCalendarReview({ source: 'document', requestId: randomUUID(), draft: edit.draft });
+      root.setCalendarReview({ source: 'document', requestId: randomUUID(), draft: edit.draft,
+        ...(edit.notes.warnings.length ? { review: edit.notes } : {}) });
       setEdit(null); setResult(null);
       onHandoff?.();
       navigation.navigate('Calendar' as never);
@@ -97,7 +119,11 @@ export function CalendarJobResult({ jobId, action, reviewRequest = 0, inline = f
   const actions = edit && !field ? <Button mode="contained" disabled={busy} loading={busy}
         onPress={() => void apply()}>{t('Apply to Calendar', 'Áp dụng sang Lịch')}</Button> : null;
   const content = <>
-      {edit && field ? (field === 'date' || field === 'endDate'
+      {edit && field === 'until' ? <DatePicker key={field} value={edit.draft.recurrence?.until || edit.draft.date || zonedParts(Date.now(), edit.timezone).date}
+          onCancel={() => setField(null)} onConfirm={until => {
+            if (until < edit.draft.date) { feedback.show(t('The repeat must end on or after the start date.', 'Ngày kết thúc lặp phải từ ngày bắt đầu trở đi.'), 'error'); return; }
+            if (edit.draft.recurrence) update({ recurrence: withRepeatEnd(edit.draft.recurrence, until) }); setField(null); }} />
+        : edit && field && field !== 'until' ? (field === 'date' || field === 'endDate'
         ? <DatePicker key={field} value={edit.draft[field] || edit.draft.date || zonedParts(Date.now(), edit.timezone).date}
           onCancel={() => setField(null)} onConfirm={value => { update({ [field]: value }); setField(null); }} />
         : <TimePicker key={field} value={edit.draft[field] || (field === 'start' ? '09:00' : '10:00')}
@@ -113,6 +139,7 @@ export function CalendarJobResult({ jobId, action, reviewRequest = 0, inline = f
       </View>
       {edit ? <>
         <TextInput mode="outlined" label={t('Title', 'Tiêu đề')} value={edit.draft.title} disabled={busy} onChangeText={title => update({ title })} />
+        <LocationField value={edit.draft.location ?? ''} disabled={busy} error={!!edit.draft.location && edit.draft.location.trim().length > 200} onChange={location => update({ location: location || undefined })} />
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <Text>{t('All day', 'Cả ngày')}</Text>
           <Switch value={!!edit.draft.allDay} disabled={busy} accessibilityLabel={t('All day', 'Cả ngày')} onValueChange={allDay => update({ allDay })} />
@@ -134,13 +161,13 @@ export function CalendarJobResult({ jobId, action, reviewRequest = 0, inline = f
               </Pressable>;
             })}
           </View>)}
+        <SourceMismatchNotice notes={edit.notes} draft={edit.draft} />
+        <RepeatSummary rule={edit.draft.recurrence} />
+        <RepeatReviewNotice notes={edit.notes} draft={edit.draft} disabled={busy} onApply={applyRepeat} />
         {parseDate(edit.draft.date) && <RepeatDropdown date={edit.draft.date} value={edit.draft.recurrence} disabled={busy}
-          onConfirm={(recurrence, date) => {
-            const previous = edit.draft.date;
-            const offset = Math.round((Date.parse(date) - Date.parse(previous)) / 86400000);
-            const endDate = edit.draft.endDate;
-            update({ recurrence, date, endDate: endDate && parseDate(endDate) ? nextCalendarDate(endDate, offset) : endDate });
-          }} />}
+          onConfirm={applyRepeat} />}
+        <RepeatEnd rule={edit.draft.recurrence} noEndWarning={edit.notes.warnings.includes('RECURRENCE_NO_END')} disabled={busy}
+          onChange={recurrence => update({ recurrence })} onPickDate={() => setField('until')} />
         {!!editError && <Text accessibilityRole="alert" style={{ color: colors.error }}>{editError}</Text>}
         <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>
           {t('Choose the destination and confirm in Calendar.', 'Chọn lịch đích và xác nhận ở tab Lịch.')}
@@ -153,6 +180,10 @@ export function CalendarJobResult({ jobId, action, reviewRequest = 0, inline = f
         <Text variant="titleLarge">{item.title}</Text>
         <Text>{item.date ? [item.date, item.endDate !== item.date && item.endDate].filter(Boolean).join(' – ') : t('Date to confirm', 'Cần xác nhận ngày')}</Text>
         <Text>{item.allDay ? t('All day', 'Cả ngày') : [item.start, item.end].filter(Boolean).join(' – ') || t('Time to confirm', 'Cần xác nhận giờ')}</Text>
+        {!!proposedLocation(item.location) && <Text>{t('Location or room', 'Địa điểm hoặc phòng')}: {proposedLocation(item.location)}</Text>}
+        <RepeatSummary rule={proposalReview(item).draft.recurrence} />
+        {proposalReview(item).notes.warnings.includes('RECURRENCE_NEEDS_REVIEW') && <Text variant="bodySmall" style={{ color: colors.primary }}>
+          {t('Check the repeat before saving.', 'Kiểm tra lịch lặp trước khi lưu.')}</Text>}
         {!item.allDay && <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>{result.timezone}</Text>}
         {item.status === 'needs_input' && <Text variant="bodySmall" style={{ color: colors.error }}>
           {t('Review the missing date or time before continuing.', 'Kiểm tra ngày giờ còn thiếu trước khi tiếp tục.')}

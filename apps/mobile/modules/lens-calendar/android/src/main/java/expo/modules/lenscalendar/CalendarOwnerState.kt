@@ -25,10 +25,11 @@ internal object CalendarOwnerState {
   /** Matches only this owner's exact pointer, inventory, or UUID chunk; not owner-prefix neighbours. */
   internal fun isOwnerBatchKey(owner: String, key: String): Boolean {
     val encoded = owner.codePoints().toArray().joinToString("-") { it.toString(16) }
-    val base = "lens-create-batch-$encoded"
     val plain = key.removePrefix("key_v1-")
-    return plain == base || plain == "$base-revisions" ||
-      Regex("^" + Regex.escape(base) + "-[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}-[0-9]+$").matches(plain)
+    return listOf("lens-create-batch-$encoded", "lens-edit-batch-$encoded").any { base ->
+      plain == base || plain == "$base-revisions" ||
+        Regex("^" + Regex.escape(base) + "-[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}-[0-9]+$").matches(plain)
+    }
   }
   private fun eraseLegacyBatches(context: Context, owner: String) {
     // Expo SecureStore57 stores encrypted values in these files. Inspect keys only, never decrypt.

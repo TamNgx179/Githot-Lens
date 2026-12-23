@@ -43,6 +43,12 @@ class LensCalendarModule : Module() {
     AsyncFunction("requestLocalReminderAccess") { LocalReminderScheduler(requireNotNull(appContext.reactContext)).requestAccess() }
     AsyncFunction("reconcileLocalReminders") { LocalReminders(requireNotNull(appContext.reactContext)).deliver() }
     Events("onDeviceCalendarChanged")
+    // Copies only text the user explicitly chose to copy (the Zalo link code).
+    AsyncFunction("copyText") { text: String ->
+      require(text.isNotEmpty() && text.length <= 200)
+      val clipboard = requireNotNull(appContext.reactContext).getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+      clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Lens", text))
+    }
     AsyncFunction("timezoneIds") { java.util.TimeZone.getAvailableIDs().filter { it == "UTC" || it.contains('/') } }
     AsyncFunction("deviceCalendars") { device().calendars() }
     AsyncFunction("clearCalendarOwner") { owner: String, requests: List<String> -> CalendarOwnerState.clear(requireNotNull(appContext.reactContext), owner, requests) }
@@ -53,7 +59,7 @@ class LensCalendarModule : Module() {
     AsyncFunction("deviceInspectInZone") { id: String, identity: String, event: String, zone: String -> DeviceEventOptions(requireNotNull(appContext.reactContext)).inspect(id, identity, event, zone) }
     AsyncFunction("deviceCreatePreflight") { input: Map<String, Any?> -> DeviceEventOptions(requireNotNull(appContext.reactContext)).preflightCreate(input) }
     AsyncFunction("deviceCreateStatus") { input: Map<String, Any?> -> DeviceEventOptions(requireNotNull(appContext.reactContext)).createStatus(input) }
-    AsyncFunction("deviceWrite") { input: Map<String, Any?> -> if (listOf("allDay", "endDate", "recurrence", "colorKey", "scope", "reminderMinutes").any { input.containsKey(it) }) DeviceEventOptions(requireNotNull(appContext.reactContext)).mutate(input, false) else device().write(input) }
+    AsyncFunction("deviceWrite") { input: Map<String, Any?> -> if (listOf("allDay", "endDate", "recurrence", "colorKey", "scope", "reminderMinutes", "location").any { input.containsKey(it) }) DeviceEventOptions(requireNotNull(appContext.reactContext)).mutate(input, false) else device().write(input) }
     AsyncFunction("deviceDelete") { input: Map<String, Any?> -> DeviceEventOptions(requireNotNull(appContext.reactContext)).mutate(input, true) }
     OnStartObserving {
       stopObserver()

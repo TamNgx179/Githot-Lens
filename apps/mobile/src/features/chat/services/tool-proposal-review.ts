@@ -1,4 +1,5 @@
 import type { CalendarAction } from '../../calendar';
+import { proposedLocation, reviewRepeat } from '../../calendar/model/draft-review';
 import type { ChatToolProposal } from '../types/chat.types';
 
 export const CALENDAR_DRAFT_TOOL = 'propose_calendar_draft';
@@ -19,7 +20,8 @@ function defaultEnd(start: string): string {
 
 /**
  * Builds Calendar's draft request v2 from model arguments. Only known draft fields are copied;
- * the model cannot set colour, recurrence or anything else. Calendar validates the result.
+ * the model cannot set colour or anything else. A repeat is copied only after structured validation;
+ * otherwise the single event is kept with a warning. Calendar validates the result.
  */
 export function calendarDraftInput(proposal: ChatToolProposal, requestId: string): unknown {
   const args = proposal.arguments;
@@ -28,8 +30,12 @@ export function calendarDraftInput(proposal: ChatToolProposal, requestId: string
   const date = text('date');
   const start = allDay ? '' : text('start');
   const end = allDay ? '' : text('end') || defaultEnd(start);
+  const { recurrence, ...repeat } = reviewRepeat(args.recurrence, date, args.recurrenceNeedsReview === true);
+  const location = proposedLocation(args.location);
   return { version: 2, requestId, ...(args.destination !== undefined ? { destination: args.destination } : {}),
-    draft: { title: text('title'), date, start, end, allDay, endDate: text('endDate') || date } };
+    draft: { title: text('title'), date, start, end, allDay, endDate: text('endDate') || date,
+      ...(location ? { location } : {}), ...(recurrence ? { recurrence } : {}) },
+    ...(repeat.warnings.length ? { review: repeat } : {}) };
 }
 
 /**

@@ -2,7 +2,8 @@ import { Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import * as SecureStore from 'expo-secure-store';
 import { deviceBatchStore } from './device-batch-store';
-import { eraseStoredBatch } from './batch-storage-cleanup';
+import { editStorageKey, eraseStoredBatch } from './batch-storage-cleanup';
+import { eventLinkKeys } from './event-links';
 import { eraseCalendarOwner } from './calendar-owner-storage';
 
 /** Lens metadata only; never calls CalendarContract or requests Calendar permissions. */
@@ -17,7 +18,9 @@ export async function cleanupCalendarOwner(owner: string): Promise<void> {
       await native.clearCalendarOwner(owner, requests);
     }
     await eraseStoredBatch(owner, SecureStore);
-    for (const prefix of ['lens-calendar-operation-', 'lens-calendar-source-', 'lens-device-calendar-']) {
+    await eraseStoredBatch(owner, SecureStore, editStorageKey(owner));
+    for (const key of eventLinkKeys(owner)) await SecureStore.deleteItemAsync(key);
+    for (const prefix of ['lens-calendar-operation-', 'lens-calendar-source-', 'lens-device-calendar-', 'lens-zalo-drafts-']) {
       await SecureStore.deleteItemAsync(prefix + owner);
     }
   });

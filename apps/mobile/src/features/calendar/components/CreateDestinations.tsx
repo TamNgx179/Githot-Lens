@@ -20,11 +20,11 @@ export function CreateDestinations({ options, selected, disabled, onChange }: {
   const unavailable = Object.entries(selected).some(entry => !available(entry));
   return <View style={{ gap: 6 }}>
     <Pressable accessibilityRole="button" accessibilityLabel={t('Save to calendars', 'Lưu vào lịch')} accessibilityState={{ expanded: open, disabled }} disabled={disabled} onPress={() => setOpen(!open)}
-      style={{ ...surfaceDepth(theme.dark, open ? 'field' : 'control'), minHeight: 50, padding: 12, borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.colors.surfaceVariant, borderRadius: 16, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      style={{ ...surfaceDepth(theme.dark, open ? 'field' : 'control'), minHeight: 50, padding: 12, borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.colors.surface, borderRadius: 16, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       <Text style={{ flex: 1 }}>{count === 1 && chosen.length === 1 ? calendarLabel(chosen[0], options) : count ? t(`${count} accounts selected`, `Đã chọn ${count} tài khoản`) : t('Choose accounts', 'Chọn tài khoản')}</Text>
       <AppIcon name={open ? 'chevron-up' : 'chevron-down'} size={20} color={theme.colors.onSurfaceVariant} />
     </Pressable>
-    {open && <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 260, borderWidth: 1, borderColor: theme.colors.outlineVariant, borderRadius: 12 }} contentContainerStyle={{ padding: 8, gap: 6 }}>
+    {open && <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 260, borderWidth: 1, borderColor: theme.colors.outlineVariant, backgroundColor: theme.colors.surface, borderRadius: 12 }} contentContainerStyle={{ padding: 8, gap: 6 }}>
       {[...groups].map(([key, items]) => {
         const writable = items.filter(item => item.writable), checked = key in selected;
         const title = (items[0].localOnly ? t('Only on this device', 'Chỉ trên máy') : items[0].accountName || items[0].name) +

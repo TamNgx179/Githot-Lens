@@ -77,3 +77,24 @@ it('opens from an explicit parent review request only once, while ordinary rende
   expect(action.result).toHaveBeenCalledTimes(1); expect(mockNavigate).not.toHaveBeenCalled();
   await rerender(view(1)); expect(action.result).toHaveBeenCalledTimes(1);
 });
+const open = async () => { await show(); await fireEvent.press(screen.getByRole('button', { name: 'Review extracted drafts' })); await screen.findByText('Calendar drafts'); };
+it('hands location, repeat, source quote and warnings to Calendar', async () => {
+  const recurrence = { frequency: 'weekly', interval: 1, weekdays: [6], until: '2027-01-30' };
+  Object.assign(output.drafts[0], { location: 'Phòng A3', recurrence, warnings: ['TIME_NOT_IN_SOURCE', 'FUTURE_CODE'] });
+  await open(); expect(screen.getByText('Location or room: Phòng A3')).toBeTruthy(); expect(screen.getByText(/Repeats: .*until 30\/01\/2027/)).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Check and edit' }));
+  expect(screen.getByLabelText('Location or room')).toHaveDisplayValue('Phòng A3'); expect(screen.getByText(/Check the time/)).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Apply to Calendar' }));
+  await waitFor(() => expect(mockRoot.setCalendarReview).toHaveBeenCalledWith(expect.objectContaining({
+    draft: expect.objectContaining({ location: 'Phòng A3', recurrence }), review: expect.objectContaining({ warnings: ['TIME_NOT_IN_SOURCE'], quote: 'Họp' }) })));
+});
+it.each(['raw rule', 'changed start day'])('keeps a single event and warns for a repeat with a %s', async kind => {
+  if (kind === 'changed start day') setAppTimezonePreference('America/New_York');
+  output.drafts[0].recurrence = kind === 'raw rule' ? 'RRULE:FREQ=DAILY' : { frequency: 'daily', interval: 1 };
+  await open(); await fireEvent.press(screen.getByRole('button', { name: 'Check and edit' }));
+  expect(screen.getByText(/Only one event will be created/)).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Apply to Calendar' }));
+  await waitFor(() => expect(mockRoot.setCalendarReview).toHaveBeenCalled());
+  const sent = mockRoot.setCalendarReview.mock.calls[0][0];
+  expect(sent.draft).not.toHaveProperty('recurrence'); expect(sent.review.warnings).toEqual(['RECURRENCE_NEEDS_REVIEW']);
+});

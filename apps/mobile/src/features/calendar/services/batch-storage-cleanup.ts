@@ -1,6 +1,7 @@
 export type BatchStorage = { getItemAsync(key: string): Promise<string | null>; setItemAsync(key: string, value: string): Promise<void>; deleteItemAsync(key: string): Promise<void> };
 export type BatchRevision = { revision: string; count: number };
 export const batchStorageKey = (owner: string) => 'lens-create-batch-' + Array.from(owner).map(char => char.codePointAt(0)!.toString(16)).join('-');
+export const editStorageKey = (owner: string) => batchStorageKey(owner).replace('lens-create-', 'lens-edit-');
 export function parseBatchRevision(raw: string | null): BatchRevision | null {
   if (!raw) return null;
   const value = JSON.parse(raw);
@@ -14,8 +15,8 @@ export async function batchRevisions(key: string, storage: BatchStorage): Promis
   return revisions.map(value => parseBatchRevision(JSON.stringify(value))!);
 }
 /** Keep the pointer/index until all chunks are erased; every partial erasure is safely retryable. */
-export async function eraseStoredBatch(owner: string, storage: BatchStorage) {
-  const key = batchStorageKey(owner), current = parseBatchRevision(await storage.getItemAsync(key));
+export async function eraseStoredBatch(owner: string, storage: BatchStorage, key = batchStorageKey(owner)) {
+  const current = parseBatchRevision(await storage.getItemAsync(key));
   const revisions = await batchRevisions(key, storage);
   if (current && !revisions.some(item => item.revision === current.revision)) revisions.push(current);
   for (const item of revisions) for (let i = 0; i < item.count; i++) await storage.deleteItemAsync(key + '-' + item.revision + '-' + i);
