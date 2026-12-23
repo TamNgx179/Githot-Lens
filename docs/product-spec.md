@@ -57,7 +57,7 @@ Xây dựng trợ lý AI Android giúp hỏi đáp, đọc ảnh/tài liệu và
 
 | Mã | Quy tắc |
 | --- | --- |
-| BR-01 | Người dùng khởi tạo; AI chỉ đề xuất. Tài liệu/tool output không được bỏ qua quyền, consent hoặc xác nhận. |
+| BR-01 | Người dùng khởi tạo; AI chỉ đề xuất. Tài liệu/tool output không được bỏ qua quyền, consent hoặc xác nhận. Ngoại lệ do chủ dự án quyết ngày 23/12/2026: tin nhắn người dùng tự gửi cho bot Zalo được lưu thẳng vào Google Calendar khi đã đồng ý lúc kết nối và ngày giờ rõ ràng; bot nhắc lại lịch và cho HỦY ([chi tiết](zalo-bot.md)). |
 | BR-02 | Email chuẩn hóa/duy nhất; đăng ký hợp lệ cấp phiên ngay, không gửi mail xác minh. Không chuyển đăng nhập sang username. |
 | BR-03 | Google sign-in chỉ identity, không Calendar scope; BE kiểm token/nonce, challenge single-use. Calendar authorization riêng, không gộp/đổi danh tính Lens theo email Google kết nối. |
 | BR-04 | Change password chỉ khi có password và không có Google identity; BE 403 với Google OAuth, kể cả account cũ có password. Đổi/reset thu hồi phiên và đăng nhập lại. |

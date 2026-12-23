@@ -1,6 +1,6 @@
 # Zalo bot: cài đặt và vận hành
 
-Nhắn riêng cho bot, hoặc gọi bot trong nhóm bằng @tên-bot, để tạo bản nháp lịch chờ duyệt trong Lens. Bot không ghi vào lịch và không tải ảnh hay tệp. Trong nhóm, Zalo chỉ gửi cho bot tin nhắc tên bot hoặc trích lời bot.
+Nhắn riêng cho bot, hoặc gọi bot trong nhóm bằng @tên-bot, để tạo lịch. Lịch rõ ngày giờ được lưu thẳng vào Google Calendar đã kết nối với Lens; phần còn lại thành bản nháp chờ duyệt. Bot không tải ảnh hay tệp. Trong nhóm, Zalo chỉ gửi cho bot tin nhắc tên bot hoặc trích lời bot.
 
 **Giới hạn gói Basic của Zalo** (đọc ngày 23/12/2026): 50 người dùng mỗi bot, 3 nhóm, 3.000 tin gửi đi mỗi tháng. 50 người chỉ đủ cho nhóm thử, **không đủ để phát hành công khai**. Muốn mở rộng, cần hỏi Zalo về gói cao hơn trước.
 
@@ -50,7 +50,9 @@ fetch(`https://bot-api.zaloplatforms.com/bot${e.ZALO_BOT_TOKEN}/setWebhook`, { m
 
 Kết quả đúng là `200 true` kèm URL. Zalo tự gửi một yêu cầu thử; server trả 200 và bỏ qua.
 
-Kiểm tra bằng tài khoản thử: trong app lấy mã, gửi mã cho bot, trả lời `OK`, rồi gửi một câu có tên việc, ngày và giờ. Bản nháp phải xuất hiện trong Lens.
+Kiểm tra bằng tài khoản thử: nhắn bot một câu bất kỳ, bấm link bot gửi trên điện thoại có Lens, xác nhận trong app, rồi gửi một câu có tên việc, ngày và giờ. Lịch phải xuất hiện trong Google Calendar, hoặc thành bản nháp nếu chưa kết nối.
+
+**Bot nhận tin nhưng im lặng:** token sai. Token đúng có dạng `số:chuỗi`; `getMe` với token sai trả về `404 Not Found`.
 
 ## 4. Thử trên máy (không cần server)
 
@@ -79,7 +81,7 @@ Worker tự hỏi Zalo để lấy tin, nên máy không cần địa chỉ côn
    docker compose logs -f worker | Select-String ZALO_BOT
    ```
 
-4. Mở bản app dev trỏ vào backend trên máy (xem `docs/development.md`), lấy mã liên kết, gửi cho bot rồi trả lời `OK`. Mã lấy từ app nối server chung sẽ không dùng được ở đây.
+4. Mở bản app dev trỏ vào backend trên máy (xem `docs/development.md`), nhắn bot một câu rồi bấm link bot gửi. App nối server chung không dùng được link của bot thử.
 
 | Log của worker | Nghĩa |
 | --- | --- |
@@ -95,20 +97,26 @@ Zalo chưa ghi rõ tin nhóm có những trường nào. Để tìm hiểu, đ�
 ## 5. Dùng trong nhóm
 
 1. Trưởng nhóm thêm bot bằng link **Mời Bot vào nhóm** của Zalo. Tính năng nhóm đang là Beta.
-2. Mỗi người tự liên kết trong **chat riêng** với bot. Không gửi mã vào nhóm: mã lộ trong nhóm bị hủy ngay.
-3. Trong nhóm, gõ `@tên-bot Họp nhóm thứ Ba 9h phòng B2`. Có thể thêm `/lich` trước nội dung. Bản nháp chỉ vào Lens của người gửi.
+2. Mỗi người tự liên kết trong **chat riêng** với bot. Bot không bao giờ gửi link kết nối vào nhóm.
+3. Trong nhóm, gõ `@tên-bot Họp nhóm thứ Ba 9h phòng B2`. Có thể thêm `/lich` trước nội dung. Lịch vào tài khoản của người gửi. Ghi thêm email thành viên (tối đa 10) thì người dùng Lens có email đã xác minh đó nhận bản nháp riêng để tự duyệt; bot không cho nhóm biết email nào có tài khoản, và không gửi email cho AI.
 
-- `OK` và `HUY` trong nhóm không ảnh hưởng liên kết.
+- `HỦY` trong nhóm chỉ xóa lịch người đó vừa tạo ở nhóm này; ngắt kết nối phải làm trong chat riêng.
 - Nếu Zalo dùng id khác cho cùng một người ở nhóm và chat riêng, bot không ghép được và chỉ nhắc liên kết. Bot không đoán theo tên. Phải kiểm tra điều này với bot thật trước khi hứa có tính năng nhóm.
 - Nếu tên bot còn lẫn vào nội dung lịch, đặt `ZALO_BOT_NAME` đúng tên hiển thị trong @nhắc-tên.
 - Bot chưa đọc nội dung tin được trích dẫn.
+
+## Lưu thẳng hay để nháp
+
+Lưu thẳng khi đủ các điều kiện: Lens đã kết nối Google Calendar, ngày giờ có trong tin nhắn, quy tắc lặp rõ, và chưa qua giờ bắt đầu. Giờ luôn hiểu là giờ Việt Nam; thiếu giờ kết thúc thì tính một tiếng. Bot chỉ báo "Đã lưu" khi Google xác nhận, và ghi lại đúng ngày giờ để người dùng soát. Trả lời `HỦY` trong một giờ sẽ xóa các lịch của tin gần nhất, trừ lịch đã bị sửa. `HỦY KẾT NỐI` ngắt Zalo khỏi Lens.
+
+Lịch trên máy (không phải Google) chỉ app mới ghi được, nên vẫn là bản nháp.
 
 ## 6. Tắt hoặc đổi token
 
 - Tắt: đặt `ZALO_BOT_ENABLED=false`, chạy lại `lens up -d --wait backend worker`. Webhook trả 404; người dùng vẫn hủy liên kết và xem bản nháp cũ được. Cờ `chat` trong trang admin cũng dừng việc gọi AI ngay.
 - Gỡ webhook: chạy lại lệnh ở mục 3 với `deleteWebhook` thay cho `setWebhook` và `body: "{}"`.
 - Lộ token: tạo token mới trong Zalo Bot Manager, đổi `ZALO_BOT_TOKEN`, tạo lại container và đăng ký webhook lại.
-- Đổi `ZALO_BOT_WEBHOOK_SECRET`: mã liên kết và tin nhắn đang chờ sẽ hỏng (tối đa 15 phút); liên kết và bản nháp không ảnh hưởng.
+- Đổi `ZALO_BOT_WEBHOOK_SECRET`: link kết nối và tin nhắn đang chờ sẽ hỏng (tối đa 15 phút); liên kết và bản nháp không ảnh hưởng.
 
 Gỡ webhook trên máy, trong PowerShell (token lấy từ biến trong container):
 
@@ -124,15 +132,16 @@ fetch('https://bot-api.zaloplatforms.com/bot' + process.env.ZALO_BOT_TOKEN + '/d
 | Dữ liệu | Thời hạn |
 | --- | --- |
 | Liên kết: id Zalo, tên hiển thị, thời điểm và phiên bản đồng ý | đến khi hủy liên kết hoặc xóa tài khoản |
-| Mã liên kết (chỉ lưu hash có khóa) | 10 phút |
+| Link kết nối dùng một lần (chỉ lưu hash có khóa), id và tên Zalo | 10 phút |
+| Danh sách lịch vừa tạo để `HỦY`, mã hóa, không có nội dung | 1 giờ |
 | Nội dung tin nhắn và câu trả lời đang chờ gửi, mã hóa AES-256-GCM | xóa ngay khi xử lý xong, tối đa khoảng 15 phút |
 | Tin nhắn trước và một câu hỏi lại của bot, mã hóa | đến câu trả lời kế tiếp, tối đa khoảng 10 phút |
 | Bản nháp | 7 ngày, hoặc khi lưu, bỏ, hủy liên kết, xóa tài khoản |
 | Dấu chống xử lý trùng: hash id tin nhắn, không có id Zalo sau khi xong | 3 ngày |
 | Bộ đếm giới hạn theo id | tối đa khoảng 1 ngày |
 
-- Mỗi người: 6 tin gọi AI/phút, 40 tin/ngày, 50 bản nháp chờ. Mỗi id Zalo: 5 mã sai/giờ, 40 trả lời/giờ, người chưa liên kết 3 hướng dẫn/giờ.
+- Mỗi người: 6 tin gọi AI/phút, 40 tin/ngày, 50 bản nháp chờ. Mỗi id Zalo: 40 trả lời/giờ, người chưa liên kết 5 link/giờ. Gửi nháp qua email: 40 lượt/ngày mỗi người gửi, 20 lượt/ngày mỗi người nhận.
 - Mỗi nhóm: 30 trả lời/ngày, trong đó tối đa 6 lời nhắc liên kết; mỗi người chưa liên kết 1 lời nhắc/giờ. Quá giới hạn thì bản nháp vẫn được tạo, bot chỉ không trả lời.
-- Zalo tính mỗi câu trả lời vào hạn mức tin nhắn hằng tháng của bot. Hết hạn mức thì bản nháp vẫn được tạo nhưng bot ngừng trả lời; mỗi 6 giờ và đầu tháng bot thử lại một lần. Log worker ghi `ZALO_BOT_QUOTA_PAUSED skippedReplies=...` và `ZALO_BOT_QUOTA_RESUMED`. Trong lúc đó không liên kết mới được vì người dùng không thấy câu hỏi xác nhận.
+- Zalo tính mỗi câu trả lời vào hạn mức tin nhắn hằng tháng của bot. Hết hạn mức thì bản nháp vẫn được tạo nhưng bot ngừng trả lời; mỗi 6 giờ và đầu tháng bot thử lại một lần. Log worker ghi `ZALO_BOT_QUOTA_PAUSED skippedReplies=...` và `ZALO_BOT_QUOTA_RESUMED`. Trong lúc đó không liên kết mới được vì người dùng không nhận được link.
 - Worker dừng quá 15 phút thì tin đang chờ bị bỏ, người dùng cần gửi lại.
 - Tin nhắn đi qua Zalo và provider AI. Cập nhật chính sách quyền riêng tư và `docs/data-inventory.md` trước khi mở cho người dùng thật.
