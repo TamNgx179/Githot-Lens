@@ -6,7 +6,7 @@ import { knownWarnings, type DraftReviewNotes } from '../../calendar/model/draft
 import { createHttpClient } from '../../../shared/api/http-client';
 
 export type ZaloStatus = { available: boolean; botUrl: string | null; link: { displayName: string | null } | null; pendingDrafts: number };
-export type ZaloDraft = { id: string; expiresAt: number; draft: CalendarDraft; notes?: DraftReviewNotes; sharedBy?: string };
+export type ZaloDraft = { id: string; expiresAt: number; draft: CalendarDraft; notes?: DraftReviewNotes; sharedBy?: string; /** The person already said OK in Zalo; only this phone can save it. */ approved?: true };
 const unavailable: ZaloStatus = { available: false, botUrl: null, link: null, pendingDrafts: 0 };
 const invalid = (): never => { throw new AuthFailure(502, 'ZALO_RESPONSE_INVALID'); };
 const object = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -38,7 +38,7 @@ export function parseDrafts(value: unknown, now = Date.now()): ZaloDraft[] {
     const { draft, review } = input, warnings = [...new Set([...knownWarnings(item.warnings), ...(review?.warnings ?? [])])];
     seen.add(item.id);
     const sharedBy = plain(item.sharedBy, 80);
-    return [{ id: item.id, expiresAt, draft, ...(sharedBy ? { sharedBy } : {}), ...(warnings.length ? { notes: { ...review, warnings,
+    return [{ id: item.id, expiresAt, draft, ...(sharedBy ? { sharedBy } : {}), ...(item.approved === true && !sharedBy ? { approved: true as const } : {}), ...(warnings.length ? { notes: { ...review, warnings,
       extracted: { date: draft.date, endDate: draft.endDate ?? draft.date, start: draft.start, end: draft.end } } } : {}) }];
   });
 }

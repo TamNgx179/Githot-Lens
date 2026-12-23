@@ -43,7 +43,7 @@ function Drafts({ current, editing = false, onReview }: Props) {
     if (!target || !fresh) return;
     settle(); push.draftDone(target.seq);
     const item = items.find(row => row.id === target.draftId);
-    if (!item && (target.single || !items.length)) feedback.show(t('This Zalo draft was already saved, removed or has expired.', 'Bản nháp Zalo này đã được lưu, đã xóa hoặc hết hạn.'), 'info');
+    if (!item && (target.single || !items.length)) feedback.show(t('This Zalo schedule was already saved, removed or has expired.', 'Lịch từ Zalo này đã được lưu, đã xóa hoặc hết hạn.'), 'info');
     else if (editing) feedback.show(t('Finish what is open in Calendar first. The draft is waiting under From Zalo.', 'Hãy làm xong phần đang mở trong Lịch trước. Bản nháp vẫn nằm trong mục Từ Zalo.'), 'info');
     else if (item && target.single && ledger.state(item.id) !== 'saving' && (!current || ledger.owns(current.requestId))) review(item);
     else { setConfirming(null); setNotice(null); setOpen(true); }
@@ -74,6 +74,7 @@ function Drafts({ current, editing = false, onReview }: Props) {
           {!!draft.location && <Text>{t('Location or room', 'Địa điểm hoặc phòng')}: {draft.location}</Text>}
           <RepeatSummary rule={draft.recurrence} />
           {item.notes?.warnings.some(code => code !== 'RECURRENCE_NO_END') && <Text variant="bodySmall" style={{ color: colors.primary }}>{t('Some details need checking.', 'Có thông tin cần kiểm tra.')}</Text>}
+          {item.approved && !unconfirmed && <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>{t('You confirmed this in Zalo. Tap Review to choose where to save it.', 'Bạn đã xác nhận trên Zalo. Bấm Kiểm tra để chọn nơi lưu.')}</Text>}
           {unconfirmed && <Text variant="bodySmall" style={{ color: colors.error }}>{t('A save was not confirmed. Check your calendar first.', 'Lần lưu trước chưa được xác nhận. Hãy xem lịch trước.')}</Text>}
           {confirming === item.id ? <>
             <Text>{t('Remove this draft?', 'Xóa bản nháp này?')}</Text>

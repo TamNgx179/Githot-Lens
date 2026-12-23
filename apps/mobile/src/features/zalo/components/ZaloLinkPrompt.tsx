@@ -48,7 +48,7 @@ function Prompt({ ticket }: { ticket: string }) {
     {ready && (!problem || retry) && <>
       <Text>Zalo: <Text style={{ fontWeight: '700' }}>{name || t('no name', 'không có tên')}</Text>{'\n'}Lens: <Text style={{ fontWeight: '700' }}>{user!.email}</Text></Text>
       <Text>{t('Continue only if this is your own Zalo.', 'Chỉ tiếp tục nếu đây là Zalo của chính bạn.')}</Text>
-      <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>{t('Messages you send to the bot are processed by Zalo, the Lens server and the AI provider. If Google Calendar is connected to Lens, clear schedules are saved there right away. Others wait for your review. Everyone in a group sees the bot\'s replies there.', 'Tin bạn gửi cho bot được Zalo, máy chủ Lens và nhà cung cấp AI xử lý. Nếu Lens đã kết nối Google Calendar, lịch rõ ngày giờ được lưu ngay vào đó. Lịch còn lại chờ bạn kiểm tra. Mọi người trong nhóm đều thấy câu trả lời của bot ở đó.')}</Text>
+      <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>{t('Messages you send to the bot are processed by Zalo, the Lens server and the AI provider. The bot shows each schedule first. When you reply OK it is saved to your connected Google Calendar, or to the device calendar the next time you open Lens. Everyone in a group sees the bot\'s replies there.', 'Tin bạn gửi cho bot được Zalo, máy chủ Lens và nhà cung cấp AI xử lý. Bot luôn gửi lại lịch để bạn xem trước. Khi bạn trả lời OK, lịch được lưu vào Google Calendar đã kết nối, hoặc vào lịch máy khi bạn mở Lens. Mọi người trong nhóm đều thấy câu trả lời của bot ở đó.')}</Text>
     </>}
     {text && <Text accessibilityRole="alert" style={{ color: colors.error }}>{text}</Text>}
   </KeyboardSafeDialog>;

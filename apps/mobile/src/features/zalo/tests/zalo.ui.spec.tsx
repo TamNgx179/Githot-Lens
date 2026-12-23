@@ -5,10 +5,11 @@ import { PaperProvider } from 'react-native-paper';
 import { AuthFailure } from '../../auth/services/session-manager';
 import { ZaloConnection } from '../components/ZaloConnection';
 import { ZaloDrafts } from '../components/ZaloDrafts';
+import { ZaloConfirmedSaver } from '../components/ZaloConfirmedSaver';
 import { ZaloLinkPrompt } from '../components/ZaloLinkPrompt';
 import { offerZaloLink, zaloLinkInbox } from '../services/zalo-link-inbox';
 import { DraftLedger } from '../services/draft-ledger';
-import { zaloApi, zaloLedger } from '../services/zalo-runtime';
+import { autoSaveConfirmed, onConfirmedSaved, zaloApi, zaloLedger } from '../services/zalo-runtime';
 jest.mock('../../auth/context/AuthProvider', () => ({ useAuth: () => mockAuth }));
 jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 jest.mock('../../../shared/preferences/PreferencesProvider', () => ({ usePreferences: () => ({ language: 'en', t: (en: string) => en }) }));
@@ -16,7 +17,7 @@ jest.mock('../../../shared/components/AppIcon', () => ({ AppIcon: () => null }))
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('expo-crypto', () => ({ randomUUID: () => `8ff68d83-3448-412b-8cb8-${String(++mockId).padStart(12, '0')}` }));
 jest.mock('../services/zalo-runtime', () => ({ zaloApi: { status: jest.fn(), previewLink: jest.fn(), link: jest.fn(), unlink: jest.fn(), drafts: jest.fn(), removeDraft: jest.fn() },
-  zaloLedger: jest.fn() }));
+  zaloLedger: jest.fn(), autoSaveConfirmed: jest.fn(async () => undefined), onConfirmedSaved: jest.fn(() => () => undefined) }));
 jest.mock('../../notifications/PushTargetProvider', () => ({ usePushTarget: () => mockPush }));
 jest.mock('../../../shared/feedback/FeedbackProvider', () => ({ useFeedback: () => ({ show: mockShow }) }));
 let mockAuth: any, mockId = 0, mockPush: any;
@@ -90,6 +91,15 @@ it('reviews a draft without deleting it, then removes it after the save and retr
   expect(api.removeDraft).toHaveBeenCalledTimes(1); expect(screen.queryByRole('button', { name: /From Zalo/ })).toBeNull();
   await cleanup(); await render(wrap(<ZaloDrafts current={null} onReview={review} />));
   await waitFor(() => expect(api.removeDraft).toHaveBeenCalledTimes(2)); expect(screen.queryByRole('button', { name: /From Zalo/ })).toBeNull();
+});
+it('saves what was confirmed in Zalo before listing it, then removes it and says so', async () => {
+  const confirmed = { ...draft, approved: true as const }; api.drafts.mockResolvedValue([confirmed]); let told!: (items: any[]) => void; (onConfirmedSaved as jest.Mock).mockImplementation(listener => { told = listener; return () => undefined; });
+  (autoSaveConfirmed as jest.Mock).mockImplementation(async () => { const ledger = zaloLedger('a'); await ledger.report(ledger.begin('one', draft.expiresAt, () => 'r'), 'saved'); told([confirmed]); });
+  await render(wrap(<><ZaloConfirmedSaver /><ZaloDrafts current={null} onReview={jest.fn()} /></>));
+  await waitFor(() => expect(api.removeDraft).toHaveBeenCalled()); expect(mockShow).toHaveBeenCalledWith('Saved "Họp" to the device calendar', 'success'); expect(screen.queryByRole('button', { name: /From Zalo/ })).toBeNull();
+});
+it('offers a confirmed schedule for review when the phone could not save it', async () => {
+  (autoSaveConfirmed as jest.Mock).mockResolvedValue(undefined); api.drafts.mockResolvedValue([{ ...draft, approved: true }]); await list(); expect(screen.getByText(/You confirmed this in Zalo/)).toBeTruthy(); expect(screen.getByRole('button', { name: 'Review Họp' })).toBeTruthy();
 });
 it('warns before repeating an unconfirmed save', async () => {
   const { review } = await list(); await press('Review Họp'); await act(async () => { await zaloLedger('a').report(review.mock.calls[0][0].requestId, 'started'); });
