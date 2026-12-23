@@ -455,6 +455,13 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
       const who = await account(), zaloId = await link(who); delivery = ['quota']; await say(zaloId, SENTENCE); expect(await drafts(who)).toHaveLength(1); expect((await summary()).level).toBe('exhausted'); expect((await summary()).skipped).toBe(1);
       expect((await api(who, 'get', 'status')).body.repliesPaused).toBe(true); await store.retryReplies(); expect((await api(who, 'get', 'status')).body).not.toHaveProperty('repliesPaused'); expect(await say(zaloId, SENTENCE)).toEqual([expect.stringContaining('Đúng chưa?')]);
     });
+    it('is visible to admins and retried only by operators, with an audit entry', async () => {
+      const users = store.connection.db!.collection('users'), admin = async (role: string) => { const who = await account(); await users.updateOne({ normalizedEmail: who.user.email }, { $set: { roles: ['user', role] } }); return who; };
+      const viewer = await admin('viewer'), operator = await admin('operator'), call = (who: any, reason = 'Đã nâng gói') => request(server()).post('/v1/admin/zalo/retry').auth(who.accessToken, { type: 'bearer' }).send({ reason });
+      expect((await call(operator).expect(409)).body.code).toBe('ZALO_NOT_PAUSED'); await store.pauseReplies(); await call(viewer).expect(403); await call(operator, 'x').expect(400);
+      const { zalo } = (await request(server()).get('/v1/admin/status').auth(viewer.accessToken, { type: 'bearer' }).expect(200)).body.rateLimits; expect(zalo).toMatchObject({ configured: true, ok: true, level: 'exhausted', limit: 3000 }); expect(zalo.retryAt).toBeTruthy();
+      await call(operator).expect(200); expect(await store.repliesPaused()).toBe(false); expect(await store.connection.db!.collection('admin_audit').countDocuments({ action: 'zalo.retry' }) + await store.connection.db!.collection('admin_audits').countDocuments({ action: 'zalo.retry' })).toBe(1);
+    });
   });
   describe('polling', () => {
     const poller = () => { const value = app.get(ZaloBotPoller) as any; value.nextAt = 0; return value as ZaloBotPoller; };

@@ -10,7 +10,7 @@ export interface AdminAuditEntry {
   actorId: string;
   /** role.update rows come from scripts/admin/grant-role.mjs (server-side operator tool). */
   /** mfa.reset rows come from scripts/admin/reset-mfa.mjs. */
-  action: 'flag.update' | 'report.triage' | 'role.update' | 'ai.resume' | 'mfa.enable' | 'mfa.lock' | 'mfa.reset';
+  action: 'flag.update' | 'report.triage' | 'role.update' | 'ai.resume' | 'zalo.retry' | 'mfa.enable' | 'mfa.lock' | 'mfa.reset';
   target: string;
   before: Record<string, string | number | boolean | null>;
   after: Record<string, string | number | boolean | null>;
