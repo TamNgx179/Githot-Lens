@@ -63,6 +63,8 @@ Trang web công khai phải nêu tên app, cách yêu cầu, phạm vi xóa, d�
 
 Kiểm GET ngày 21/12/2026: [Privacy](https://api.lens.githot.io.vn/v1/public/privacy), [xóa ngoài app](https://api.lens.githot.io.vn/v1/public/account-deletion) và `GET /v1/auth/account-links` đạt probe HTTP, không cần phiên và không redirect. Đây là bằng chứng URL hiện truy cập được; chưa chứng minh nhận/xử lý email hay bản policy mới trên nhánh này đã được deploy. Trong app, Privacy/Terms là nội dung đóng gói, không có nút mở các URL này; Help đã sửa hướng dẫn tương ứng. Yêu cầu link trong app của POL-01 còn cần quyết định sản phẩm/kiểm riêng, không tự thêm nút trái với hành vi màn Policy hiện có.
 
+Cập nhật 23/12/2026: trang để khai Console là [Privacy](https://lens.githot.io.vn/privacy), [xóa tài khoản](https://lens.githot.io.vn/account-deletion) và [Terms](https://lens.githot.io.vn/terms), nguồn ở `deploy/site/`. GET không phiên trả HTTP 200, không redirect. Đây chưa phải bằng chứng chủ dự án đã duyệt nội dung, hộp thư có người xử lý hoặc Play đã chấp nhận.
+
 ## Các mục không thể kết luận chỉ bằng build
 
 - Privacy/deletion URL hoạt động và operator phê duyệt nội dung; HTTPS không tự chứng minh đúng policy.
