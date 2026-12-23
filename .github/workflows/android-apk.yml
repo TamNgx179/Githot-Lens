@@ -1,0 +1,182 @@
+name: Android APK (build → download link)
+# Sau khi backend deploy xong: nếu versionCode trên commit đang chạy lớn hơn APK ở link tải thì build, ký, kiểm và đăng.
+# Không tăng versionCode thì không build. Workflow riêng để build lâu không chặn hàng đợi deploy server.
+# Chủ repo cấu hình (không commit), xem deploy/README.md mục "APK":
+#   Environment `production`: variable LENS_APK_RELEASE=true để bật
+#   Environment `android-release` (chỉ nhánh main): khóa ký, google-services.json, Web client ID
+# PR sửa phần build Android: build thử bằng khóa tạm, không có secret, không đăng.
+on:
+  workflow_run:
+    workflows: ['Deploy backend (candidate → switch)']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/android-apk.yml'
+      - 'apps/mobile/app.config.ts'
+      - 'apps/mobile/plugins/**'
+      - 'apps/mobile/modules/**/android/**'
+permissions:
+  contents: read
+concurrency:
+  group: android-apk-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  plan:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    outputs:
+      needed: ${{ steps.compare.outputs.needed }}
+      sha: ${{ steps.server.outputs.commit }}
+    steps:
+      - name: Ask the server what it runs and serves
+        id: server
+        if: vars.LENS_APK_RELEASE == 'true'
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          HOST: ${{ secrets.VPS_HOST }}
+          USER: ${{ secrets.VPS_USER }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          out=$(ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o BatchMode=yes "$USER@$HOST" apk-current)
+          commit=$(sed -n 's/^commit=\([0-9a-f]\{40\}\)$/\1/p' <<< "$out")
+          code=$(sed -n 's/^apk=Githot-Lens-[0-9.]*-code\([0-9]*\)\.apk$/\1/p' <<< "$out")
+          [ -n "$commit" ] && [ -n "$code" ] || { echo "Server không trả về commit hoặc APK hiện tại"; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: vars.LENS_APK_RELEASE == 'true'
+        with:
+          ref: ${{ steps.server.outputs.commit }}
+      - name: Compare versionCode
+        id: compare
+        if: vars.LENS_APK_RELEASE == 'true'
+        env:
+          PUBLISHED: ${{ steps.server.outputs.code }}
+        run: |
+          next=$(jq -er .versionCode apps/mobile/src/features/updates/android-build.json)
+          echo "Link tải: code $PUBLISHED; commit đang chạy: code $next"
+          [ "$next" -gt "$PUBLISHED" ] && needed=true || needed=false
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+  build:
+    needs: plan
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.plan.outputs.needed == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    environment: ${{ github.event_name != 'pull_request' && 'android-release' || '' }}
+    outputs:
+      release: ${{ steps.name.outputs.release }}
+      sha256: ${{ steps.check.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+      - id: name
+        run: echo "release=$(jq -er '"\(.versionName)-code\(.versionCode)"' apps/mobile/src/features/updates/android-build.json)" >> "$GITHUB_OUTPUT"
+      - name: Throwaway inputs (pull request)
+        if: github.event_name == 'pull_request'
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/upload.keystore" -storetype PKCS12 -storepass throwaway -alias ci-check -keyalg RSA -keysize 2048 -validity 2 -dname CN=ci-check
+          jq -n '{project_info:{project_number:"1",project_id:"ci-check"},client:[{client_info:{mobilesdk_app_id:"1:1:android:1",android_client_info:{package_name:"com.githotlens.app"}},api_key:[{current_key:"ci-check"}]}],configuration_version:"1"}' > "$RUNNER_TEMP/google-services.json"
+          { echo LENS_UPLOAD_STORE_PASSWORD=throwaway; echo LENS_UPLOAD_KEY_ALIAS=ci-check; echo LENS_UPLOAD_KEY_PASSWORD=throwaway; } >> "$GITHUB_ENV"
+      - name: Signing key and Firebase config (release)
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE: ${{ secrets.LENS_UPLOAD_KEYSTORE_BASE64 }}
+          FIREBASE: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          WEB_CLIENT: ${{ secrets.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          [ -n "$KEYSTORE" ] && [ -n "$FIREBASE" ] && [ -n "$WEB_CLIENT" ] || { echo "Environment android-release còn thiếu giá trị"; exit 1; }
+          umask 077
+          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+          printf '%s' "$FIREBASE" > "$RUNNER_TEMP/google-services.json"
+          jq -e '.client[].client_info.android_client_info.package_name == "com.githotlens.app"' "$RUNNER_TEMP/google-services.json" > /dev/null
+      - name: Generate the Android project
+        working-directory: apps/mobile
+        env:
+          GOOGLE_SERVICES_FILE: ${{ runner.temp }}/google-services.json
+        run: npx expo prebuild --platform android --no-install
+      - name: Build the signed APK
+        working-directory: apps/mobile/android
+        env:
+          NODE_ENV: production
+          EXPO_PUBLIC_API_URL: https://api.lens.githot.io.vn
+          EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || 'ci-check' }}
+          LENS_UPLOAD_STORE_FILE: ${{ runner.temp }}/upload.keystore
+          LENS_UPLOAD_STORE_PASSWORD: ${{ secrets.LENS_UPLOAD_STORE_PASSWORD || env.LENS_UPLOAD_STORE_PASSWORD }}
+          LENS_UPLOAD_KEY_ALIAS: ${{ secrets.LENS_UPLOAD_KEY_ALIAS || env.LENS_UPLOAD_KEY_ALIAS }}
+          LENS_UPLOAD_KEY_PASSWORD: ${{ secrets.LENS_UPLOAD_KEY_PASSWORD || env.LENS_UPLOAD_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --console=plain --no-daemon
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.keystore" "$RUNNER_TEMP/google-services.json"
+      - name: Check manifest, 16 KB alignment, version and signer
+        id: check
+        env:
+          RELEASE: ${{ steps.name.outputs.release }}
+          # Chứng chỉ của khóa upload (công khai). Khóa khác thì máy đã cài app không cập nhật được.
+          SIGNER: ${{ github.event_name != 'pull_request' && '46f0dac02667353e55914005ec8880fbcc8294c5af11170202ad74b47366216e' || '' }}
+        run: |
+          apk="$RUNNER_TEMP/Githot-Lens-$RELEASE.apk"
+          mv apps/mobile/android/app/build/outputs/apk/release/app-release.apk "$apk"
+          npm run -s release:artifact -- "$apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)
+          badging=$("$tools/aapt2" dump badging "$apk" | head -1)
+          grep -qF "name='com.githotlens.app' versionCode='${RELEASE##*-code}' versionName='${RELEASE%-code*}'" <<< "$badging"
+          signer=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)
+          if [ -z "$signer" ] || [ "$signer" != "${SIGNER:-$signer}" ]; then echo "APK không ký bằng khóa upload của app"; exit 1; fi
+          echo "sha256=$(sha256sum "$apk" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: apk
+          path: ${{ runner.temp }}/Githot-Lens-*.apk
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    env:
+      RELEASE: ${{ needs.build.outputs.release }}
+      SHA256: ${{ needs.build.outputs.sha256 }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+      - name: Send to the server and switch the link
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          HOST: ${{ secrets.VPS_HOST }}
+          USER: ${{ secrets.VPS_USER }}
+        run: |
+          echo "$SHA256  Githot-Lens-$RELEASE.apk" | sha256sum -c -
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o BatchMode=yes "$USER@$HOST" "apk $RELEASE:$SHA256" < "Githot-Lens-$RELEASE.apk"
+      - name: Download it like a user would
+        run: |
+          curl -fsSL --retry 3 --retry-all-errors -o public.apk https://lens.githot.io.vn/download
+          echo "$SHA256  public.apk" | sha256sum -c -

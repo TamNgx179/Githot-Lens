@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, chmodSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,9 +23,11 @@ function sandbox() {
     chmodSync(join(bin, name), 0o755);
   }
   mkdirSync(join(dir, 'lens/app'), { recursive: true });
+  mkdirSync(join(dir, 'download'));
   const run = (command, input = '') => spawnSync('bash', [script], {
     input, encoding: 'utf8',
     env: { ...process.env, SSH_ORIGINAL_COMMAND: command, LENS_ROOT: join(dir, 'lens').replace(/\\/g, '/'), DOCKER_HOST: 'unix:///fake.sock',
+      LENS_DOWNLOAD_DIR: join(dir, 'download').replace(/\\/g, '/'), LENS_APK_MAX_BYTES: '1000',
       PATH: `${bin.replace(/\\/g, '/')}:${process.env.PATH}` },
   });
   const calls = () => (existsSync(log) ? readFileSync(log, 'utf8') : '');
@@ -76,6 +79,7 @@ test('rejects anything outside the narrow verbs', () => {
       `deploy ghcr.io/someone-else/githot-lens-backend:${SHA}`, 'deploy ghcr.io/tamngx179/githot-lens-backend:latest',
       `deploy ${IMAGE};id`, 'login bad;actor', 'login $(id)',
       'rollback latest', `rollback ghcr.io/someone-else/githot-lens-backend:${SHA}`, `rollback ${IMAGE};id`, 'rollback --to x', 'releases extra',
+      'apk', 'apk-current extra', `apk ../x-code7:${'a'.repeat(64)}`, `apk 0.1.6-code7:${'a'.repeat(63)}`, `apk 0.1.6-code07:${'a'.repeat(64)}`, `apk 0.1.6-code7:${'a'.repeat(64)};id`,
     ];
     for (const command of rejected) assert.notEqual(s.run(command).status, 0, command);
     assert.equal(s.calls(), '', 'no docker/node call for rejected commands');
@@ -106,5 +110,30 @@ test('rollback and releases only pass a validated image of this repository to th
     assert.match(calls[0], /^node scripts\/deploy\/deploy\.mjs --rollback --env .*\/secrets\/backend\.docker\.env --compose-env .*\/secrets\/compose\.env$/);
     assert.ok(calls[1].includes(`--rollback --to ${IMAGE} --env `));
     assert.match(calls[2], /^node scripts\/deploy\/deploy\.mjs --releases --compose-env .*\/secrets\/compose\.env$/);
+  } finally { s.cleanup(); }
+});
+
+// Git Bash on Windows copies instead of linking, so the link itself is only checked where the server runs.
+test('apk checks the hash, only moves forward and keeps three versions', { skip: process.platform === 'win32' }, () => {
+  const s = sandbox(), folder = join(s.dir, 'download');
+  const arg = (version, body) => `apk ${version}:${createHash('sha256').update(body).digest('hex')}`;
+  const publish = (version, body = version) => s.run(arg(version, body), body), latest = () => readlinkSync(join(folder, 'latest.apk'));
+  try {
+    writeFileSync(join(folder, 'Githot-Lens-0.1.4-code5.apk'), 'old'); writeFileSync(join(folder, 'notes.txt'), 'keep'); symlinkSync('Githot-Lens-0.1.4-code5.apk', join(folder, 'latest.apk'));
+    assert.equal(s.run('apk-current').stdout, 'commit=\napk=Githot-Lens-0.1.4-code5.apk\n');
+
+    assert.equal(s.run(arg('0.1.5-code6', 'signed'), 'changed on the way').status, 65);
+    assert.equal(publish('0.1.5-code6', 'x'.repeat(1001)).status, 65, 'too large');
+    assert.equal(publish('0.1.4-code5', 'other').status, 65, 'same versionCode, other file');
+    assert.equal(publish('0.1.3-code4').status, 65, 'older');
+    assert.deepEqual([latest(), ...readdirSync(folder).sort()], ['Githot-Lens-0.1.4-code5.apk', 'Githot-Lens-0.1.4-code5.apk', 'latest.apk', 'notes.txt'], 'a refused upload changes nothing');
+
+    const first = publish('0.1.5-code6'); assert.equal(first.status, 0, first.stderr);
+    assert.equal(latest(), 'Githot-Lens-0.1.5-code6.apk'); assert.equal(readFileSync(join(folder, 'latest.apk'), 'utf8'), '0.1.5-code6');
+    assert.equal(statSync(join(folder, latest())).mode & 0o777, 0o644, 'the web server must be able to read it');
+    assert.equal(publish('0.1.5-code6').status, 0, 'a repeated run is harmless');
+
+    for (const version of ['0.1.6-code9', '0.2.0-code10']) assert.equal(publish(version).status, 0);
+    assert.deepEqual(readdirSync(folder).sort(), ['Githot-Lens-0.1.5-code6.apk', 'Githot-Lens-0.1.6-code9.apk', 'Githot-Lens-0.2.0-code10.apk', 'latest.apk', 'notes.txt']);
   } finally { s.cleanup(); }
 });
