@@ -145,6 +145,8 @@ fetch('https://bot-api.zaloplatforms.com/bot' + process.env.ZALO_BOT_TOKEN + '/d
 | --- | --- |
 | Liên kết: id Zalo, tên hiển thị, thời điểm và phiên bản đồng ý | đến khi hủy liên kết hoặc xóa tài khoản |
 | Link kết nối dùng một lần (chỉ lưu hash có khóa), id và tên Zalo | 10 phút |
+| Số tin bot gửi mỗi ngày, không có danh tính | 100 ngày |
+| Nhóm đã dùng bot (chỉ hash) | 30 ngày |
 | Danh sách lịch vừa tạo để `HỦY`, mã hóa, không có nội dung | 1 giờ |
 | Nội dung tin nhắn và câu trả lời đang chờ gửi, mã hóa AES-256-GCM | xóa ngay khi xử lý xong, tối đa khoảng 15 phút |
 | Tin nhắn trước và một câu hỏi lại của bot, mã hóa | đến câu trả lời kế tiếp, tối đa khoảng 10 phút |
@@ -154,6 +156,15 @@ fetch('https://bot-api.zaloplatforms.com/bot' + process.env.ZALO_BOT_TOKEN + '/d
 
 - Mỗi người: 6 tin gọi AI/phút, 40 tin/ngày, 50 bản nháp chờ. Mỗi id Zalo: 40 trả lời/giờ, người chưa liên kết 5 link/giờ. Gửi nháp qua email: 40 lượt/ngày mỗi người gửi, 20 lượt/ngày mỗi người nhận.
 - Mỗi nhóm: 30 trả lời/ngày, trong đó tối đa 6 lời nhắc liên kết; mỗi người chưa liên kết 1 lời nhắc/giờ. Quá giới hạn thì bản nháp vẫn được tạo, bot chỉ không trả lời.
-- Zalo tính mỗi câu trả lời vào hạn mức tin nhắn hằng tháng của bot. Hết hạn mức thì bản nháp vẫn được tạo nhưng bot ngừng trả lời; mỗi 6 giờ và đầu tháng bot thử lại một lần. Log worker ghi `ZALO_BOT_QUOTA_PAUSED skippedReplies=...` và `ZALO_BOT_QUOTA_RESUMED`. Trong lúc đó không liên kết mới được vì người dùng không nhận được link.
+- **Hạn mức tháng.** Zalo tính mỗi tin bot gửi (gói Basic: 3.000) và không có API xem số còn lại, nên Lens tự đếm theo ngày giờ Việt Nam. Xem ở trang admin, mục **Zalo bot**. Tài liệu Zalo không nói rõ hạn mức mở lại lúc nào; Lens giả định đầu tháng.
+
+  | Đã dùng | Bot làm gì |
+  |---|---|
+  | Dưới 80% | Bình thường |
+  | Từ 80% | Bỏ câu hướng dẫn trong nhóm, giảm số trả lời mỗi giờ và số link kết nối. Log `ZALO_BOT_QUOTA_LOW` |
+  | Từ 95% | Lịch mới vào thẳng bản nháp trong Lens kèm thông báo đẩy, không hỏi lại trong Zalo; báo mỗi người một lần mỗi ngày. Vẫn trả lời `OK` cho lịch đang chờ và gửi link kết nối |
+  | Zalo trả lỗi 429 | Ngừng gửi, vẫn nhận tin và tạo bản nháp. Câu hỏi chưa gửi được chuyển thành bản nháp ngay. App báo bot tạm hết tin. Thử lại sau mỗi 6 giờ và đầu tháng; log `ZALO_BOT_QUOTA_PAUSED`, `ZALO_BOT_QUOTA_RESUMED`. Người mới chưa kết nối được |
+
+  Sau khi nâng gói: đặt `ZALO_BOT_MONTHLY_LIMIT`, `ZALO_BOT_USER_LIMIT`, `ZALO_BOT_GROUP_LIMIT` trong file env của backend và worker, khởi động lại hai service, rồi bấm **Thử gửi lại** trên trang admin nếu bot đang ngừng gửi.
 - Worker dừng quá 15 phút thì tin đang chờ bị bỏ, người dùng cần gửi lại.
 - Tin nhắn đi qua Zalo và provider AI. Cập nhật chính sách quyền riêng tư và `docs/data-inventory.md` trước khi mở cho người dùng thật.
