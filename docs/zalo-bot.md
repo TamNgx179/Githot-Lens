@@ -1,6 +1,6 @@
 # Zalo bot: cài đặt và vận hành
 
-Nhắn riêng cho bot, hoặc gọi bot trong nhóm bằng @tên-bot, để tạo lịch. Lịch rõ ngày giờ được lưu thẳng vào Google Calendar đã kết nối với Lens; phần còn lại thành bản nháp chờ duyệt. Bot không tải ảnh hay tệp. Trong nhóm, Zalo chỉ gửi cho bot tin nhắc tên bot hoặc trích lời bot.
+Nhắn riêng cho bot, hoặc gọi bot trong nhóm bằng @tên-bot, để tạo lịch. Bot gửi lại nội dung để xác nhận; người dùng trả lời `OK` thì mới lưu. Bot không tải ảnh hay tệp. Trong nhóm, Zalo chỉ gửi cho bot tin nhắc tên bot hoặc trích lời bot.
 
 **Giới hạn gói Basic của Zalo** (đọc ngày 23/12/2026): 50 người dùng mỗi bot, 3 nhóm, 3.000 tin gửi đi mỗi tháng. 50 người chỉ đủ cho nhóm thử, **không đủ để phát hành công khai**. Muốn mở rộng, cần hỏi Zalo về gói cao hơn trước.
 
@@ -50,7 +50,7 @@ fetch(`https://bot-api.zaloplatforms.com/bot${e.ZALO_BOT_TOKEN}/setWebhook`, { m
 
 Kết quả đúng là `200 true` kèm URL. Zalo tự gửi một yêu cầu thử; server trả 200 và bỏ qua.
 
-Kiểm tra bằng tài khoản thử: nhắn bot một câu bất kỳ, bấm link bot gửi trên điện thoại có Lens, xác nhận trong app, rồi gửi một câu có tên việc, ngày và giờ. Lịch phải xuất hiện trong Google Calendar, hoặc thành bản nháp nếu chưa kết nối.
+Kiểm tra bằng tài khoản thử: nhắn bot một câu bất kỳ, bấm link bot gửi trên điện thoại có Lens, xác nhận trong app, rồi gửi một câu có tên việc, ngày và giờ. Trả lời `OK`: lịch phải xuất hiện trong Google Calendar, hoặc trong Lens nếu chưa kết nối.
 
 **Bot nhận tin nhưng im lặng:** token sai. Token đúng có dạng `số:chuỗi`; `getMe` với token sai trả về `404 Not Found`.
 
@@ -98,18 +98,30 @@ Zalo chưa ghi rõ tin nhóm có những trường nào. Để tìm hiểu, đ�
 
 1. Trưởng nhóm thêm bot bằng link **Mời Bot vào nhóm** của Zalo. Tính năng nhóm đang là Beta.
 2. Mỗi người tự liên kết trong **chat riêng** với bot. Bot không bao giờ gửi link kết nối vào nhóm.
-3. Trong nhóm, gõ `@tên-bot Họp nhóm thứ Ba 9h phòng B2`. Có thể thêm `/lich` trước nội dung. Lịch vào tài khoản của người gửi. Ghi thêm email thành viên (tối đa 10) thì người dùng Lens có email đã xác minh đó nhận bản nháp riêng để tự duyệt; bot không cho nhóm biết email nào có tài khoản, và không gửi email cho AI.
+3. Trong nhóm, gõ `@tên-bot Họp nhóm thứ Ba 9h phòng B2`. Có thể thêm `/lich` trước nội dung. Lịch vào tài khoản của người gửi. Ghi thêm email thành viên (tối đa 10) thì sau khi người gửi trả lời `OK`, người dùng Lens có email đã xác minh đó nhận bản nháp riêng để tự duyệt; bot không cho nhóm biết email nào có tài khoản, và không gửi email cho AI.
 
-- `HỦY` trong nhóm chỉ xóa lịch người đó vừa tạo ở nhóm này; ngắt kết nối phải làm trong chat riêng.
+- `HỦY` trong nhóm chỉ bỏ hoặc xóa lịch của chính người đó ở nhóm này; ngắt kết nối phải làm trong chat riêng.
 - Nếu Zalo dùng id khác cho cùng một người ở nhóm và chat riêng, bot không ghép được và chỉ nhắc liên kết. Bot không đoán theo tên. Phải kiểm tra điều này với bot thật trước khi hứa có tính năng nhóm.
 - Nếu tên bot còn lẫn vào nội dung lịch, đặt `ZALO_BOT_NAME` đúng tên hiển thị trong @nhắc-tên.
 - Bot chưa đọc nội dung tin được trích dẫn.
 
-## Lưu thẳng hay để nháp
+## Xác nhận rồi mới lưu
 
-Lưu thẳng khi đủ các điều kiện: Lens đã kết nối Google Calendar, ngày giờ có trong tin nhắn, quy tắc lặp rõ, và chưa qua giờ bắt đầu. Giờ luôn hiểu là giờ Việt Nam; thiếu giờ kết thúc thì tính một tiếng. Bot chỉ báo "Đã lưu" khi Google xác nhận, và ghi lại đúng ngày giờ để người dùng soát. Trả lời `HỦY` trong một giờ sẽ xóa các lịch của tin gần nhất, trừ lịch đã bị sửa. `HỦY KẾT NỐI` ngắt Zalo khỏi Lens.
+1. Người dùng gửi lịch. Bot gửi lại đúng nội dung sẽ lưu (giờ Việt Nam; thiếu giờ kết thúc thì tính một tiếng) và hỏi "Đúng chưa?". Lúc này chưa lưu gì.
+2. Trả lời `OK` để lưu, `HỦY` để bỏ, hoặc nhắn phần cần sửa. Lịch gửi thêm được gộp vào cùng câu hỏi, tối đa 10; `OK` áp dụng cho mọi lịch đang hiện.
+3. Sau `OK`:
 
-Lịch trên máy (không phải Google) chỉ app mới ghi được, nên vẫn là bản nháp.
+| Trường hợp | Kết quả |
+|---|---|
+| Đã kết nối Google Calendar | Lưu thẳng. Bot chỉ báo "Đã lưu" khi Google xác nhận. `HỦY` trong một giờ sẽ xóa, trừ lịch đã bị sửa |
+| Chưa kết nối Google Calendar | Lens tự lưu vào lịch máy ở lần mở app kế tiếp, nếu người dùng đã chọn lịch máy và cấp quyền. Nếu chưa thì là bản nháp |
+| Google Calendar mất kết nối, hết lượt hoặc từ chối | Bản nháp trong Lens |
+| Thiếu giờ hoặc quy tắc lặp chưa rõ | Bản nháp trong Lens |
+| Không trả lời trong 30 phút | Bản nháp trong Lens, có thông báo đẩy |
+
+Server không ghi được lịch máy; chỉ app đang mở mới ghi được. Mỗi lịch dùng tối thiểu hai tin trả lời của bot trong hạn mức tháng. Bot chưa cảnh báo trùng lịch.
+
+`HỦY KẾT NỐI` ngắt Zalo khỏi Lens.
 
 ## 6. Tắt hoặc đổi token
 
