@@ -10,6 +10,8 @@
 #   logout                    docker logout ghcr.io
 #   rollback [<image>]        back to the release before the active one, or to a catalog image of this repo
 #   releases                  prints the release catalog (image references only)
+#   apk-current               prints the deployed commit and the APK the download link serves
+#   apk <version>-code<n>:<sha256>   stdin: signed APK; checks the hash, then switches the download link
 set -euo pipefail
 umask 077
 
@@ -17,6 +19,11 @@ ROOT=${LENS_ROOT:-/srv/githot-lens}
 REPO=$ROOT/app/repo
 SECRETS=$ROOT/secrets
 OWNER=${LENS_IMAGE_OWNER:-tamngx179}
+# Public folder served as /download; must be writable by this user.
+DOWNLOAD=${LENS_DOWNLOAD_DIR:-/srv/githot-lens-download}
+APK_NAME='^Githot-Lens-[0-9]+\.[0-9]+\.[0-9]+-code([1-9][0-9]{0,8})\.apk$'
+APK_MAX_BYTES=${LENS_APK_MAX_BYTES:-300000000}
+APK_KEEP=3
 export DOCKER_HOST=${DOCKER_HOST:-unix:///run/user/$(id -u)/docker.sock}
 
 read -r -a argv <<< "${SSH_ORIGINAL_COMMAND:-}"
@@ -66,12 +73,43 @@ case "$verb" in
     cd "$REPO"
     exec node scripts/deploy/deploy.mjs --releases --compose-env "$SECRETS/compose.env"
     ;;
+  apk-current)
+    [ -z "$arg" ] || { echo "ci-deploy: apk-current takes no argument" >&2; exit 64; }
+    echo "commit=$(cat "$REPO/.lens-commit" 2>/dev/null || true)"
+    echo "apk=$(readlink "$DOWNLOAD/latest.apk" 2>/dev/null || true)"
+    ;;
+  apk)
+    [[ "$arg" =~ ^([0-9]+\.[0-9]+\.[0-9]+-code([1-9][0-9]{0,8})):([0-9a-f]{64})$ ]] || { echo "ci-deploy: expected <version>-code<n>:<sha256>" >&2; exit 64; }
+    file=Githot-Lens-${BASH_REMATCH[1]}.apk code=${BASH_REMATCH[2]} sum=${BASH_REMATCH[3]}
+    [ -w "$DOWNLOAD" ] || { echo "ci-deploy: $DOWNLOAD is not writable" >&2; exit 73; }
+    current=$(readlink "$DOWNLOAD/latest.apk" 2>/dev/null || true)
+    if [[ "$current" =~ $APK_NAME ]] && [ "$code" -le "${BASH_REMATCH[1]}" ]; then
+      # Android refuses downgrades, and one versionCode must always mean one file.
+      if [ "$file" = "$current" ] && echo "$sum  $DOWNLOAD/$file" | sha256sum -c --status -; then echo "ci-deploy: $file is already published"; exit 0; fi
+      echo "ci-deploy: versionCode $code is not newer than $current" >&2; exit 65
+    fi
+    incoming=$DOWNLOAD/.incoming.apk
+    trap 'rm -f "$incoming" "$DOWNLOAD/.latest.new"' EXIT
+    head -c "$((APK_MAX_BYTES + 1))" > "$incoming"
+    [ "$(stat -c %s "$incoming")" -le "$APK_MAX_BYTES" ] || { echo "ci-deploy: APK is too large" >&2; exit 65; }
+    echo "$sum  $incoming" | sha256sum -c --status - || { echo "ci-deploy: APK hash does not match" >&2; exit 65; }
+    chmod 644 "$incoming"
+    mv -f "$incoming" "$DOWNLOAD/$file"
+    # Replaced in one step: a download never sees a missing or half-written file.
+    ln -sfn "$file" "$DOWNLOAD/.latest.new"
+    mv -Tf "$DOWNLOAD/.latest.new" "$DOWNLOAD/latest.apk"
+    echo "ci-deploy: download link now serves $file"
+    # Older files stay for going back by hand; unrelated files are never touched.
+    for old in "$DOWNLOAD"/Githot-Lens-*.apk; do
+      if [[ "${old##*/}" =~ $APK_NAME ]]; then echo "${BASH_REMATCH[1]} $old"; fi
+    done | sort -rn | tail -n "+$((APK_KEEP + 1))" | cut -d' ' -f2- | while IFS= read -r old; do rm -f -- "$old"; done
+    ;;
   logout)
     docker logout ghcr.io >/dev/null 2>&1 || true
     echo "ci-deploy: registry logout"
     ;;
   *)
-    echo "ci-deploy: verbs are repo|login|deploy|logout|rollback|releases" >&2
+    echo "ci-deploy: verbs are repo|login|deploy|logout|rollback|releases|apk-current|apk" >&2
     exit 64
     ;;
 esac
