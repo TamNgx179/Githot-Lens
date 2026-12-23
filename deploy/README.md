@@ -123,7 +123,7 @@ Bật một lần:
    | Secret | `LENS_UPLOAD_KEYSTORE_BASE64` | File khóa upload mã hóa base64 |
    | Secret | `LENS_UPLOAD_STORE_PASSWORD`, `LENS_UPLOAD_KEY_ALIAS`, `LENS_UPLOAD_KEY_PASSWORD` | Như cấu hình build trên máy |
    | Secret | `GOOGLE_SERVICES_JSON` | Toàn bộ nội dung `google-services.json` |
-   | Variable | `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` | Web client ID (công khai) |
+   | Secret hoặc variable | `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` | Web client ID (công khai) |
 
 4. Environment `production`: thêm variable `LENS_APK_RELEASE` = `true`. Chưa có biến này thì workflow không làm gì.
 

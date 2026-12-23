@@ -101,7 +101,7 @@ jobs:
         env:
           KEYSTORE: ${{ secrets.LENS_UPLOAD_KEYSTORE_BASE64 }}
           FIREBASE: ${{ secrets.GOOGLE_SERVICES_JSON }}
-          WEB_CLIENT: ${{ vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID }}
+          WEB_CLIENT: ${{ secrets.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID }}
         run: |
           [ -n "$KEYSTORE" ] && [ -n "$FIREBASE" ] && [ -n "$WEB_CLIENT" ] || { echo "Environment android-release còn thiếu giá trị"; exit 1; }
           umask 077
@@ -118,7 +118,7 @@ jobs:
         env:
           NODE_ENV: production
           EXPO_PUBLIC_API_URL: https://api.lens.githot.io.vn
-          EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || 'ci-check' }}
+          EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || 'ci-check' }}
           LENS_UPLOAD_STORE_FILE: ${{ runner.temp }}/upload.keystore
           LENS_UPLOAD_STORE_PASSWORD: ${{ secrets.LENS_UPLOAD_STORE_PASSWORD || env.LENS_UPLOAD_STORE_PASSWORD }}
           LENS_UPLOAD_KEY_ALIAS: ${{ secrets.LENS_UPLOAD_KEY_ALIAS || env.LENS_UPLOAD_KEY_ALIAS }}
