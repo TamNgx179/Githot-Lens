@@ -52,6 +52,9 @@ it('explains how to connect without any code', async () => {
   await press('Open Zalo'); expect(open).toHaveBeenCalledWith('https://zalo.me/1');
   open.mockRejectedValueOnce(new Error('none')); await press('Open Zalo'); expect(await screen.findByText(/Could not open Zalo/)).toBeTruthy();
 });
+it.each([[unlinked, /cannot send the connection link/], [linked, /You can still send schedules/]])('says when the bot cannot answer', async (state, text) => {
+  api.status.mockResolvedValue({ ...state, repliesPaused: true }); await render(wrap(<ZaloConnection />)); await fireEvent.press(await screen.findByRole('button', { name: /^Zalo/ })); expect(screen.getByText(text)).toBeTruthy();
+});
 let tickets = 0; const opened = () => offerZaloLink('githotlens://zalo-link?t=' + String(++tickets).padStart(32, '0'));
 it('connects only after confirming both accounts and refreshes an open Profile', async () => {
   api.status.mockResolvedValue(unlinked); await render(wrap(<><ZaloConnection /><ZaloLinkPrompt /></>)); await screen.findByRole('button', { name: 'Zalo, Not connected' });

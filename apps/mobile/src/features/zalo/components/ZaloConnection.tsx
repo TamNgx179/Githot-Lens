@@ -55,6 +55,7 @@ function Connection() {
           <Text>{t("The bot's replies in a group are visible to everyone in it.", 'Mọi người trong nhóm đều thấy câu trả lời của bot trong nhóm đó.')}</Text>
           <Text>{t('Lens cannot read your other Zalo chats.', 'Lens không đọc được các cuộc trò chuyện Zalo khác.')}</Text>
         </>}
+      {!confirming && status.repliesPaused && <Text accessibilityRole="alert" style={{ fontWeight: '600' }}>{link ? t('The bot has used up its Zalo messages for now and cannot answer. You can still send schedules; they wait in Calendar.', 'Bot tạm hết lượt tin nhắn Zalo nên chưa trả lời được. Bạn vẫn gửi lịch được, lịch sẽ chờ trong mục Lịch.') : t('The bot has used up its Zalo messages for now, so it cannot send the connection link. Try again later.', 'Bot tạm hết lượt tin nhắn Zalo nên chưa gửi được link kết nối. Hãy thử lại sau.')}</Text>}
       {confirming && waiting > 0 && <Text style={{ fontWeight: '600' }}>{t(`Waiting drafts: ${waiting}`, `Bản nháp đang chờ: ${waiting}`)}</Text>}
       {(zalo.failed || openFailed) && <Text accessibilityRole="alert" style={{ color: colors.error }}>{openFailed ? t('Could not open Zalo. Open it yourself and find the bot.', 'Không mở được Zalo. Hãy tự mở Zalo và tìm bot.')
         : t('That did not work. Check your connection and try again.', 'Chưa thực hiện được. Kiểm tra kết nối rồi thử lại.')}</Text>}

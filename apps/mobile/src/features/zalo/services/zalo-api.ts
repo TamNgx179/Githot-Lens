@@ -5,7 +5,7 @@ import { validCalendarDate } from '../../calendar/model/calendar-options';
 import { knownWarnings, type DraftReviewNotes } from '../../calendar/model/draft-review';
 import { createHttpClient } from '../../../shared/api/http-client';
 
-export type ZaloStatus = { available: boolean; botUrl: string | null; link: { displayName: string | null } | null; pendingDrafts: number };
+export type ZaloStatus = { available: boolean; botUrl: string | null; link: { displayName: string | null } | null; pendingDrafts: number; /** The bot cannot answer this month; schedules still arrive as drafts. */ repliesPaused?: true };
 export type ZaloDraft = { id: string; expiresAt: number; draft: CalendarDraft; notes?: DraftReviewNotes; sharedBy?: string; /** The person already said OK in Zalo; only this phone can save it. */ approved?: true };
 const unavailable: ZaloStatus = { available: false, botUrl: null, link: null, pendingDrafts: 0 };
 const invalid = (): never => { throw new AuthFailure(502, 'ZALO_RESPONSE_INVALID'); };
@@ -20,7 +20,7 @@ export function parseStatus(value: unknown): ZaloStatus {
   if (!object(value) || typeof value.available !== 'boolean') return invalid();
   if (!value.available) return unavailable;
   return { available: true, botUrl: secureBotUrl(value.botUrl), link: object(value.link) ? { displayName: plain(value.link.displayName, 80) || null } : null,
-    pendingDrafts: Number.isInteger(value.pendingDrafts) && value.pendingDrafts > 0 ? Math.min(value.pendingDrafts, 50) : 0 };
+    pendingDrafts: Number.isInteger(value.pendingDrafts) && value.pendingDrafts > 0 ? Math.min(value.pendingDrafts, 50) : 0, ...(value.repliesPaused === true ? { repliesPaused: true as const } : {}) };
 }
 const PLACEHOLDER = '00000000-0000-4000-8000-000000000000';
 /** One malformed item is skipped; it must not hide the others. */
