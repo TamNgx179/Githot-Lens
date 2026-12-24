@@ -49,8 +49,9 @@ it('explains how to connect without any code', async () => {
   api.status.mockResolvedValue(unlinked); const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
   await render(wrap(<ZaloConnection />)); await fireEvent.press(await screen.findByRole('button', { name: 'Zalo, Not connected' }));
   expect(screen.getByText(/Send the Lens bot any message/)).toBeTruthy(); expect(screen.getByText(/privately or by mentioning it in a group, are processed by Zalo, the Lens server and the AI provider/)).toBeTruthy(); expect(screen.getByText(/visible to everyone/)).toBeTruthy(); expect(screen.queryByText(/code/i)).toBeNull();
-  await press('Open Zalo'); expect(open).toHaveBeenCalledWith('https://zalo.me/1');
-  open.mockRejectedValueOnce(new Error('none')); await press('Open Zalo'); expect(await screen.findByText(/Could not open Zalo/)).toBeTruthy();
+  await press('Open Zalo'); expect(open.mock.calls).toEqual([['zalo://zaloapp.com/qr/link/1']]);
+  open.mockClear(); open.mockRejectedValueOnce(new Error('no app')); await press('Open Zalo'); await waitFor(() => expect(open.mock.calls).toEqual([['zalo://zaloapp.com/qr/link/1'], ['https://zalo.me/1']])); expect(screen.queryByText(/Could not open Zalo/)).toBeNull();
+  open.mockRejectedValue(new Error('none')); await press('Open Zalo'); expect(await screen.findByText(/Could not open Zalo/)).toBeTruthy();
 });
 it.each([[unlinked, /cannot send the connection link/], [linked, /You can still send schedules/]])('says when the bot cannot answer', async (state, text) => {
   api.status.mockResolvedValue({ ...state, repliesPaused: true }); await render(wrap(<ZaloConnection />)); await fireEvent.press(await screen.findByRole('button', { name: /^Zalo/ })); expect(screen.getByText(text)).toBeTruthy();

@@ -8,6 +8,7 @@ import { surfaceDepth } from '../../../shared/components/surface-depth';
 import { usePreferences } from '../../../shared/preferences/PreferencesProvider';
 import { useAuth } from '../../auth/context/AuthProvider';
 import { useZaloConnection } from '../hooks/useZalo';
+import { openZaloBot } from '../services/zalo-api';
 
 export function ZaloConnection() {
   const { manager, user } = useAuth();
@@ -32,7 +33,7 @@ function Connection() {
     <Button mode="contained" contentStyle={button} onPress={close}>{t('Done', 'Xong')}</Button>
   </> : <>
     <Button disabled={zalo.busy} contentStyle={button} onPress={close}>{t('Close', 'Đóng')}</Button>
-    {botUrl && <Button mode="contained" contentStyle={button} onPress={() => { setOpenFailed(false); void Linking.openURL(botUrl).catch(() => setOpenFailed(true)); }}>{t('Open Zalo', 'Mở Zalo')}</Button>}
+    {botUrl && <Button mode="contained" contentStyle={button} onPress={() => { setOpenFailed(false); void openZaloBot(botUrl, url => Linking.openURL(url)).catch(() => setOpenFailed(true)); }}>{t('Open Zalo', 'Mở Zalo')}</Button>}
   </>;
   return <>
     <Text variant="titleSmall" style={{ paddingHorizontal: 4, marginTop: 4, letterSpacing: .7, fontSize: 12 }}>{t('CONNECTIONS', 'KẾT NỐI')}</Text>

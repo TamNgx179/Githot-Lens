@@ -1,5 +1,5 @@
 import { offerZaloLink, zaloLinkInbox } from '../services/zalo-link-inbox';
-import { parseDrafts, parseStatus, secureBotUrl, zaloReview, createZaloApi } from '../services/zalo-api';
+import { parseDrafts, parseStatus, secureBotUrl, zaloAppUrl, zaloReview, createZaloApi } from '../services/zalo-api';
 import { DraftLedger } from '../services/draft-ledger';
 const now = Date.parse('2026-12-23T00:00:00Z'), later = '2026-12-30T00:00:00Z', id = 'ec178889-53c2-4d51-b2e1-38a5a5556789';
 const draft = { title: 'Họp', date: '2026-12-28', start: '09:00', end: '10:00' }; // Monday
@@ -12,6 +12,10 @@ it('accepts only a secure bot link and sanitizes the linked name', () => {
   for (const url of ['http://zalo.me/1', 'zalo://x', 'javascript:alert(1)', 'https://u:p@zalo.me', 5]) expect(secureBotUrl(url)).toBeNull();
   expect(parseStatus({ available: true, botUrl: 'http://x', link: { displayName: ' An\n\u202e ' }, pendingDrafts: -4 })).toEqual({ available: true, botUrl: null, link: { displayName: 'An' }, pendingDrafts: 0 });
   expect(parseStatus({ available: false, link: { displayName: 'An' } }).link).toBeNull(); expect(() => parseStatus({})).toThrow();
+});
+it('opens the Zalo app only for a numeric zalo.me bot link', () => {
+  for (const url of ['https://zalo.me/4494201221750258763', 'https://zalo.me/4494201221750258763?src=qr']) expect(zaloAppUrl(url)).toBe('zalo://zaloapp.com/qr/link/4494201221750258763');
+  for (const url of ['https://zalo.me/', 'https://zalo.me/g/abc', 'https://zalo.me.evil.com/1', 'https://example.com/1', 'https://zalo.me/1/../x']) expect(zaloAppUrl(url)).toBeNull();
 });
 it('takes each link that opens the app once and ignores everything else', () => {
   const link = 'githotlens://zalo-link?t=' + 'a1'.repeat(16);

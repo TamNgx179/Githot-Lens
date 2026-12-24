@@ -16,6 +16,17 @@ export function secureBotUrl(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > 500) return null;
   try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password ? value : null; } catch { return null; }
 }
+/** Android gives zalo.me links to the browser. This is the address Zalo's own web page uses to open its app. */
+export function zaloAppUrl(botUrl: string): string | null {
+  const id = /^https:\/\/zalo\.me\/(\d{1,30})\/?(?:\?[^#]*)?$/.exec(botUrl)?.[1];
+  return id ? `zalo://zaloapp.com/qr/link/${id}` : null;
+}
+/** Opens the bot in the Zalo app; without the app, its web page offers to install it. */
+export async function openZaloBot(botUrl: string, open: (url: string) => Promise<unknown>): Promise<void> {
+  const app = zaloAppUrl(botUrl);
+  if (app) try { await open(app); return; } catch { /* Zalo is not installed. */ }
+  await open(botUrl);
+}
 export function parseStatus(value: unknown): ZaloStatus {
   if (!object(value) || typeof value.available !== 'boolean') return invalid();
   if (!value.available) return unavailable;
