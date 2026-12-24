@@ -16,7 +16,8 @@ import { PlatformAdminModule } from './features/platform-admin/platform-admin.mo
 import { FeatureFlagsModule } from './features/feature-flags/feature-flags.module.js';
 import { ReportsModule } from './features/reports/reports.module.js';
 import { FeatureIntegrationModule } from './feature-integration.module.js';
+import { AppReleaseModule } from './features/app-release/app-release.module.js';
 import { ZaloBotModule } from './features/zalo-bot/zalo-bot.module.js';
-@Module({ imports: [ConfigurationModule, DatabaseModule, AuthModule, UsersModule, RbacModule, HealthModule, PlatformAdminModule, FeatureFlagsModule,
+@Module({ imports: [ConfigurationModule, DatabaseModule, AuthModule, UsersModule, RbacModule, HealthModule, AppReleaseModule, PlatformAdminModule, FeatureFlagsModule,
   NotificationsModule, JobReadyPushModule, ReportsModule, CalendarModule, DocumentJobsModule, CloudJobsModule, RagModule, FeatureIntegrationModule.register(), ZaloBotModule], providers: [AuthIndexesService] })
 export class AppModule {}
