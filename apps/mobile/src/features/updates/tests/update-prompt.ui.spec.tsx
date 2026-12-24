@@ -35,8 +35,12 @@ it('a required update has no way around it, even after Later', async () => {
   check.mockResolvedValue({ ...update, required: true }); get.mockResolvedValue(snoozeValue(update as never)); await show();
   expect(screen.getByText('Update to continue')).toBeTruthy(); expect(screen.queryByRole('button', { name: 'Later' })).toBeNull();
 });
-it('shows nothing when current or offline, and tries again when the app returns', async () => {
-  check.mockResolvedValue(null); await show(); expect(screen.queryByText(/version/i)).toBeNull();
+it('does not ask the server again for hours once it has answered', async () => {
+  check.mockResolvedValue(null); await show(); await act(async () => { resume('active'); }); expect(check).toHaveBeenCalledTimes(1);
+  const now = Date.now(); jest.spyOn(Date, 'now').mockReturnValue(now + 6 * 3_600_000 + 1); await act(async () => { resume('active'); }); expect(check).toHaveBeenCalledTimes(2);
+});
+it('shows nothing when offline, and tries again when the app returns', async () => {
+  check.mockResolvedValue(undefined); await show(); expect(screen.queryByText(/version/i)).toBeNull();
   check.mockResolvedValue(update); await act(async () => { resume('active'); }); await waitFor(() => expect(screen.getByText('New version available')).toBeTruthy());
   await press('Later'); await act(async () => { resume('active'); }); expect(check).toHaveBeenCalledTimes(2);
 });

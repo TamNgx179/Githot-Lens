@@ -13,10 +13,10 @@ export function parseUpdate(value: unknown, installed: number = ANDROID_BUILD.ve
   return { versionName, versionCode: versionCode as number, required: Number.isSafeInteger(minVersionCode) && installed < (minVersionCode as number) };
 }
 
-/** Any failure means "nothing to say": an update notice must never keep someone out of the app. */
-export async function checkUpdate(baseUrl = process.env.EXPO_PUBLIC_API_URL): Promise<AppUpdate | null> {
+/** null: up to date. undefined: could not ask. Neither may keep someone out of the app. */
+export async function checkUpdate(baseUrl = process.env.EXPO_PUBLIC_API_URL): Promise<AppUpdate | null | undefined> {
   if (!baseUrl) return null;
-  try { return parseUpdate(await createHttpClient(baseUrl, (_, code) => new Error(code), 'UPDATE_UNAVAILABLE')('app-release/android', 'GET')); } catch { return null; }
+  try { return parseUpdate(await createHttpClient(baseUrl, (_, code) => new Error(code), 'UPDATE_UNAVAILABLE')('app-release/android', 'GET')); } catch { return undefined; }
 }
 
 /** "Later" is kept per version and day, so a newer release is announced right away. */

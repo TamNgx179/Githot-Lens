@@ -23,8 +23,8 @@ describe('update check', () => {
     expect(await checkUpdate('https://api.example.test')).toMatchObject({ versionName: '0.2.0' });
     const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://api.example.test/v1/app-release/android'); expect(init.credentials).toBe('omit'); expect(init.headers).not.toHaveProperty('Authorization');
-    global.fetch = jest.fn(async () => { throw new Error('offline'); }) as never; expect(await checkUpdate('https://api.example.test')).toBeNull();
-    global.fetch = jest.fn(async () => new Response('{}', { status: 404 })) as never; expect(await checkUpdate('https://api.example.test')).toBeNull();
+    global.fetch = jest.fn(async () => { throw new Error('offline'); }) as never; expect(await checkUpdate('https://api.example.test')).toBeUndefined();
+    global.fetch = jest.fn(async () => new Response('{}', { status: 404 })) as never; expect(await checkUpdate('https://api.example.test')).toBeUndefined();
     expect(await checkUpdate('')).toBeNull();
   });
   it('snoozes one version for one day', () => {

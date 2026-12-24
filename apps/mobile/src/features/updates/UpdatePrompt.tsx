@@ -21,8 +21,9 @@ export function UpdatePrompt() {
       running.current = true;
       try {
         const found = await checkUpdate();
+        // An answer lasts for hours, so opening Lens often does not load the server.
+        if (found !== undefined) checkedAt.current = Date.now();
         if (!found) return;
-        checkedAt.current = Date.now();
         const later = !found.required && await SecureStore.getItemAsync(SNOOZE_KEY).catch(() => null) === snoozeValue(found);
         if (alive && !later) setUpdate(found);
       } finally { running.current = false; }
