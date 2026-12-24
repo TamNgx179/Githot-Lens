@@ -107,16 +107,21 @@ Chat, hỏi đáp tài liệu, lịch từ tài liệu, thông báo đẩy và b
 
 ## 4. Kiến trúc
 
-![Kiến trúc Githot Lens: app Android, bot Zalo và trang quản trị gọi NestJS API; worker xử lý việc nền; MongoDB, Redis, AI và các dịch vụ ngoài](docs/images/system-architecture.png)
+![Kiến trúc Githot Lens theo tầng: người dùng, proxy HTTPS, API, MongoDB và Redis, worker, AI, dịch vụ ngoài](docs/images/system-architecture.png)
 
 | Thành phần | Vai trò |
 | --- | --- |
 | **App Android** | Giao diện, OCR/PDF trên máy, SQLite, lịch máy, nhắc lịch |
+| **Proxy HTTPS** | Mã hóa TLS, chuyển yêu cầu và webhook tới API |
 | **API** | NestJS theo module: xác thực, chat, tài liệu, lịch, thông báo, quản trị |
 | **Worker** | Process riêng: đồng bộ lịch, xử lý tài liệu, bot Zalo, gửi thông báo, dọn dữ liệu |
 | **MongoDB** | Dữ liệu server và các việc đang chờ (outbox) |
-| **Redis** | Hàng đợi BullMQ, bộ đếm hạn mức, khóa để chỉ một worker chạy |
-| **AiGateway** | Cửa duy nhất gọi AI: chọn provider, kiểm hạn mức, timeout |
+| **Redis** | Hàng đợi BullMQ, rate limit cho AI và Google Calendar, khóa để chỉ một worker chạy |
+| **AI Agent** | Hiểu yêu cầu, hỏi lại khi thiếu ngày giờ, soạn bản nháp lịch; không tự ghi lịch |
+| **RAG** | Lập chỉ mục tài liệu, tìm đoạn nguồn để trả lời kèm trích dẫn |
+| **AiGateway** | Chọn mô hình trả lời, kiểm hạn mức, timeout, thử lại |
+
+Chat đi thẳng từ API tới AI. Việc lâu đi qua hàng đợi Redis để worker xử lý; tin nhắn Zalo chờ trong MongoDB. AI chạy trong API và worker, không phải server riêng.
 
 Google Calendar đi qua API và worker; lịch máy do Android ghi trực tiếp. Hai nguồn không tự sao chép qua lại.
 

@@ -8,7 +8,7 @@
 
 [SVG kiến trúc hệ thống](images/system-architecture.svg) | [Nguồn logo và đối chiếu source](images/README.md)
 
-Sơ đồ đi từ trái sang phải: người dùng (app, Zalo, trang quản trị) → cổng HTTPS → API/worker → module AI → dịch vụ ngoài; hàng dưới là phát hành, dữ liệu và trang công khai. Tin nhắn Zalo vào API qua webhook; worker xử lý rồi trả lời qua Zalo Bot API. Module AI/RAG là code chạy trong API/worker, không phải hai container riêng. Một đường nối vào vùng dữ liệu/dịch vụ biểu thị quan hệ với cả nhóm; chi tiết giao tiếp nằm trong sequence tương ứng.
+Sơ đồ đọc từ trên xuống: người dùng (app, Zalo, trang quản trị) → proxy HTTPS → API → MongoDB/Redis → worker và AI → dịch vụ ngoài. Tin nhắn Zalo vào API qua webhook, chờ trong MongoDB; worker xử lý rồi trả lời qua Zalo Bot API. Redis giữ rate limit cho AI và Google Calendar; giới hạn đăng nhập và số câu chat mỗi phút nằm trong bộ nhớ của API. Module AI/RAG là code chạy trong API/worker, không phải hai container riêng. Một đường nối vào vùng dữ liệu/dịch vụ biểu thị quan hệ với cả nhóm; chi tiết giao tiếp nằm trong sequence tương ứng.
 
 | Thành phần | Trách nhiệm | Source chính |
 | --- | --- | --- |
