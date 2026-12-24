@@ -1,82 +1,419 @@
 <div align="center">
 
+<img src="deploy/site/icon.png" width="96" alt="Biểu tượng Githot Lens" />
+
 # Githot Lens
 
 **Đọc tài liệu, hỏi AI và biến thông tin thành lịch hẹn.**
 
-[![Verify](https://github.com/TamNgx179/Githot-Lens/actions/workflows/verify.yml/badge.svg)](https://github.com/TamNgx179/Githot-Lens/actions/workflows/verify.yml)
-[![Deploy](https://github.com/TamNgx179/Githot-Lens/actions/workflows/deploy.yml/badge.svg)](https://github.com/TamNgx179/Githot-Lens/actions/workflows/deploy.yml)
-![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
-![React Native](https://img.shields.io/badge/React_Native-20232A?logo=react&logoColor=61DAFB)
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
-![NestJS](https://img.shields.io/badge/NestJS-E0234E?logo=nestjs&logoColor=white)
+**[Tải APK](https://lens.githot.io.vn/download)** · [Trang giới thiệu](https://lens.githot.io.vn) · [Quyền riêng tư](https://lens.githot.io.vn/privacy) · [Điều khoản](https://lens.githot.io.vn/terms)
 
-[Tính năng](#tính-năng-chính) | [Kiến trúc](#kiến-trúc) | [Chạy local](#chạy-local) | [Tài liệu](docs/README.md)
+**Mobile**<br/>
+![Android](https://img.shields.io/badge/Android_7.0+-3DDC84?logo=android&logoColor=white)
+![React Native](https://img.shields.io/badge/React_Native_0.86-20232A?logo=react&logoColor=61DAFB)
+![Expo](https://img.shields.io/badge/Expo_SDK_57-000020?logo=expo&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
+![Material Design](https://img.shields.io/badge/React_Native_Paper-757575?logo=materialdesign&logoColor=white)
+![Lottie](https://img.shields.io/badge/Lottie-00B8A9?logo=lottiefiles&logoColor=white)
+
+**Backend**<br/>
+![TypeScript](https://img.shields.io/badge/TypeScript_5.9-3178C6?logo=typescript&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js_22-5FA04E?logo=nodedotjs&logoColor=white)
+![NestJS](https://img.shields.io/badge/NestJS_12-E0234E?logo=nestjs&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB_7-47A248?logo=mongodb&logoColor=white)
+![Mongoose](https://img.shields.io/badge/Mongoose_9-880000?logo=mongoose&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis_7.4-FF4438?logo=redis&logoColor=white)
+![BullMQ](https://img.shields.io/badge/BullMQ_6-B31B1B)
+![JWT](https://img.shields.io/badge/JWT-000000?logo=jsonwebtokens&logoColor=white)
+
+**AI và dịch vụ ngoài**<br/>
+![Codex](https://img.shields.io/badge/OpenAI_Codex-412991)
+![Gemini](https://img.shields.io/badge/Google_Gemini-8E75B2?logo=googlegemini&logoColor=white)
+![ML Kit](https://img.shields.io/badge/ML_Kit_OCR-4285F4?logo=google&logoColor=white)
+![Google Calendar](https://img.shields.io/badge/Google_Calendar-4285F4?logo=googlecalendar&logoColor=white)
+![Firebase](https://img.shields.io/badge/Firebase_FCM-DD2C00?logo=firebase&logoColor=white)
+![Zalo](https://img.shields.io/badge/Zalo_Bot-0068FF?logo=zalo&logoColor=white)
+![Resend](https://img.shields.io/badge/Resend_SMTP-000000?logo=resend&logoColor=white)
+
+**Admin, kiểm thử và triển khai**<br/>
+![React](https://img.shields.io/badge/React_19-20232A?logo=react&logoColor=61DAFB)
+![Vite](https://img.shields.io/badge/Vite_8-646CFF?logo=vite&logoColor=white)
+![Jest](https://img.shields.io/badge/Jest_30-C21325?logo=jest&logoColor=white)
+![Vitest](https://img.shields.io/badge/Vitest_5-6E9F18?logo=vitest&logoColor=white)
+![Testing Library](https://img.shields.io/badge/Testing_Library-E33332?logo=testinglibrary&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
+![Caddy](https://img.shields.io/badge/Caddy_2-1F88C0?logo=caddy&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?logo=githubactions&logoColor=white)
 
 </div>
 
-Lens là ứng dụng trợ lý AI dành cho Android. Người dùng đưa ảnh, PDF hoặc văn bản vào app, kiểm tra nội dung đã trích xuất, hỏi đáp theo tài liệu và nhờ AI đề xuất lịch. Trước khi lưu vào Google Calendar hoặc lịch trên máy, người dùng chọn nguồn và xác nhận ngày giờ.
+## Mục lục
 
-## Tính năng chính
+1. [Giới thiệu](#1-giới-thiệu)
+2. [Tải và cài ứng dụng](#2-tải-và-cài-ứng-dụng)
+3. [Tính năng](#3-tính-năng)
+4. [Kiến trúc](#4-kiến-trúc)
+5. [Các luồng chính](#5-các-luồng-chính)
+6. [Công nghệ](#6-công-nghệ)
+7. [Cấu trúc source](#7-cấu-trúc-source)
+8. [API](#8-api)
+9. [Giới hạn và rate limit](#9-giới-hạn-và-rate-limit)
+10. [Chạy trên máy](#10-chạy-trên-máy)
+11. [Triển khai và phát hành](#11-triển-khai-và-phát-hành)
 
-| Tính năng | Trải nghiệm trong app |
+## 1. Giới thiệu
+
+Githot Lens là trợ lý AI trên Android. Người dùng đưa ảnh, PDF hoặc văn bản vào app, kiểm tra nội dung đã đọc được, hỏi đáp theo tài liệu và nhờ AI đề xuất lịch. Lịch cũng có thể tạo bằng cách nhắn cho bot Zalo.
+
+AI chỉ đề xuất. Lịch được lưu vào Google Calendar hoặc lịch trên máy sau khi người dùng xác nhận.
+
+## 2. Tải và cài ứng dụng
+
+| Liên kết | Địa chỉ |
 | --- | --- |
-| **Trò chuyện với AI** | Gửi và nhận tin nhắn, đính kèm tệp, chọn tài liệu có sẵn, quản lý hội thoại và project. |
-| **Đọc tài liệu trên máy** | Nhập ảnh/PDF/văn bản, OCR, kiểm tra từng trang và tiếp tục tác vụ bị gián đoạn. |
-| **Hỏi đáp theo tài liệu** | Chuẩn bị các trang đã chọn, lập chỉ mục và xem trích dẫn để mở lại trang nguồn. |
-| **Tài liệu thành lịch** | AI trích đề xuất từ nội dung; màn review cho kiểm tra, sửa và xác nhận trước khi lưu. |
-| **Google Calendar và lịch máy** | Kết nối nguồn, tạo/sửa/xóa, lịch lặp được hỗ trợ, tìm trong ngày và cảnh báo chồng giờ. |
-| **Nhắc lịch và thông báo** | Nhắc lịch Android, thông báo hoàn tất tác vụ, chuông đếm chưa đọc và inbox có trạng thái đọc. |
-| **Xuất dữ liệu** | Xuất lịch ra CSV UTF-8 để mở bằng Excel hoặc nhập vào Google Sheets. |
-| **Tài khoản và tùy chọn** | Email/Google sign-in, hồ sơ, quản lý phiên, xóa tài khoản, tiếng Việt/English, sáng/tối và múi giờ. |
+| **Tải APK mới nhất** | <https://lens.githot.io.vn/download> |
+| Trang giới thiệu | <https://lens.githot.io.vn> |
+| Phiên bản đang phát hành (JSON) | <https://api.lens.githot.io.vn/v1/app-release/android> |
+| Quyền riêng tư | <https://lens.githot.io.vn/privacy> |
+| Điều khoản sử dụng | <https://lens.githot.io.vn/terms> |
+| Yêu cầu xóa tài khoản | <https://lens.githot.io.vn/account-deletion> |
 
-Khi mất mạng hoặc chưa rõ kết quả ghi lịch, Lens giữ định danh yêu cầu để kiểm tra lại. Các bản sao đã lưu thành công không bị tạo lại khi phục hồi một lần lưu vào nhiều lịch. Nội dung trên máy chỉ được gửi lên luồng cloud tương ứng khi người dùng thực hiện bước gửi/xác nhận.
+**Yêu cầu:** Android 7.0 trở lên, khoảng 150 MB để tải.
 
-## Kiến trúc
+1. Mở link tải APK trên điện thoại.
+2. Mở file vừa tải. Nếu Android hỏi, cho phép trình duyệt cài ứng dụng.
+3. Đăng nhập bằng Google hoặc email.
 
-![Kiến trúc Githot Lens: Android và admin, NestJS API và worker, MongoDB/Redis, dữ liệu trên máy và dịch vụ ngoài](docs/images/system-architecture.png)
+Có bản mới thì cài đè lên bản cũ, dữ liệu được giữ. Từ bản 0.1.7, app tự nhắc khi có bản cập nhật. App chưa có trên Google Play.
 
-Sơ đồ nối đầy đủ client, HTTPS edge, API/worker, AI/RAG, model provider, dữ liệu, Google/FCM/SMTP và VPS/CI/CD. [Bảng stack và phạm vi từng phần](docs/architecture.md#stack-và-phạm-vi-từng-phần) đối chiếu với source; các sequence bên dưới đi sâu vào từng luồng.
+## 3. Tính năng
 
-Backend dùng **NestJS theo module**, với API và worker là hai process riêng. MongoDB giữ dữ liệu server và outbox bền vững; Redis/BullMQ phục vụ hàng đợi, quota và lease. Worker chung xử lý Calendar, tài liệu/RAG, cleanup và gửi thông báo hoàn tất.
+| Nhóm | Người dùng làm được gì |
+| --- | --- |
+| **Trò chuyện với AI** | Nhắn tin, đính kèm tệp, chọn tài liệu có sẵn, quản lý hội thoại và project |
+| **Đọc tài liệu trên máy** | Nhập ảnh, PDF, văn bản; OCR; kiểm tra từng trang; tiếp tục khi bị gián đoạn |
+| **Hỏi đáp theo tài liệu** | Hỏi trên các trang đã chọn, bấm trích dẫn để mở lại trang nguồn |
+| **Tài liệu thành lịch** | AI trích lịch thành bản nháp để kiểm tra, sửa rồi xác nhận |
+| **Google Calendar và lịch máy** | Tạo, sửa, xóa, lặp lại, tìm trong ngày, cảnh báo trùng giờ |
+| **Bot Zalo** | Nhắn riêng hoặc gọi bot trong nhóm để tạo lịch; bot hỏi lại, trả lời `OK` mới lưu |
+| **Thông báo** | Nhắc lịch, thông báo đẩy khi có kết quả hoặc bản nháp, danh sách trong chuông |
+| **Xuất dữ liệu** | Xuất lịch ra CSV để mở bằng Excel hoặc Google Sheets |
+| **Tài khoản** | Email hoặc Google, quản lý phiên, xóa tài khoản, tiếng Việt/Anh, sáng/tối, múi giờ |
+| **Báo cáo nội dung AI** | Báo câu trả lời sai hoặc không phù hợp để quản trị viên xem |
+| **Trang quản trị** | Bật/tắt tính năng, xem trạng thái và mức dùng, nhật ký, xử lý báo cáo |
 
-Trên Android, SQLite lưu dữ liệu Chat/Tài liệu; OCR/PDF và Calendar Provider chạy qua các module native. Google Calendar đi qua backend/worker; lịch máy đi qua Android. Hai nguồn không tự sao chép qua lại. AI đi qua `AiGateway` ở server để áp dụng hạn mức, timeout và cấu hình provider.
+Chat, hỏi đáp tài liệu, lịch từ tài liệu, thông báo đẩy và bot Zalo cần được bật và cấu hình trên server.
 
-Xem [kiến trúc chi tiết](docs/architecture.md), [bản SVG sửa được](docs/images/system-architecture.svg) và [cách triển khai VPS](deploy/README.md).
+## 4. Kiến trúc
 
-### Luồng OCR, tài liệu và AI
+![Kiến trúc Githot Lens: app Android, bot Zalo và trang quản trị gọi NestJS API; worker xử lý việc nền; MongoDB, Redis, AI và các dịch vụ ngoài](docs/images/system-architecture.png)
+
+| Thành phần | Vai trò |
+| --- | --- |
+| **App Android** | Giao diện, OCR/PDF trên máy, SQLite, lịch máy, nhắc lịch |
+| **API** | NestJS theo module: xác thực, chat, tài liệu, lịch, thông báo, quản trị |
+| **Worker** | Process riêng: đồng bộ lịch, xử lý tài liệu, bot Zalo, gửi thông báo, dọn dữ liệu |
+| **MongoDB** | Dữ liệu server và các việc đang chờ (outbox) |
+| **Redis** | Hàng đợi BullMQ, bộ đếm hạn mức, khóa để chỉ một worker chạy |
+| **AiGateway** | Cửa duy nhất gọi AI: chọn provider, kiểm hạn mức, timeout |
+
+Google Calendar đi qua API và worker; lịch máy do Android ghi trực tiếp. Hai nguồn không tự sao chép qua lại.
+
+### Luồng tài liệu và AI
 
 ![OCR trên Android, lập chỉ mục RAG, chat với AI và duyệt lịch trước khi ghi](docs/images/document-ai-flow.png)
 
-OCR/PDF chạy trên thiết bị, kết quả lưu trong SQLite để xem lại. Các trang được chọn mới đi vào luồng RAG hoặc trích bản nháp lịch. Embedding và sinh câu trả lời là hai bước riêng trên server; màn duyệt lịch vẫn cần xác nhận của người dùng. [Chi tiết và source từng bước](docs/architecture.md#ocr-tài-liệu-và-ai).
+OCR chạy trên điện thoại và kết quả lưu trong SQLite. Chỉ những trang được chọn mới gửi lên server để hỏi đáp hoặc trích lịch.
 
-### Triển khai và CI/CD
+Chi tiết theo source: [docs/architecture.md](docs/architecture.md).
 
-![GitHub Actions build và push GHCR, triển khai API/worker trên VPS, HTTPS edge/Caddy và dữ liệu private](docs/images/deployment-cicd.png)
+## 5. Các luồng chính
 
-GitHub Actions kiểm PR/main, build image và push GHCR; VPS kiểm candidate rồi chuyển API/worker. Sơ đồ phân biệt reverse proxy của VPS chia sẻ với chế độ Caddy riêng. Xem thêm [sequence diagrams](docs/architecture.md#sequence-diagrams) cho Auth, OCR, RAG/Chat và Calendar/FCM.
+Nét liền là lời gọi, nét đứt là kết quả trả về, dải cam là điều kiện hoặc rẽ nhánh.
 
-## Công nghệ sử dụng
+### Đăng nhập và phiên
 
-| Phần | Stack |
+![Đăng nhập Google hoặc email, làm mới phiên và đặt lại mật khẩu](docs/images/sequence-auth.png)
+
+### Nhập tài liệu và OCR
+
+![Chọn tệp, đọc PDF hoặc OCR trên điện thoại rồi lưu SQLite](docs/images/sequence-ocr.png)
+
+### Chat và hỏi đáp theo tài liệu
+
+![Lập chỉ mục tài liệu, tìm đoạn nguồn và trả lời kèm trích dẫn](docs/images/sequence-rag-chat.png)
+
+### Tài liệu thành lịch
+
+![Trích lịch từ tài liệu, báo có kết quả, người dùng xác nhận rồi ghi lịch](docs/images/sequence-calendar-job.png)
+
+### Kết nối và đồng bộ Google Calendar
+
+![Cấp quyền Google Calendar, đồng bộ qua worker và nhận webhook khi lịch đổi](docs/images/sequence-google-calendar.png)
+
+### Kết nối Zalo
+
+![Bot gửi link dùng một lần, người dùng xác nhận trong app](docs/images/sequence-zalo-link.png)
+
+### Tạo lịch qua bot Zalo
+
+![Nhắn lịch cho bot, bot hỏi lại, người dùng xác nhận rồi lưu vào Google Calendar](docs/images/sequence-zalo-calendar.png)
+
+Chi tiết từng trường hợp: [docs/zalo-bot.md](docs/zalo-bot.md).
+
+## 6. Công nghệ
+
+| Phần | Công nghệ |
 | --- | --- |
-| Mobile | React Native 0.86, Expo SDK 57, React 19, TypeScript, React Native Paper |
-| Dữ liệu và phần cứng Android | Expo SQLite/SecureStore, OCR/PDF native, Calendar Provider, alarm và notification |
-| API | NestJS, Node.js 22, Mongoose, JWT, Google native sign-in |
-| Tác vụ nền | Worker riêng, BullMQ, Redis, MongoDB outbox và lease |
-| AI | Adapter qua `AiGateway`; Codex cho cấu hình demo, Gemini dự phòng và embedding theo cấu hình |
-| Dữ liệu server | MongoDB 7 replica set, Redis 7.4 |
-| Admin web | React, Vite, TypeScript; MFA, feature flags, audit và usage |
-| Dịch vụ ngoài | Google Calendar/OAuth, Firebase Cloud Messaging, SMTP |
-| Triển khai và kiểm thử | Docker Compose, GitHub Actions, Jest, React Native Testing Library, Vitest, Kotlin tests |
+| Mobile | React Native 0.86, Expo SDK 57, React 19, TypeScript, React Navigation, React Native Paper, Lucide, Lottie |
+| Native Android | Kotlin, Expo Modules, ML Kit Text Recognition, PdfRenderer, Calendar Provider, alarm |
+| Dữ liệu trên máy | Expo SQLite, SecureStore, File System |
+| API | Node.js 22, NestJS 12, Express, class-validator, RxJS, Sharp |
+| Xác thực | JWT, Argon2, google-auth-library, RBAC |
+| Tác vụ nền | BullMQ 6, ioredis, MongoDB outbox |
+| Dữ liệu server | MongoDB 7 (replica set), Mongoose 9, Redis 7.4 |
+| AI sinh nội dung | Codex hoặc Gemini theo cấu hình; adapter Groq còn trong code nhưng không dùng |
+| Hỏi đáp tài liệu (RAG) | Gemini embedding, xếp hạng cosine, chỉ mục trong MongoDB |
+| Trang quản trị | React 19, Vite 8, TypeScript |
+| Dịch vụ ngoài | Google OAuth, Google Calendar API, Firebase Cloud Messaging, Zalo Bot, SMTP |
+| Kiểm thử | Jest, React Native Testing Library, Vitest, Supertest, JUnit |
+| Triển khai | Docker Compose, GHCR, GitHub Actions, Caddy, VPS |
 
-Phiên bản cụ thể nằm trong [lockfile](package-lock.json) và manifest của từng workspace. Logo trong sơ đồ lấy từ Devicon/Simple Icons, theo cách trình bày của AI-SCAM; xem [nguồn hình](docs/images/README.md).
+Phiên bản chính xác nằm trong [package-lock.json](package-lock.json).
 
-## Chạy local
+## 7. Cấu trúc source
 
-Cần **Node.js 22.13+**, npm, Docker Desktop ở chế độ Linux containers, Android Studio, JDK và Android SDK. Dùng máy ảo có Google Play khi kiểm Google sign-in. Các module native cần development build, không chạy bằng Expo Go.
+```text
+githot-lens/
+├── apps/
+│   ├── mobile/                      App Android
+│   │   ├── App.tsx                  Điểm vào giao diện
+│   │   ├── modules/
+│   │   │   ├── documents/           Kotlin: OCR, đọc PDF, đo pin/nhiệt/RAM
+│   │   │   └── lens-calendar/       Kotlin: lịch máy, nhắc lịch
+│   │   ├── plugins/                 Expo config plugin
+│   │   └── src/
+│   │       ├── app/                 Ghép tính năng, provider
+│   │       │   └── navigation/      Điều hướng, mở app từ thông báo
+│   │       ├── features/
+│   │       │   ├── auth/            Đăng nhập, phiên
+│   │       │   ├── calendar/        Màn hình lịch, sự kiện, bản nháp
+│   │       │   ├── chat/            Hội thoại, stream câu trả lời
+│   │       │   ├── document-jobs/   Theo dõi việc xử lý trên server
+│   │       │   ├── documents/       Nhập, OCR và xem tài liệu
+│   │       │   ├── help/            Trợ giúp, hoạt động khi không có mạng
+│   │       │   ├── notifications/   Thông báo đẩy, chuông
+│   │       │   ├── profile/         Hồ sơ, cài đặt
+│   │       │   ├── reports/         Báo cáo nội dung AI
+│   │       │   ├── updates/         Nhắc có bản mới, số phiên bản
+│   │       │   └── zalo/            Kết nối bot, bản nháp từ Zalo
+│   │       └── shared/              API client, component, tùy chọn, lưu trữ
+│   ├── backend/                     NestJS API
+│   │   ├── src/
+│   │   │   ├── main.ts              Khởi động
+│   │   │   ├── configure-app.ts     Prefix /v1, CORS, kiểm dữ liệu, rate limit
+│   │   │   ├── features/
+│   │   │   │   ├── auth/               Đăng ký, đăng nhập, phiên
+│   │   │   │   ├── oauth/              Đăng nhập Google qua trình duyệt
+│   │   │   │   ├── users/              Hồ sơ người dùng
+│   │   │   │   ├── rbac/               Vai trò và guard
+│   │   │   │   ├── ai/                 AiGateway, adapter, hạn mức
+│   │   │   │   ├── chat/               Chat qua SSE
+│   │   │   │   ├── rag/                Chỉ mục và truy xuất tài liệu
+│   │   │   │   ├── document-jobs/      Tải lên và xử lý tài liệu
+│   │   │   │   ├── calendar/           Google Calendar
+│   │   │   │   ├── zalo-bot/           Bot Zalo
+│   │   │   │   ├── notifications/      FCM và chuông
+│   │   │   │   ├── mail/               Gửi email
+│   │   │   │   ├── platform-admin/     API quản trị, trạng thái, nhật ký
+│   │   │   │   ├── feature-flags/      Bật/tắt tính năng
+│   │   │   │   ├── reports/            Báo cáo nội dung AI
+│   │   │   │   ├── app-release/        Phiên bản APK đang phát hành
+│   │   │   │   ├── account-cleanup/    Dọn dữ liệu tài khoản đã xóa
+│   │   │   │   └── health/             Liveness, readiness
+│   │   │   └── infrastructure/      Cấu hình, kết nối dữ liệu
+│   │   └── test/                    Kiểm thử tích hợp
+│   ├── worker/                      Tác vụ nền
+│   │   ├── src/main.mjs             Khởi động
+│   │   ├── src/supervisor.mjs       Giám sát, khởi động lại consumer
+│   │   └── src/consumer.mjs         Xử lý hàng đợi, dùng module của backend
+│   └── admin/                       Trang quản trị
+│       └── src/
+│           ├── api/                 Gọi API
+│           ├── features/            audit, flags, releases, reports
+│           └── shared/              Component và hook chung
+├── deploy/                          Dockerfile, Compose, Caddy, script VPS
+│   └── site/                        Trang lens.githot.io.vn
+├── docs/                            Đặc tả, kiến trúc, vận hành, chính sách
+│   ├── evaluation/                  Đánh giá chất lượng
+│   ├── images/                      Sơ đồ
+│   └── policies/                    Hồ sơ gửi store
+├── scripts/
+│   ├── admin/                       Cấp vai trò quản trị
+│   ├── deploy/                      Deploy, rollback, kiểm cấu hình
+│   ├── dev/                         Chạy trên máy, đo hiệu năng
+│   ├── evaluation/                  Công cụ đánh giá
+│   └── quality/                     Kiểm quy tắc code, store và APK
+├── packages/                        Chỗ dành cho code dùng chung, hiện còn trống
+├── .github/workflows/               verify, deploy, android-apk
+└── compose.yaml                     Stack chạy trên máy
+```
 
-Tại thư mục gốc repo, cài dependencies và tạo cấu hình local nếu chưa có:
+## 8. API
+
+- **Địa chỉ:** `https://api.lens.githot.io.vn/v1`; trên máy là `http://127.0.0.1:3000/v1`.
+- **Xác thực:** `Authorization: Bearer <access token>`. Các lệnh tài khoản như đăng ký, đăng nhập và làm mới phiên cần thêm `X-Lens-Client: mobile` hoặc `web`.
+- **Dữ liệu:** JSON tối đa 256 KB. Trường lạ bị từ chối với mã 400.
+- **Lỗi:** các lỗi nghiệp vụ có `code`, ví dụ `CHAT_DAILY_LIMIT`; một số lỗi kèm thời điểm thử lại.
+
+Cột **Quyền**: *Công khai* là không cần đăng nhập; *Người dùng* cần access token; *Xem* cần vai trò `viewer`, `operator` hoặc `owner`; *Sửa* cần `operator` hoặc `owner`.
+
+### Tài khoản
+
+| Method | Đường dẫn | Quyền | Việc |
+| --- | --- | --- | --- |
+| POST | `/auth/register` | Công khai | Đăng ký bằng email |
+| POST | `/auth/login` | Công khai | Đăng nhập |
+| POST | `/auth/google` | Công khai | Đăng nhập bằng Google ID token |
+| POST | `/auth/google/native/start` | Công khai | Bắt đầu đăng nhập Google trên Android |
+| POST | `/auth/google/native` | Công khai | Hoàn tất đăng nhập Google trên Android |
+| POST | `/auth/google/start`, `/auth/google/exchange` | Công khai | Đăng nhập Google qua trình duyệt (luồng cũ) |
+| GET | `/auth/google/callback` | Công khai | Google trả kết quả của luồng cũ |
+| POST | `/auth/verify-email`, `/auth/resend-verification` | Công khai | Xác minh email |
+| POST | `/auth/forgot-password`, `/auth/reset-password` | Công khai | Đặt lại mật khẩu |
+| POST | `/auth/refresh`, `/auth/logout` | Refresh token | Làm mới hoặc kết thúc phiên |
+| POST | `/auth/logout-all`, `/auth/change-password` | Người dùng | Đăng xuất mọi nơi, đổi mật khẩu |
+| GET | `/auth/action`, `/auth/account-links` | Công khai | Trang mở từ email, link chính sách |
+| GET, PATCH, DELETE | `/users/me` | Người dùng | Xem, sửa hồ sơ; xóa tài khoản |
+
+### Chat và tài liệu
+
+| Method | Đường dẫn | Quyền | Việc |
+| --- | --- | --- | --- |
+| POST | `/chat/stream` | Người dùng | Gửi câu hỏi, nhận trả lời qua SSE |
+| GET | `/document-jobs/capabilities` | Người dùng | Các loại xử lý đang bật |
+| POST | `/document-jobs` | Người dùng | Tạo việc: `extract-text`, `calendar-draft` hoặc `rag-index` |
+| GET | `/document-jobs?clientRequestId=…` | Người dùng | Tìm lại việc đã tạo |
+| PUT | `/document-jobs/:id/input?fileId=…` | Người dùng | Tải tệp lên (`application/octet-stream`) |
+| POST | `/document-jobs/:id/submit` | Người dùng | Bắt đầu xử lý |
+| GET | `/document-jobs/:id`, `/document-jobs/:id/result` | Người dùng | Trạng thái, kết quả |
+| POST | `/document-jobs/:id/cancel` | Người dùng | Hủy |
+| DELETE | `/document-jobs/:id` | Người dùng | Xóa |
+| GET, DELETE | `/rag/indexes/:documentId` | Người dùng | Xem, xóa chỉ mục hỏi đáp của tài liệu |
+| GET | `/integrations/features`, `/integrations/features/worker` | Người dùng | Tính năng đang bật, tình trạng worker |
+| POST | `/reports` | Người dùng | Báo cáo nội dung AI |
+
+SSE của `/chat/stream` gồm `accepted`, `sources`, `delta`, `tool_call`, rồi kết thúc bằng đúng một `complete` hoặc `error`.
+
+### Google Calendar
+
+| Method | Đường dẫn | Quyền | Việc |
+| --- | --- | --- | --- |
+| GET, DELETE | `/calendar/connections` | Người dùng | Xem, ngắt kết nối |
+| POST | `/calendar/connections/start`, `/calendar/connections/exchange` | Người dùng | Kết nối Google Calendar |
+| POST | `/calendar/calendars/list`, `/calendar/calendars/select` | Người dùng | Liệt kê, chọn lịch |
+| GET | `/calendar/events`, `/calendar/events/:id` | Người dùng | Xem sự kiện |
+| POST | `/calendar/events`, `/calendar/events/delete` | Người dùng | Tạo, sửa, xóa sự kiện |
+| POST | `/calendar/sync` | Người dùng | Yêu cầu đồng bộ |
+| GET | `/calendar/operations/:id` | Người dùng | Kết quả một lần ghi |
+| POST | `/calendar/operations/:id/retry` | Người dùng | Thử lại lần xóa bị lỗi |
+| GET | `/calendar/export`, `/calendar/colors` | Người dùng | Dữ liệu để xuất, màu sự kiện |
+
+### Bot Zalo và thông báo
+
+| Method | Đường dẫn | Quyền | Việc |
+| --- | --- | --- | --- |
+| GET | `/zalo-bot/status` | Người dùng | Trạng thái kết nối |
+| POST | `/zalo-bot/link/preview`, `/zalo-bot/link` | Người dùng | Xem trước, xác nhận kết nối |
+| GET | `/public/zalo-link` | Công khai | Trang mở từ link bot gửi |
+| DELETE | `/zalo-bot/link` | Người dùng | Ngắt kết nối |
+| GET | `/zalo-bot/drafts` | Người dùng | Bản nháp từ Zalo |
+| DELETE | `/zalo-bot/drafts/:id` | Người dùng | Bỏ một bản nháp |
+| GET | `/notifications/inbox` | Người dùng | Danh sách trong chuông |
+| POST | `/notifications/inbox/:id/read` | Người dùng | Đánh dấu đã đọc |
+| POST | `/notifications/inbox/jobs/:jobId/read` | Người dùng | Đánh dấu đã đọc theo việc xử lý |
+| POST | `/notifications/inbox/zalo/:draftId/read` | Người dùng | Đánh dấu đã đọc bản nháp Zalo |
+| POST, DELETE | `/notifications/devices` | Người dùng | Bật, tắt thông báo đẩy cho máy |
+
+### Quản trị
+
+| Method | Đường dẫn | Quyền | Việc |
+| --- | --- | --- | --- |
+| GET | `/admin/me`, `/admin/status`, `/admin/audit` | Xem | Vai trò, trạng thái hệ thống, nhật ký |
+| GET | `/admin/flags`, `/admin/reports` | Xem | Cờ tính năng, báo cáo |
+| PATCH | `/admin/flags/:key`, `/admin/reports/:id` | Sửa | Bật/tắt tính năng, xử lý báo cáo |
+| POST | `/admin/ai/providers/:provider/resume` | Sửa | Cho provider AI chạy lại |
+| POST | `/admin/zalo/retry` | Sửa | Cho bot Zalo thử gửi lại |
+| GET | `/admin/mfa` | Xem | MFA cũ, chỉ giữ để tương thích |
+| POST | `/admin/mfa/setup`, `/admin/mfa/enable`, `/admin/mfa/verify` | Xem | MFA cũ, không còn quyết định quyền |
+
+### Hệ thống
+
+| Method | Đường dẫn | Quyền | Việc |
+| --- | --- | --- | --- |
+| GET | `/health/liveness`, `/health/readiness` | Công khai | Kiểm tra server |
+| GET | `/app-release/android` | Công khai | Phiên bản APK mới nhất |
+| GET | `/public/privacy`, `/public/account-deletion` | Công khai | Trang chính sách |
+| POST | `/integrations/google-calendar/webhook` | Token kênh | Google báo lịch thay đổi |
+| POST | `/integrations/zalo/webhook` | Khóa webhook | Zalo gửi tin nhắn |
+
+## 9. Giới hạn và rate limit
+
+Vượt giới hạn số lượt thì API trả **429**. Các số dưới đây lấy từ code; biến trong ngoặc cho biết giới hạn đổi được bằng cấu hình.
+
+### Số lượt gọi
+
+| Phạm vi | Giới hạn | Mã lỗi |
+| --- | --- | --- |
+| Toàn bộ `/v1/auth` | 100 yêu cầu / 15 phút / IP | `AUTH_RATE_LIMIT` |
+| Chat, mỗi người | 10 câu / phút | `CHAT_RATE_LIMITED` |
+| Chat, mỗi người | 50 câu / 24 giờ | `CHAT_DAILY_LIMIT` |
+| Chat, mỗi người | 1 câu trả lời cùng lúc | `CHAT_BUSY` |
+| Gọi AI, mỗi người | theo cấu hình (`AI_USER_CALLS_PER_DAY`) | `BUDGET_EXCEEDED` |
+| Gọi AI, toàn hệ thống | theo cấu hình (`AI_PROVIDER_CALLS_PER_DAY`) | `BUDGET_EXCEEDED` |
+| Xử lý tài liệu | 5 tệp / ngày (UTC), 1 việc đang chờ | `JOB_QUOTA_EXCEEDED` |
+| Google Calendar, toàn hệ thống | 120 / phút (`CALENDAR_PROJECT_RPM`) | `RATE_LIMITED` |
+| Google Calendar, mỗi kết nối | 30 / phút (`CALENDAR_CONNECTION_RPM`) | `RATE_LIMITED` |
+| Báo cáo nội dung AI | 20 / ngày / người | `REPORT_RATE_LIMIT` |
+
+Hạn mức AI tính chung cho app và bot Zalo. Đặt `0` là không giới hạn, chỉ dùng khi phát triển; production bắt buộc lớn hơn 0. Khi provider AI báo quá tải, Lens ngừng gọi ít nhất 60 giây.
+
+Bộ đếm của `/v1/auth` và chat nằm trong bộ nhớ của từng process API. Muốn chạy nhiều API song song thì phải chuyển chúng sang Redis.
+
+### Bot Zalo
+
+| Phạm vi | Giới hạn |
+| --- | --- |
+| Mỗi người, tin cần AI | 6 / phút, 40 / ngày |
+| Mỗi tài khoản Zalo, tin gửi đến | 40 / 10 phút, phần vượt bị bỏ qua |
+| Mỗi tài khoản Zalo, bot trả lời | 40 / giờ |
+| Người chưa kết nối | 5 link / giờ |
+| Mỗi nhóm, bot trả lời | 30 / ngày |
+| Bản nháp đang chờ | 50 / người, giữ 7 ngày |
+| Tin bot gửi | 3.000 / tháng (`ZALO_BOT_MONTHLY_LIMIT`) |
+| Người dùng và nhóm | 50 người, 3 nhóm (`ZALO_BOT_USER_LIMIT`, `ZALO_BOT_GROUP_LIMIT`) |
+
+Ba số cuối là hạn mức gói Basic của Zalo. Từ 80% hạn mức tháng, bot giảm bớt tin trả lời; từ 95%, lịch mới vào thẳng bản nháp trong app. Xem [docs/zalo-bot.md](docs/zalo-bot.md).
+
+### Kích thước
+
+| Đối tượng | Giới hạn |
+| --- | --- |
+| Tệp đính kèm | 3 tệp / lần, 25 MB / tệp, 75 MB tổng, PDF 50 trang |
+| Văn bản một tài liệu | 50.000 ký tự |
+| Câu hỏi chat | 12.000 ký tự, kèm tối đa 12 tin nhắn trước |
+| Câu hỏi theo tài liệu | 2.000 ký tự, dùng tối đa 5 đoạn nguồn |
+| Lịch AI đề xuất | 5 sự kiện / câu trả lời |
+| Đầu vào và đầu ra AI | 60.000 ký tự, 4.096 token (`AI_MAX_INPUT_CHARS`, `AI_MAX_OUTPUT_TOKENS`) |
+| Trích đoạn báo cáo | 4.000 ký tự, ghi chú 500 ký tự |
+| Tài liệu lưu trên máy | 200 tài liệu / tài khoản |
+
+## 10. Chạy trên máy
+
+**Cần có:** Node.js 22.18+, npm, Docker Desktop (Linux containers), Android Studio, JDK, Android SDK. Dùng máy ảo có Google Play nếu cần đăng nhập Google. App có module native nên không chạy bằng Expo Go.
+
+**1. Cài thư viện và tạo file cấu hình**
 
 ```powershell
 npm ci
@@ -84,52 +421,52 @@ if (!(Test-Path apps/backend/.env)) { Copy-Item apps/backend/.env.example apps/b
 if (!(Test-Path apps/mobile/.env)) { Copy-Item apps/mobile/.env.example apps/mobile/.env }
 ```
 
-Tự điền cấu hình trong hai file local, đặc biệt `JWT_ACCESS_SECRET` ở backend. Mẫu mobile dùng `http://10.0.2.2:3000` để máy ảo Android truy cập backend trên máy tính. Không đưa khóa hoặc thông tin đăng nhập vào Git.
+**2. Điền `JWT_ACCESS_SECRET`** trong `apps/backend/.env`. Tạo giá trị bằng:
 
 ```powershell
-# API, MongoDB, Redis và worker chung
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+**3. Chạy server** gồm API, worker, MongoDB và Redis
+
+```powershell
 docker compose --profile calendar up -d --build --wait
 npm run stack:status
+```
 
-# Build/cài ứng dụng vào máy ảo đã mở trong Android Studio
+**4. Cài app** vào máy ảo đang mở
+
+```powershell
 npm run mobile:android
 ```
 
-API local ở `http://127.0.0.1:3000`; readiness ở `/v1/health/readiness`. Giữ Metro chạy khi dùng development build. Dừng stack bằng `npm run stack:down`; dữ liệu volume được giữ.
+Kiểm tra server tại <http://127.0.0.1:3000/v1/health/readiness>. Máy ảo gọi API qua `http://10.0.2.2:3000`. Dừng server bằng `npm run stack:down`, dữ liệu được giữ.
 
-Google sign-in, Calendar, SMTP, AI và FCM cần cấu hình dịch vụ tương ứng. Xem [hướng dẫn local](docs/development.md) cho OAuth package/SHA-1, Firebase, native prebuild và email; [deploy/README.md](deploy/README.md) cho server. Không dùng `expo prebuild --clean` tùy tiện vì có thể thay khóa debug và làm lệch Google OAuth.
+Không tự chạy `expo prebuild --clean`: lệnh này có thể thay khóa debug và làm hỏng đăng nhập Google. Cách cấu hình Google, Firebase, email: [docs/development.md](docs/development.md).
 
-## Kiểm thử và phát hành
+### Lệnh thường dùng
 
-```powershell
-npm run verify
-npm run release:check
-```
+| Lệnh | Việc |
+| --- | --- |
+| `npm run mobile:start` | Mở Metro |
+| `npm run admin:dev` | Chạy trang quản trị |
+| `npm run api:build` | Build backend |
+| `npm run stack:seed` | Nạp dữ liệu mẫu |
+| `npm run stack:check` | Kiểm tra nhanh stack |
+| `npm run verify` | Toàn bộ kiểm tra của CI |
 
-`verify` chạy kiểm quy tắc, typecheck, kiểm thử mobile/admin/backend và build web/API. Backend tests cần Docker; runner tự tạo Mongo replica set/Redis thử riêng. `release:check` kiểm hồ sơ bằng chứng phát hành. Kiểm thử tự động không thay nghiệm thu quyền Android, thông báo đúng giờ hoặc provider thật.
+## 11. Triển khai và phát hành
 
-PR chạy CI và build image kiểm tra. Sau khi merge vào `main` và CI đạt, CD build image, kiểm candidate rồi chuyển backend/worker trên VPS và chạy public smoke test. Pipeline backend không tự phát hành APK/AAB lên Google Play.
+![GitHub Actions build và push GHCR, triển khai API/worker trên VPS, HTTPS edge/Caddy và dữ liệu private](docs/images/deployment-cicd.png)
 
-Calendar Parts 1–4 đã merge trong [PR #46](https://github.com/TamNgx179/Githot-Lens/pull/46): 999 kiểm thử logic mobile, 476 kiểm thử UI và 12 ca nghiệm thu tích hợp được ghi nhận cho bản QA ngày 13/12/2026. Đây là mốc kiểm thử của revision đó. Bản QA dùng bundle hiện tại với native payload đã kiểm; lỗi build release CMake trên Windows của lượt này còn được ghi trong PR, nên không coi đó là AAB release mới.
+| Workflow | Khi nào chạy | Việc |
+| --- | --- | --- |
+| [Verify](.github/workflows/verify.yml) | PR và `main` | Test, kiểm cấu hình deploy, build thử image |
+| [Deploy backend](.github/workflows/deploy.yml) | Verify trên `main` xanh | Đẩy image lên GHCR, chạy thử bản mới rồi mới thay API và worker |
+| [Android APK](.github/workflows/android-apk.yml) | Deploy xong | Build, ký, kiểm APK và đổi link tải |
 
-## Tổ chức source
+**Ra bản APK mới:** tăng `versionName` và `versionCode` trong [android-build.json](apps/mobile/src/features/updates/android-build.json) rồi merge vào `main`. Không tăng `versionCode` thì không có APK mới.
 
-```text
-apps/mobile/       App Android, UI, SQLite và các module native
-apps/backend/      NestJS API, nghiệp vụ, schema và backend tests
-apps/worker/       Supervisor và consumer chung
-apps/admin/        Web quản trị
-packages/          Scaffold dự kiến cho code dùng chung, hiện chưa có runtime
-deploy/            Docker, cấu hình mẫu và công cụ triển khai VPS
-scripts/           Chạy local, kiểm thử, chất lượng và artifact release
-docs/              Đặc tả, kiến trúc, vận hành và hồ sơ nghiệm thu
-```
+**Quay về bản server trước:** chạy workflow Deploy backend với `action=rollback`. APK không cài lùi được, nên bản lỗi phải sửa và phát hành số mới.
 
-## Tài liệu và đóng góp
-
-- [Mục lục tài liệu](docs/README.md): bắt đầu theo nhu cầu phát triển, vận hành hoặc nghiệm thu.
-- [Đặc tả sản phẩm](docs/product-spec.md) và [kiến trúc](docs/architecture.md).
-- [Quyền riêng tư](docs/privacy-policy.md), [điều khoản](docs/terms-of-use.md), [dữ liệu](docs/data-inventory.md).
-- [Hướng dẫn đóng góp](CONTRIBUTING.md), [quy tắc code/store](docs/store-coding-rules.md) và [mẫu PR](docs/mr-template.md).
-
-Phạm vi hiện tại là Android. Nghiệm thu trên emulator, trạng thái deploy backend và phát hành Google Play là các mốc riêng; hồ sơ phát hành nằm trong [store-release](docs/store-release.md).
+Cài đặt VPS: [deploy/README.md](deploy/README.md). Xử lý sự cố: [docs/runbook-su-co.md](docs/runbook-su-co.md).
