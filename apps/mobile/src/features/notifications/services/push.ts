@@ -43,8 +43,16 @@ export async function disablePush() {
   await pushController.removeDevice();
 }
 
-export async function refreshPushRegistration(language: PushLanguage) {
+export async function refreshPushRegistration(language: PushLanguage, token?: string) {
   if (!platform.supported()) return;
   const profile = await authManager!.authorized((access) => authApi!.me(access));
-  await pushController.refresh(profile.pushEnabled, undefined, language);
+  await pushController.refresh(profile.pushEnabled, token, language);
+}
+
+/** Registers a rotated token. Uses the token from the event: reading it again would emit another event. */
+export function watchPushToken(language: () => PushLanguage) {
+  return Notifications.addPushTokenListener(({ data }) => {
+    const token = String(data);
+    if (pushController.isNewToken(token)) void refreshPushRegistration(language(), token).catch(() => {});
+  });
 }

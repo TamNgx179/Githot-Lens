@@ -23,7 +23,7 @@ import * as Notifications from 'expo-notifications';
 import { ProfileScreen } from '../../features/profile/screens/ProfileScreen';
 import { ConnectedCalendarScreen as CalendarScreen } from '../ConnectedCalendarScreen';
 import { usePreferences } from '../../shared/preferences/PreferencesProvider';
-import { refreshPushRegistration } from '../../features/notifications/services/push';
+import { refreshPushRegistration, watchPushToken } from '../../features/notifications/services/push';
 import { KeyboardSafeDialog } from '../../shared/components/KeyboardSafeDialog';
 import { FeatureRuntimeProvider, useLocalFeatures } from '../FeatureRuntimeProvider';
 import { IntegratedChatScreen, IntegratedDocumentsScreen } from '../IntegratedFeatureScreens';
@@ -136,9 +136,7 @@ function MainNavigationContent() {
   // Also after a language change, so the server writes notifications in the language of the app.
   useEffect(() => { void refreshPushRegistration(language).catch(() => {}); }, [language]);
   useEffect(() => {
-    const rotation = Notifications.addPushTokenListener(() => {
-      void refreshPushRegistration(handlers.current.language).catch(() => {});
-    });
+    const rotation = watchPushToken(() => handlers.current.language);
     // Payload IDs are not authorization: focus only a job this session holds, refetched with owner checks.
     const router = new PushOpenRouter({
       open: (target) => {

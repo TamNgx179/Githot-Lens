@@ -31,7 +31,24 @@ export interface PushBackend {
 export type PushResult = { state: PushState; profile?: UserProfile };
 
 export class PushController {
+  /** Last device token seen, so an echo of the same token is not mistaken for a rotation. */
+  private lastToken?: string;
+
   constructor(private readonly platform: PushPlatform, private readonly backend: PushBackend) {}
+
+  /**
+   * True only when a token event carries a token not seen yet. Android also emits the event each time
+   * the token is read, so reading and registering again for every event would never stop.
+   */
+  isNewToken(token: string): boolean {
+    if (token === this.lastToken) return false;
+    this.lastToken = token;
+    return true;
+  }
+
+  private async readToken(): Promise<string> {
+    return this.lastToken = await this.platform.deviceToken();
+  }
 
   /** Derives the displayed state from the server preference and the current OS permission. */
   async state(pushEnabled: boolean | undefined): Promise<PushState> {
@@ -50,7 +67,7 @@ export class PushController {
       permission = await this.platform.requestPermission();
       if (!permission.granted) return { state: permission.canAskAgain ? 'denied' : 'blocked' };
     }
-    const device = { installationId: (await this.platform.installationId(true))!, token: await this.platform.deviceToken(), ...(language ? { language } : {}) };
+    const device = { installationId: (await this.platform.installationId(true))!, token: await this.readToken(), ...(language ? { language } : {}) };
     const registered = await this.backend.register(device);
     if (!registered.enabled) {
       // No sender on the server: do not leave a token behind or claim notifications are on.
@@ -83,7 +100,7 @@ export class PushController {
     if (!pushEnabled || !this.platform.supported()) return false;
     if (!(await this.platform.getPermission()).granted) return false;
     const installationId = (await this.platform.installationId(true))!;
-    const result = await this.backend.register({ installationId, token: token ?? await this.platform.deviceToken(), ...(language ? { language } : {}) });
+    const result = await this.backend.register({ installationId, token: token ?? await this.readToken(), ...(language ? { language } : {}) });
     return result.enabled;
   }
 }
