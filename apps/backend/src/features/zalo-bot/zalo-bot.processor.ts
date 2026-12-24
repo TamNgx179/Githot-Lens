@@ -25,6 +25,8 @@ export const ZALO_FOLLOW_UP_MS = 10 * MINUTE;
 export const ZALO_ASK_MS = 30 * MINUTE;
 export const ZALO_UNDO_MS = HOUR;
 const MAX_ASKED = 10;
+/** After this many unclear answers in a row the bot starts over, so old text cannot colour a new request. */
+const MAX_QUESTIONS = 3;
 export const ZALO_LIMITS = { aiPerMinute: 6, aiPerDay: 40, repliesPerHour: 40, strangerRepliesPerHour: 5, sharesPerDay: 40, receivedPerDay: 20, drafts: 50, groupRepliesPerDay: 30, groupHintsPerDay: 6 } as const;
 /** Spends the last monthly messages on answers people need: links, questions and results. */
 const THRIFT: Record<ZaloLevel, { repliesPerHour: number; links: number; hints: boolean; ask: boolean }> = {
@@ -41,8 +43,8 @@ class Fenced extends Error {}
 /** Applies the reply limits. In a group the second text is used, by default a neutral one without account details. */
 type Say = (reply: string, inGroup?: string) => Promise<string | null>;
 type Outcome = { reply: string | null; write?: (session: mongo.ClientSession) => Promise<void> };
-/** What was said so far per linked user and chat, so "9h" can complete or correct it. `asked`: it was a schedule to confirm. */
-type FollowUp = { linkId: string; text: string; question: string; asked?: boolean };
+/** What was said so far per linked user and chat, so "9h" can complete or correct it. `asked`: it was a schedule to confirm. `turns`: questions about details in a row. */
+type FollowUp = { linkId: string; text: string; question: string; asked?: boolean; turns?: number };
 /** The events saved by the last OK in one chat, so HUY can remove them for a while. */
 type LastSaved = { linkId: string; ids: string[] };
 
@@ -288,7 +290,7 @@ export class ZaloBotProcessor implements OnModuleInit, WorkerTask {
     if (!prompt && !previous) return { reply: await say(REPLY.usage, REPLY.usage) };
     const history = previous ? [{ role: 'user' as const, text: inbound.group ? withoutEmails(previous.text) : previous.text }, { role: 'assistant' as const, text: previous.question }] : undefined;
 
-    let answer = '', failure: string | null = null; const proposals: Record<string, unknown>[] = [];
+    let answer = '', failure: string | null = null, retryAfterMs: number | undefined; const proposals: Record<string, unknown>[] = [];
     const now = new Date();
     try {
       await assertOwner();
@@ -300,7 +302,7 @@ export class ZaloBotProcessor implements OnModuleInit, WorkerTask {
       for await (const frame of session.events()) {
         if (frame.type === 'delta') answer = (answer + frame.text).slice(0, 2000);
         else if (frame.type === 'tool_call' && frame.name === CALENDAR_DRAFT_TOOL.name) proposals.push(frame.arguments);
-        else if (frame.type === 'error') failure = frame.code;
+        else if (frame.type === 'error') { failure = frame.code; retryAfterMs = frame.retryAfterMs; }
         else if (frame.type === 'complete') failure = '';
       }
       // An aborted stream ends without a terminal frame.
@@ -310,7 +312,7 @@ export class ZaloBotProcessor implements OnModuleInit, WorkerTask {
     }
     if (failure) {
       if (RETRYABLE.has(failure) && event.failures < RETRY_MS.length) throw new RetryLater();
-      return { reply: await (failure === 'TOO_MANY_TOOL_CALLS' ? say(REPLY.tooManyEvents, REPLY.tooManyEvents) : say(LIMITED.has(failure) ? REPLY.limited : REPLY.aiFailed)) };
+      return { reply: await (failure === 'TOO_MANY_TOOL_CALLS' ? say(REPLY.tooManyEvents, REPLY.tooManyEvents) : say(!LIMITED.has(failure) ? REPLY.aiFailed : failure === 'BUDGET_EXCEEDED' && retryAfterMs ? REPLY.aiUsedUp(new Date(Date.now() + retryAfterMs)) : REPLY.limited)) };
     }
     const forget = async (session: mongo.ClientSession) => { await this.holdLink(event, link, session); await this.store.payloads.deleteOne({ _id: followId }, { session }); };
     const remember = async (session: mongo.ClientSession, value: Omit<FollowUp, 'linkId'>) => { await forget(session);
@@ -346,10 +348,13 @@ export class ZaloBotProcessor implements OnModuleInit, WorkerTask {
         for (const [index, item] of asked.entries()) { const { push: _push, ...row } = item; await this.store.drafts.replaceOne({ _id: row._id }, index ? row : { ...row, push: announce(asked.length, now) }, { upsert: true, session }); }
       } };
     }
-    // One short question at most; general chat answers are not forwarded.
-    const question = answer.replace(/\s+/g, ' ').trim();
-    if ((!previous || previous.asked) && question.includes('?') && question.length <= 300) return { reply: await say(question, `${inbound.displayName ? `${groupName(inbound.displayName)}: ` : ''}${question}`), write: session => remember(session, { text: said, question }) };
-    return open.length ? { reply: await say(REPLY.notUnderstood, REPLY.notUnderstood) } : { reply: await say(REPLY.needDetails, REPLY.needDetails), write: forget };
+    // Short questions only, a few in a row; general chat answers are not forwarded.
+    const question = answer.replace(/\s+/g, ' ').trim(), turns = previous && !previous.asked ? (previous.turns ?? 1) + 1 : 1;
+    if (turns <= MAX_QUESTIONS && question.includes('?') && question.length <= 300) return { reply: await say(question, `${inbound.displayName ? `${groupName(inbound.displayName)}: ` : ''}${question}`), write: session => remember(session, { text: said, question, turns }) };
+    if (open.length) return { reply: await say(REPLY.notUnderstood, REPLY.notUnderstood) };
+    // The bot had asked something: keep what was said, the next message may still complete it.
+    const goesOn = turns > 1 && turns <= MAX_QUESTIONS;
+    return { reply: await say(goesOn ? REPLY.stillUnclear : REPLY.needDetails, REPLY.needDetails), write: goesOn ? session => remember(session, { text: said, question: REPLY.stillUnclear, turns }) : forget };
   }
 }
 

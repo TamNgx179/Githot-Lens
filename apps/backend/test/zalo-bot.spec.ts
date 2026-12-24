@@ -304,6 +304,18 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
     expect(aiRequests[1].messages.map(m => m.role)).toEqual(['user', 'assistant', 'user']); await say(zaloId, 'hủy'); expect(await store.payloads.countDocuments()).toBe(0);
     script = says('Tôi có thể kể chuyện.'); expect(await say(zaloId, 'kể chuyện đi')).toEqual([REPLY.needDetails]); expect(aiRequests[2].messages).toHaveLength(1);
   });
+  it('remembers what was said over a few unclear answers, then starts over', async () => {
+    const zaloId = await link(await account()), first = `${PRIVATE_TEXT} 11h`; script = says('Bạn muốn ngày nào?'); await say(zaloId, first);
+    script = says('Mỗi ngày từ 24 đến 26 phải không?'); expect(await say(zaloId, 'tôi lộn ngày')).toEqual(['Mỗi ngày từ 24 đến 26 phải không?']);
+    script = says('Mình chưa rõ.'); expect(await say(zaloId, 'ừm')).toEqual([REPLY.stillUnclear]); expect(aiRequests[2].messages[0].text).toBe(`${first}\ntôi lộn ngày`);
+    script = says('Ngày nào?'); expect(await say(zaloId, 'xem nào')).toEqual([REPLY.needDetails]); expect(await store.payloads.countDocuments()).toBe(0);
+    script = says('Bạn muốn ngày nào?'); await say(zaloId, first); script = calls(meeting); expect((await say(zaloId, 'ngày 15/1 nhé'))[0]).toContain('Đúng chưa?');
+  });
+  it('says when the AI allowance comes back', async () => {
+    const zaloId = await link(await account()), at = REPLY.aiUsedUp(new Date('2026-12-24T03:42:00Z')); expect(at).toContain('từ 10:42 ngày 24/12.');
+    script = async function* () { throw new AiProviderError('BUDGET_EXCEEDED', 'fake', 'synthetic', 3_600_000); };
+    expect(await say(zaloId, SENTENCE)).toEqual([expect.stringMatching(/^Đã hết lượt AI của hôm nay.*từ \d\d:\d\d/)]); expect(await store.drafts.countDocuments()).toBe(0);
+  });
   it('retries a temporary provider failure without duplicates, then gives up politely', async () => {
     const zaloId = await link(await account()); let failures = 1;
     script = request => failures-- > 0 ? (async function* () { throw new AiProviderError('UNAVAILABLE', 'fake', 'synthetic'); })() : calls(meeting)(request);

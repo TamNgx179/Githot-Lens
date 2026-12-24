@@ -149,7 +149,7 @@ fetch('https://bot-api.zaloplatforms.com/bot' + process.env.ZALO_BOT_TOKEN + '/d
 | Nhóm đã dùng bot (chỉ hash) | 30 ngày |
 | Danh sách lịch vừa tạo để `HỦY`, mã hóa, không có nội dung | 1 giờ |
 | Nội dung tin nhắn và câu trả lời đang chờ gửi, mã hóa AES-256-GCM | xóa ngay khi xử lý xong, tối đa khoảng 15 phút |
-| Tin nhắn trước và một câu hỏi lại của bot, mã hóa | đến câu trả lời kế tiếp, tối đa khoảng 10 phút |
+| Vài tin nhắn trước và câu hỏi lại gần nhất của bot (nhớ tối đa 3 lượt hỏi liên tiếp), mã hóa | đến khi đủ thông tin, bỏ hoặc hỏi quá 3 lượt; tối đa khoảng 10 phút sau tin cuối |
 | Bản nháp | 7 ngày, hoặc khi lưu, bỏ, hủy liên kết, xóa tài khoản |
 | Dấu chống xử lý trùng: hash id tin nhắn, không có id Zalo sau khi xong | 3 ngày |
 | Bộ đếm giới hạn theo id | tối đa khoảng 1 ngày |
