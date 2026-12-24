@@ -1,7 +1,7 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { applicationDefault, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getMessaging, type TokenMessage } from 'firebase-admin/messaging';
-import type { PushDelivery } from './push-delivery.js';
+import type { PushDelivery, PushLanguage } from './push-delivery.js';
 
 @Injectable()
 export class FcmPushAdapter implements PushDelivery {
@@ -16,21 +16,24 @@ export class FcmPushAdapter implements PushDelivery {
     }
   }
 
-  sendJobReady(token: string, jobId: string) {
+  /** The lock screen never shows document or event text. */
+  sendJobReady(token: string, jobId: string, language: PushLanguage = 'en') {
     return this.send({
       token,
-      notification: { title: 'Githot Lens', body: 'Your result is ready. Open the app to view it.' },
+      notification: { title: 'Githot Lens', body: language === 'vi' ? 'Kết quả đã sẵn sàng. Mở ứng dụng để xem.' : 'Your result is ready. Open the app to view it.' },
       data: { kind: 'job-ready', jobId },
       // Same tag/collapse key per job: a duplicate delivery replaces the notification instead of stacking.
       android: { collapseKey: `job-${jobId}`.slice(0, 64), notification: { channelId: 'lens-updates', tag: jobId }, ttl: 3600000 },
     });
   }
 
-  /** Vietnamese, like every message of the Zalo bot. The lock screen never shows the event. */
-  sendZaloDraft(token: string, draftId: string, count: number, confirmed: boolean) {
+  sendZaloDraft(token: string, draftId: string, count: number, confirmed: boolean, language: PushLanguage = 'vi') {
+    const body = language === 'en'
+      ? confirmed ? 'You confirmed a schedule in Zalo. Tap to save it.' : count > 1 ? `${count} new draft events from Zalo. Tap to review them.` : 'New draft event from Zalo. Tap to review it.'
+      : confirmed ? 'Bạn đã xác nhận lịch trên Zalo. Bấm để lưu vào lịch.' : count > 1 ? `Có ${count} bản nháp lịch mới từ Zalo. Bấm để kiểm tra.` : 'Có bản nháp lịch mới từ Zalo. Bấm để kiểm tra.';
     return this.send({
       token,
-      notification: { title: 'Githot Lens', body: confirmed ? 'Bạn đã xác nhận lịch trên Zalo. Bấm để lưu vào lịch.' : count > 1 ? `Có ${count} bản nháp lịch mới từ Zalo. Bấm để kiểm tra.` : 'Có bản nháp lịch mới từ Zalo. Bấm để kiểm tra.' },
+      notification: { title: 'Githot Lens', body },
       data: { kind: 'zalo-draft', draftId, count: String(count) },
       android: { collapseKey: `zalo-${draftId}`.slice(0, 64), notification: { channelId: 'lens-updates', tag: `zalo-${draftId}` }, ttl: 3600000 },
     });

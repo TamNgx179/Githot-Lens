@@ -7,7 +7,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
 import { Model } from 'mongoose';
-import { PUSH_DELIVERY, type PushDelivery } from './adapters/push-delivery.js';
+import { PUSH_DELIVERY, type PushDelivery, type PushLanguage } from './adapters/push-delivery.js';
 import { User } from '../users/schemas/user.schema.js';
 import { denied } from '../auth/security/session.service.js';
 import { DeviceDto } from './dto/device.dto.js';
@@ -60,6 +60,7 @@ export class NotificationsService {
                           token: dto.token,
                           sessionId,
                           updatedAt: new Date(),
+                          ...(dto.language ? { language: dto.language } : {}),
                         },
                       ],
                     ],
@@ -98,14 +99,14 @@ export class NotificationsService {
    */
   async sendJobReady(userId: string, jobId: string, already: readonly string[] = []): Promise<JobReadyDelivery> {
     if (!/^[a-zA-Z0-9-]{1,80}$/.test(jobId)) throw new Error('INVALID_JOB_ID');
-    return this.deliver(userId, already, token => this.delivery.sendJobReady(token, jobId));
+    return this.deliver(userId, already, (token, language) => this.delivery.sendJobReady(token, jobId, language));
   }
   /** Same owner, session and device rules as `sendJobReady`; used only by the worker's Zalo draft outbox. */
   async sendZaloDraft(userId: string, draftId: string, count: number, already: readonly string[] = [], confirmed = false): Promise<JobReadyDelivery> {
     if (!/^[a-f0-9]{32}$/.test(draftId)) throw new Error('INVALID_DRAFT_ID');
-    return this.deliver(userId, already, token => this.delivery.sendZaloDraft(token, draftId, count, confirmed));
+    return this.deliver(userId, already, (token, language) => this.delivery.sendZaloDraft(token, draftId, count, confirmed, language));
   }
-  private async deliver(userId: string, already: readonly string[], send: (token: string) => Promise<'sent' | 'invalid-token'>): Promise<JobReadyDelivery> {
+  private async deliver(userId: string, already: readonly string[], send: (token: string, language?: PushLanguage) => Promise<'sent' | 'invalid-token'>): Promise<JobReadyDelivery> {
     if (process.env.FCM_ENABLED !== 'true')
       throw new ServiceUnavailableException({ code: 'PUSH_NOT_CONFIGURED' });
     const user = await this.users
@@ -133,7 +134,7 @@ export class NotificationsService {
       ) { await unbind(device.token); continue; }
       let outcome: 'sent' | 'invalid-token';
       try {
-        outcome = await send(device.token);
+        outcome = await send(device.token, device.language);
       } catch {
         retry = true;
         continue;

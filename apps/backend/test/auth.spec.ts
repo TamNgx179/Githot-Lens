@@ -139,6 +139,9 @@ describe('Auth HTTP + MongoDB transaction thực', () => {
     for (let i = 0; i < 7; i++) await register('installation-id-000' + i, 'synthetic-fcm-token-000' + i).expect(201);
     await register('installation-id-0006', 'synthetic-fcm-token-0006').expect(201);
     const stored = await app.get(getModelToken(User.name)).findById(a.user.id).select('+pushDevices');
+    const speak = (language?: string) => request(app.getHttpServer()).post('/v1/notifications/devices').auth(a.accessToken, { type: 'bearer' }).send({ installationId: 'installation-id-0006', token: 'synthetic-fcm-token-0006', language });
+    const spoken = async () => (await app.get(getModelToken(User.name)).findById(a.user.id).select('+pushDevices')).pushDevices.at(-1).language;
+    await speak('xx').expect(400); await speak('vi').expect(201); expect(await spoken()).toBe('vi'); await speak('en').expect(201); expect(await spoken()).toBe('en');
     expect(stored.pushDevices).toHaveLength(5); expect((await me(a.accessToken)).body.pushDevices).toBeUndefined();
     await request(app.getHttpServer()).delete('/v1/notifications/devices').auth(a.accessToken, { type: 'bearer' }).send({ installationId: 'installation-id-0006' }).expect(200);
     const remaining = await app.get(getModelToken(User.name)).findById(a.user.id).select('+pushDevices'); expect(remaining.pushDevices).toHaveLength(4);
