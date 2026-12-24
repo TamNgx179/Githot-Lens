@@ -4,7 +4,7 @@ Nhắn riêng cho bot, hoặc gọi bot trong nhóm bằng @tên-bot, để tạ
 
 **Giới hạn gói Basic của Zalo** (đọc ngày 23/12/2026): 50 người dùng mỗi bot, 3 nhóm, 3.000 tin gửi đi mỗi tháng. 50 người chỉ đủ cho nhóm thử, **không đủ để phát hành công khai**. Muốn mở rộng, cần hỏi Zalo về gói cao hơn trước.
 
-**Thông báo đẩy:** mỗi tin nhắn tạo được nháp gửi một thông báo tới máy đã bật "Thông báo đẩy" trong Hồ sơ. Bấm vào sẽ mở đúng nháp, hoặc mở danh sách nếu tin có nhiều lịch. Thông báo không chứa nội dung lịch. Cần `FCM_ENABLED=true` và cờ `jobReadyPush` đang bật; worker là nơi gửi.
+**Thông báo đẩy:** mỗi tin nhắn tạo được nháp gửi một thông báo tới máy đã bật "Thông báo đẩy" trong Hồ sơ. Bấm vào sẽ mở đúng nháp, hoặc mở danh sách nếu tin có nhiều lịch. Thông báo không chứa nội dung lịch và viết theo ngôn ngữ đang chọn trong app. Nháp cũng nằm trong chuông của app cho tới khi được lưu, bỏ hoặc hết hạn. Cần `FCM_ENABLED=true` và cờ `jobReadyPush` đang bật; worker là nơi gửi.
 
 ## 1. Tạo bot
 

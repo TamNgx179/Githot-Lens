@@ -23,7 +23,8 @@ export interface ZaloDraft { _id: string; userId: string; draft: ZaloDraftConten
   /** Zalo name of the group member whose message listed this user's e-mail. */ sharedBy?: string;
   /** The bot has asked "is this right?" in one chat. Until then the app does not show the draft; without an answer it becomes an ordinary draft. */
   ask?: { chat: string; until: Date; shareWith: string[]; shared: boolean };
-  /** Confirmed in Zalo, but only the phone can write it: the app saves it to the device calendar. */ approved?: boolean }
+  /** Confirmed in Zalo, but only the phone can write it: the app saves it to the device calendar. */ approved?: boolean;
+  /** Opened from the bell or from its push notification. */ readAt?: Date }
 /** Drafts that belong to the app now. */
 export const released = (now = new Date()) => ({ $or: [{ ask: { $exists: false } }, { 'ask.until': { $lte: now } }] });
 

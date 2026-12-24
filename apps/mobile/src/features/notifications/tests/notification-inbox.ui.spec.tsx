@@ -248,3 +248,25 @@ it('drops a deferred push read when the account changes before it can be sent', 
   expect(posts).toEqual(['notifications/inbox/one/read']);
   expect(open).not.toHaveBeenCalled();
 });
+
+describe('Zalo drafts in the bell', () => {
+  const draft = { draftId: 'a'.repeat(32), count: 1, confirmed: false, createdAt: '2026-11-19T01:00:00Z', read: false };
+  function DraftView({ openDraft }: { openDraft: jest.Mock }) { const inbox = useNotificationInbox(() => {}, () => {}, openDraft); return <>{inbox.bell}{inbox.screen}</>; }
+  const show = (openDraft = jest.fn()) => render(<PaperProvider settings={{ icon: () => null }}><DraftView openDraft={openDraft} /></PaperProvider>);
+  it('counts and lists them with document results, newest first, and opens the draft', async () => {
+    let read = false; const openDraft = jest.fn();
+    mockRequest.mockImplementation(async (_path, method) => { if (method === 'POST') { read = true; return { ok: true }; } return { items: [row('one')], unread: 1, next: null, zalo: [{ ...draft, read }, { ...draft, draftId: 'b'.repeat(32), count: 2, confirmed: true, createdAt: '2026-11-17T01:00:00Z', read: true }] }; });
+    await show(openDraft); expect(await screen.findByRole('button', { name: 'Notifications, 2 unread' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /, (un)?read$/ }).map(item => item.props.accessibilityLabel).filter(label => !/^Notifications/.test(label))).toEqual(['New draft from Zalo, unread', 'Document result ready, unread', 'Zalo schedule to save, read']);
+    const item = screen.getByRole('button', { name: 'New draft from Zalo, unread' }); await waitFor(() => expect(item).toBeEnabled()); await fireEvent.press(item);
+    expect(openDraft).toHaveBeenCalledWith(draft.draftId, true); expect(mockRequest).toHaveBeenCalledWith(`notifications/inbox/zalo/${draft.draftId}/read`, 'POST', {}, 'synthetic');
+    expect(await screen.findByRole('button', { name: 'Notifications, 1 unread' })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Zalo schedule to save, read' })); expect(openDraft).toHaveBeenLastCalledWith('b'.repeat(32), false);
+  });
+  it('opens Calendar even when the draft is gone, then drops the row', async () => {
+    let gone = false; const openDraft = jest.fn();
+    mockRequest.mockImplementation(async (_path, method) => { if (method === 'POST') { gone = true; throw new Error('404'); } return { items: [], unread: 0, next: null, zalo: gone ? [] : [draft] }; });
+    await show(openDraft); const item = await screen.findByRole('button', { name: 'New draft from Zalo, unread' }); await waitFor(() => expect(item).toBeEnabled()); await fireEvent.press(item);
+    expect(openDraft).toHaveBeenCalledTimes(1); expect(await screen.findByText('No notifications yet.')).toBeTruthy(); expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
