@@ -8,14 +8,15 @@
 
 [SVG kiến trúc hệ thống](images/system-architecture.svg) | [Nguồn logo và đối chiếu source](images/README.md)
 
-Sơ đồ dùng cùng bố cục phân vùng với AI-SCAM: clients → cổng HTTPS → API/worker → module AI/RAG → model providers; hàng dưới chứa VPS/CI/CD, dữ liệu, dịch vụ ngoài và vận hành. Module AI/RAG là code chạy trong API/worker, không phải hai container riêng. Một đường nối vào vùng dữ liệu/dịch vụ biểu thị quan hệ với cả nhóm; chi tiết giao tiếp nằm trong sequence tương ứng.
+Sơ đồ đi từ trái sang phải: người dùng (app, Zalo, trang quản trị) → cổng HTTPS → API/worker → module AI → dịch vụ ngoài; hàng dưới là phát hành, dữ liệu và trang công khai. Tin nhắn Zalo vào API qua webhook; worker xử lý rồi trả lời qua Zalo Bot API. Module AI/RAG là code chạy trong API/worker, không phải hai container riêng. Một đường nối vào vùng dữ liệu/dịch vụ biểu thị quan hệ với cả nhóm; chi tiết giao tiếp nằm trong sequence tương ứng.
 
 | Thành phần | Trách nhiệm | Source chính |
 | --- | --- | --- |
 | Android | UI Chat/Tài liệu/Lịch/Hồ sơ, SQLite theo owner, native bridge, nhận thông báo | `apps/mobile/src/app/`, `apps/mobile/src/features/`, `apps/mobile/modules/` |
 | Admin web | Đăng nhập, RBAC, feature flags, audit, provider status và usage | `apps/admin/src/` |
 | NestJS API | Authentication, authorization, validation, chat streaming, job intake, Calendar và inbox | `apps/backend/src/app.module.ts`, `apps/backend/src/features/` |
-| Worker | Một consumer chung: Calendar, tài liệu/RAG, cancel/cleanup, FCM completion outbox | `apps/worker/src/main.mjs`, `apps/worker/src/consumer.mjs` |
+| Worker | Một consumer chung: Calendar, tài liệu/RAG, bot Zalo, cancel/cleanup, FCM completion outbox | `apps/worker/src/main.mjs`, `apps/worker/src/consumer.mjs` |
+| Bot Zalo | Nhận webhook, kết nối tài khoản, hỏi xác nhận, lưu lịch hoặc bản nháp | `apps/backend/src/features/zalo-bot/` |
 | MongoDB | Users/phiên, jobs/outbox, cache lịch, inbox, RAG index và cleanup | Các schema trong `apps/backend/src/features/` |
 | Redis/BullMQ | Queue chung, rate limit/quota và khóa singleton worker | `apps/backend/src/features/calendar/`, `apps/backend/src/features/document-jobs/` |
 
@@ -183,7 +184,7 @@ Source: [compose.yaml](../compose.yaml), [deploy guide](../deploy/README.md), [v
 
 ## Sequence diagrams
 
-Các sơ đồ dưới đây mô tả thứ tự gọi, dữ liệu trả về và các nhánh cần kiểm. Dải vàng là điều kiện/nhánh xử lý; không phải một lời gọi mạng. HTTP streaming, job nền và native Calendar là các ranh giới khác nhau.
+Các sơ đồ dưới đây mô tả thứ tự gọi, dữ liệu trả về và các nhánh cần kiểm. Dải cam là điều kiện/nhánh xử lý; không phải một lời gọi mạng. HTTP streaming, job nền và native Calendar là các ranh giới khác nhau.
 
 ### Đăng nhập và phiên Lens
 
@@ -216,6 +217,30 @@ Source: `rag-index.handler.ts`, `rag-index.ts`, `rag-retriever.ts`, `chat.servic
 [SVG sequence Calendar/FCM](images/sequence-calendar-job.svg)
 
 Source: `calendar-document.handler.ts`, `consumer.mjs`, `job-ready-push.dispatcher.ts`, `CalendarScreen.tsx`, `calendar.worker.ts` và module `lens-calendar`. Thông báo hoàn tất và đọc bản nháp không tự ghi lịch. Nhắc lịch máy dùng alarm native riêng; FCM trong sơ đồ là thông báo job-ready.
+
+### Kết nối và đồng bộ Google Calendar
+
+![Sequence cấp quyền Google Calendar, đồng bộ qua worker và webhook](images/sequence-google-calendar.png)
+
+[SVG sequence Google Calendar](images/sequence-google-calendar.svg)
+
+Source: `apps/backend/src/features/calendar/` (`calendar.service.ts`, `calendar.worker.ts`, `calendar.webhook.ts`). Token Google được mã hóa trước khi lưu; app chỉ đọc bản lưu qua API.
+
+### Kết nối tài khoản Zalo
+
+![Sequence bot gửi link dùng một lần và người dùng xác nhận trong app](images/sequence-zalo-link.png)
+
+[SVG sequence kết nối Zalo](images/sequence-zalo-link.svg)
+
+Source: `apps/backend/src/features/zalo-bot/zalo-bot.service.ts`. Link chứng minh quyền dùng tài khoản Zalo, phiên đăng nhập chứng minh tài khoản Lens; unique index giữ quan hệ một Zalo với một Lens.
+
+### Tạo lịch qua bot Zalo
+
+![Sequence nhắn lịch, bot hỏi lại, xác nhận và lưu vào Google Calendar](images/sequence-zalo-calendar.png)
+
+[SVG sequence tạo lịch qua Zalo](images/sequence-zalo-calendar.svg)
+
+Source: `apps/backend/src/features/zalo-bot/`, `zalo-calendar.saver.ts`. Bot chỉ báo "Đã lưu" khi Google đã xác nhận. Các trường hợp còn lại: [zalo-bot.md](zalo-bot.md).
 
 ## Kiểm chứng
 
