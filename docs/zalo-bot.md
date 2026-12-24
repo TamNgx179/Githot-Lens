@@ -10,7 +10,7 @@ Nhắn riêng cho bot, hoặc gọi bot trong nhóm bằng @tên-bot, để tạ
 
 1. Trong Zalo, tìm Official Account **Zalo Bot Manager**, mở menu **Tạo bot**. Tên phải bắt đầu bằng "Bot".
 2. Zalo gửi **Bot Token** qua tin nhắn. Ai có token đều điều khiển được bot: không gửi qua chat nhóm, không chụp màn hình, không commit.
-3. Lấy link HTTPS mở bot (từ trang hoặc mã QR của bot) để dùng cho `ZALO_BOT_URL`.
+3. Mở mã QR của bot trong Zalo và đọc link bên trong, dạng `https://zalo.me/<dãy số>`, để dùng cho `ZALO_BOT_URL` (bỏ `?src=qr`, đổi `http` thành `https`). Dãy số này **khác** `id` mà API `getMe` trả về. Mở thử link: trang phải hiện đúng tên bot. `https://zalo.me/` không có dãy số chỉ mở trang chủ Zalo.
 
 ## 2. Đặt biến trên server
 
@@ -21,7 +21,7 @@ Mở file `LENS_BACKEND_ENV_FILE` bằng trình soạn thảo (không dùng `ech
 | `ZALO_BOT_ENABLED` | `true` |
 | `ZALO_BOT_TOKEN` | token Zalo gửi |
 | `ZALO_BOT_WEBHOOK_SECRET` | chuỗi ngẫu nhiên 32-256 ký tự `A-Z a-z 0-9 _ -`, ví dụ kết quả của `openssl rand -hex 32` |
-| `ZALO_BOT_URL` | link HTTPS mở bot |
+| `ZALO_BOT_URL` | `https://zalo.me/<dãy số trong mã QR>` |
 
 Cần thêm `LENS_CHAT_ENABLED=true` và provider AI chính có trong `CHAT_PRIVATE_DATA_PROVIDERS`. Bot không dùng provider dự phòng. API và worker dùng chung file này; **worker phải chạy** (profile `calendar`) thì tin nhắn mới được xử lý.
 
@@ -67,7 +67,7 @@ Worker tự hỏi Zalo để lấy tin, nên máy không cần địa chỉ côn
    ZALO_BOT_MODE=polling
    ZALO_BOT_TOKEN=<token của bot thử>
    ZALO_BOT_WEBHOOK_SECRET=<chuỗi ngẫu nhiên>
-   ZALO_BOT_URL=<link HTTPS mở bot>
+   ZALO_BOT_URL=https://zalo.me/<dãy số trong mã QR>
    ```
 
    Cần `NODE_ENV=development` vì Docker image mặc định là `production`, và chế độ này bị từ chối ở production. Secret vẫn bắt buộc vì dùng để mã hóa; tạo bằng `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
