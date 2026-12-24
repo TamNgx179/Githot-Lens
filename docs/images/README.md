@@ -4,7 +4,7 @@ Mỗi sơ đồ có SVG chỉnh sửa được và PNG cùng tên. Hình vẽ t�
 
 | Tệp | Nội dung |
 | --- | --- |
-| `system-architecture` | App Android, bot Zalo, trang quản trị, API, worker, AI/RAG, dữ liệu, dịch vụ ngoài và phát hành |
+| `system-architecture` | App Android, bot Zalo, trang quản trị, API, worker, AI, dữ liệu và dịch vụ ngoài, chia theo tầng |
 | `document-ai-flow` | OCR, RAG, chat và trích lịch |
 | `deployment-cicd` | GitHub Actions, GHCR, VPS, HTTPS edge/Caddy, Docker và private data |
 | `sequence-ocr` | Đọc PDF, OCR, SQLite và checkpoint |
