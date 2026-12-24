@@ -100,7 +100,7 @@ export function ProfileScreen() {
           <PreferenceToggle kind="notification" label={t('Push notifications', 'Thông báo đẩy')}
             values={[t('Off', 'Tắt'), t('On', 'Bật')]} disabled={busy || !profile || loading || error}
             checked={Boolean(profile?.pushEnabled) && permission} onChange={enabled => void run(async () => {
-            const result = enabled ? await pushController.enable() : await pushController.disable();
+            const result = enabled ? await pushController.enable(language) : await pushController.disable();
             if (!alive.current) return;
             if (result.profile) setProfile(result.profile);
             if (result.state === 'on') setPermission(true);

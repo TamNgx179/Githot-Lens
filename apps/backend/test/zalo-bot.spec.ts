@@ -208,6 +208,16 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
       await agree(zaloId, SENTENCE); const pending = (await store.drafts.findOne({ 'push.state': 'pending', createdAt: { $gt: new Date(Date.now() - 60_000) } }))!; await api(who, 'delete', `drafts/${pending._id}`).expect(204); await push().drain();
       await agree(zaloId, SENTENCE); await api(who, 'delete', 'link').expect(204); await push().drain(); expect(send).not.toHaveBeenCalled(); send.mockRestore();
     });
+    it('lists announced drafts in the bell until they are gone, for their owner only', async () => {
+      const who = await account(), other = await account(), zaloId = await link(who), bell = (from: any, path = '', method: 'get' | 'post' = 'get') => (request(app.getHttpServer()) as any)[method](`/v1/notifications/inbox${path}`).auth(from.accessToken, { type: 'bearer' });
+      await say(zaloId, SENTENCE); expect((await bell(who).expect(200)).body.zalo).toEqual([]);
+      await say(zaloId, 'ok'); const body = (await bell(who).expect(200)).body, [item] = body.zalo; expect(body).toMatchObject({ unread: 0, items: [] }); expect(body.zalo).toHaveLength(1);
+      expect(item).toEqual({ draftId: expect.stringMatching(/^[a-f0-9]{32}$/), count: 1, confirmed: true, read: false, createdAt: expect.any(String) });
+      expect((await bell(other).expect(200)).body.zalo).toEqual([]); await bell(other, `/zalo/${item.draftId}/read`, 'post').expect(404); await bell(who, '/zalo/nope/read', 'post').expect(400);
+      await bell(who, `/zalo/${item.draftId}/read`, 'post').expect(201); await bell(who, `/zalo/${item.draftId}/read`, 'post').expect(201); expect((await bell(who)).body.zalo[0].read).toBe(true);
+      expect((await bell(who, `?before=${'f'.repeat(24)}`).expect(200)).body).not.toHaveProperty('zalo');
+      await api(who, 'delete', `drafts/${item.draftId}`).expect(204); expect((await bell(who)).body.zalo).toEqual([]); await bell(who, `/zalo/${item.draftId}/read`, 'post').expect(404);
+    });
     it('announces an unanswered schedule only when the wait is over', async () => {
       const send = fcm().mockResolvedValue('sent'), who = await account(), zaloId = await link(who); await device(who); await say(zaloId, SENTENCE); await push().drain(); expect(send).not.toHaveBeenCalled();
       await store.drafts.updateMany({}, { $set: { createdAt: new Date(Date.now() - 31 * 60_000), 'ask.until': new Date(Date.now() - 60_000) } }); await push().drain(); await push().drain();

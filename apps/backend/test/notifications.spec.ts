@@ -9,9 +9,9 @@ describe('FCM external boundary', () => {
   const previous = process.env.FCM_ENABLED;
   afterEach(() => { if (previous === undefined) delete process.env.FCM_ENABLED; else process.env.FCM_ENABLED = previous; send.mockReset(); });
   const device = { token: 'synthetic-device-token', sessionId: 'synthetic-session', updatedAt: new Date() };
-  function service(active = true) {
+  function service(active = true, language?: string) {
     const pull = jest.fn<(...args: any[]) => Promise<any>>().mockResolvedValue({});
-    const users = { findOne: () => ({ select: async () => ({ pushDevices: [device], authVersion: 1 }) }), updateOne: pull };
+    const users = { findOne: () => ({ select: async () => ({ pushDevices: [{ ...device, language }], authVersion: 1 }) }), updateOne: pull };
     const sessions = { exists: async () => active };
     return { service: new NotificationsService(users as any, sessions as any, new FcmPushAdapter()), pull };
   }
@@ -30,6 +30,14 @@ describe('FCM external boundary', () => {
     expect(await invalid.service.sendJobReady('u', 'job-1')).toMatchObject({ sent: 0, retry: false }); expect(invalid.pull).toHaveBeenCalled();
     send.mockRejectedValueOnce({ code: 'messaging/internal-error' }); expect(await service().service.sendJobReady('u', 'job-1')).toMatchObject({ sent: 0, retry: true });
     expect(send.mock.calls.at(-1)![0].android).toMatchObject({ collapseKey: 'job-job-1', notification: { tag: 'job-1' } });
+  });
+  it('writes each notification in the language of the app; older apps keep what they had', async () => {
+    process.env.FCM_ENABLED = 'true'; send.mockResolvedValue('message-id'); const draft = 'a'.repeat(32), body = () => send.mock.calls.at(-1)![0].notification.body;
+    for (const [language, job, one, many, confirmed] of [['vi', /^Kết quả/, /^Có bản nháp/, /^Có 3 bản nháp/, /^Bạn đã xác nhận/], ['en', /^Your result/, /^New draft event/, /^3 new draft events/, /^You confirmed/], [undefined, /^Your result/, /^Có bản nháp/, /^Có 3 bản nháp/, /^Bạn đã xác nhận/]] as const) {
+      const { service: target } = service(true, language);
+      await target.sendJobReady('u', 'job-1'); expect(body()).toMatch(job); await target.sendZaloDraft('u', draft, 1); expect(body()).toMatch(one);
+      await target.sendZaloDraft('u', draft, 3); expect(body()).toMatch(many); await target.sendZaloDraft('u', draft, 1, [], true); expect(body()).toMatch(confirmed);
+    }
   });
   it('provider initialization failure stays sanitized and does not send', async () => {
     process.env.FCM_ENABLED = 'true';

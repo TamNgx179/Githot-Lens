@@ -21,8 +21,9 @@ export interface PushPlatform {
   installationId(create: boolean): Promise<string | null>;
 }
 
+export type PushLanguage = 'en' | 'vi';
 export interface PushBackend {
-  register(device: { installationId: string; token: string }): Promise<{ enabled: boolean }>;
+  register(device: { installationId: string; token: string; language?: PushLanguage }): Promise<{ enabled: boolean }>;
   remove(installationId: string): Promise<void>;
   setPreference(enabled: boolean): Promise<UserProfile>;
 }
@@ -40,7 +41,7 @@ export class PushController {
     return pushEnabled ? 'on' : 'off';
   }
 
-  async enable(): Promise<PushResult> {
+  async enable(language?: PushLanguage): Promise<PushResult> {
     if (!this.platform.supported()) return { state: 'unsupported' };
     await this.platform.ensureChannel();
     let permission = await this.platform.getPermission();
@@ -49,7 +50,7 @@ export class PushController {
       permission = await this.platform.requestPermission();
       if (!permission.granted) return { state: permission.canAskAgain ? 'denied' : 'blocked' };
     }
-    const device = { installationId: (await this.platform.installationId(true))!, token: await this.platform.deviceToken() };
+    const device = { installationId: (await this.platform.installationId(true))!, token: await this.platform.deviceToken(), ...(language ? { language } : {}) };
     const registered = await this.backend.register(device);
     if (!registered.enabled) {
       // No sender on the server: do not leave a token behind or claim notifications are on.
@@ -77,12 +78,12 @@ export class PushController {
     if (id) await this.backend.remove(id);
   }
 
-  /** App start / token rotation: refresh the binding only for opted-in users with permission. */
-  async refresh(pushEnabled: boolean | undefined, token?: string): Promise<boolean> {
+  /** App start, token rotation or a new app language: refresh the binding only for opted-in users with permission. */
+  async refresh(pushEnabled: boolean | undefined, token?: string, language?: PushLanguage): Promise<boolean> {
     if (!pushEnabled || !this.platform.supported()) return false;
     if (!(await this.platform.getPermission()).granted) return false;
     const installationId = (await this.platform.installationId(true))!;
-    const result = await this.backend.register({ installationId, token: token ?? await this.platform.deviceToken() });
+    const result = await this.backend.register({ installationId, token: token ?? await this.platform.deviceToken(), ...(language ? { language } : {}) });
     return result.enabled;
   }
 }

@@ -3,7 +3,7 @@ import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
 import { authApi, authManager } from '../../../app/auth-runtime';
-import { PushController, type PushBackend, type PushPlatform } from './push-controller';
+import { PushController, type PushBackend, type PushLanguage, type PushPlatform } from './push-controller';
 
 const KEY = 'lens-push-installation';
 
@@ -43,8 +43,8 @@ export async function disablePush() {
   await pushController.removeDevice();
 }
 
-export async function refreshPushRegistration() {
+export async function refreshPushRegistration(language: PushLanguage) {
   if (!platform.supported()) return;
   const profile = await authManager!.authorized((access) => authApi!.me(access));
-  await pushController.refresh(profile.pushEnabled);
+  await pushController.refresh(profile.pushEnabled, undefined, language);
 }

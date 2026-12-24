@@ -14,7 +14,7 @@ export class User {
   @Prop({ default: '', maxlength: 240 }) address!: string;
   @Prop({ default: '' }) avatar!: string;
   @Prop({ default: false }) pushEnabled!: boolean;
-  @Prop({ type: [{ installationId: String, token: String, sessionId: String, updatedAt: Date }], default: [], select: false }) pushDevices!: { installationId: string; token: string; sessionId: string; updatedAt: Date }[];
+  @Prop({ type: [{ installationId: String, token: String, sessionId: String, updatedAt: Date, language: String }], default: [], select: false }) pushDevices!: { installationId: string; token: string; sessionId: string; updatedAt: Date; language?: 'en' | 'vi' }[];
 }
 export const UserSchema = SchemaFactory.createForClass(User);
 UserSchema.index({ normalizedEmail: 1 }, { unique: true });

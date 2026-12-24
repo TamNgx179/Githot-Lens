@@ -14,6 +14,9 @@ export class NotificationsController {
   @Post('inbox/:id/read') read(@Req() req: { user: Principal }, @Param('id') id: string) {
     return this.inbox.read(req.user.userId, id);
   }
+  @Post('inbox/zalo/:draftId/read') readDraft(@Req() req: { user: Principal }, @Param('draftId') draftId: string) {
+    return this.inbox.readDraft(req.user.userId, draftId);
+  }
   @Post('inbox/jobs/:jobId/read') readJob(@Req() req: { user: Principal }, @Param('jobId') jobId: string) {
     return this.inbox.readJob(req.user.userId, jobId);
   }

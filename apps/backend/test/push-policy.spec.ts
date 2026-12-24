@@ -90,7 +90,7 @@ describe('push business policy through DI port', () => {
         .compile();
       await module.init();
       expect(module.get(PUSH_DELIVERY)).toBeDefined(); expect(module.get(NotificationsService)).toBeDefined();
-      await expect(module.get(NotificationInbox).list('synthetic-owner')).resolves.toEqual({ unread: 0, next: null, items: [] });
+      await expect(module.get(NotificationInbox).list('synthetic-owner')).resolves.toEqual({ unread: 0, next: null, items: [], zalo: [] });
     } finally { await module?.close(); await connection?.close(); await mongo.stop(); }
   });
 });

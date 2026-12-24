@@ -106,7 +106,7 @@ function MainNavigationContent() {
   const theme = useTheme(),
     insets = useSafeAreaInsets(),
     [notification, setNotification] = useState(false),
-    { t } = usePreferences(),
+    { t, language } = usePreferences(),
     feedback = useFeedback(),
     pushTarget = usePushTarget(),
     navigationRef = useMemo(() => createNavigationContainerRef<MainStackParams>(), []),
@@ -123,22 +123,27 @@ function MainNavigationContent() {
     pushTarget.focus(jobId);
     if (navigationRef.isReady() && navigationRef.getCurrentRoute()?.name === 'Notifications') navigationRef.goBack();
     openDocuments();
-  }, () => { if (navigationRef.isReady()) navigationRef.navigate('Notifications'); });
+  }, () => { if (navigationRef.isReady()) navigationRef.navigate('Notifications'); }, (draftId, single) => {
+    pushTarget.focusDraft(draftId, single);
+    if (navigationRef.isReady() && navigationRef.getCurrentRoute()?.name === 'Notifications') navigationRef.goBack();
+    openTab('Calendar');
+  });
   const inboxHandlers = useRef(inbox);
   inboxHandlers.current = inbox;
   // Latest handlers for long-lived listeners (language can change while subscribed).
-  const handlers = useRef({ openTab, push: pushTarget, notice: (message: string) => feedback.show(message, 'info'), t });
-  handlers.current = { openTab, push: pushTarget, notice: (message: string) => feedback.show(message, 'info'), t };
+  const handlers = useRef({ openTab, push: pushTarget, notice: (message: string) => feedback.show(message, 'info'), t, language });
+  handlers.current = { openTab, push: pushTarget, notice: (message: string) => feedback.show(message, 'info'), t, language };
+  // Also after a language change, so the server writes notifications in the language of the app.
+  useEffect(() => { void refreshPushRegistration(language).catch(() => {}); }, [language]);
   useEffect(() => {
-    void refreshPushRegistration().catch(() => {});
     const rotation = Notifications.addPushTokenListener(() => {
-      void refreshPushRegistration().catch(() => {});
+      void refreshPushRegistration(handlers.current.language).catch(() => {});
     });
     // Payload IDs are not authorization: focus only a job this session holds, refetched with owner checks.
     const router = new PushOpenRouter({
       open: (target) => {
         const { openTab, push } = handlers.current;
-        if (target.kind === 'zalo-draft') { push.focusDraft(target.draftId, target.single); openTab('Calendar'); return; }
+        if (target.kind === 'zalo-draft') { inboxHandlers.current.markDraft(target.draftId); push.focusDraft(target.draftId, target.single); openTab('Calendar'); return; }
         void inboxHandlers.current.markPush(target.jobId); push.focus(target.jobId); openTab('Documents');
       },
       ready: (target) => {
@@ -164,7 +169,7 @@ function MainNavigationContent() {
     );
     const app = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        void refreshPushRegistration().catch(() => {});
+        void refreshPushRegistration(handlers.current.language).catch(() => {});
       }
     });
     return () => {

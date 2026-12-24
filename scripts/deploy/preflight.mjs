@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const PRIVATE_SERVICES = ['mongo', 'mongo-init', 'redis'];
 /** Set by compose files themselves; anything else in backend/worker env must come from the prod env file. */
-const COMPOSE_SET_KEYS = new Set(['HOST', 'PORT', 'MONGODB_URI', 'REDIS_URL', 'NODE_ENV', 'NODE_OPTIONS', 'LENS_RELEASE_IMAGE']);
+const COMPOSE_SET_KEYS = new Set(['HOST', 'PORT', 'MONGODB_URI', 'REDIS_URL', 'NODE_ENV', 'NODE_OPTIONS', 'LENS_RELEASE_IMAGE', 'ANDROID_DOWNLOAD_DIR']);
 export const PREFLIGHT_MARKER = 'LENS_PREFLIGHT_MARKER';
 
 /**

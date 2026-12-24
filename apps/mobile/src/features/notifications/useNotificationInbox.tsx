@@ -10,11 +10,13 @@ import { ListLoading } from '../../shared/components/ListLoading';
 import { surfaceDepth } from '../../shared/components/surface-depth';
 
 type Item = { id: string; jobId: string; createdAt: string; read: boolean };
-type Page = { items: Item[]; unread: number; next: string | null };
+/** A Zalo draft that still waits in Calendar; the server sends these only with the first page. */
+type Draft = { draftId: string; count: number; confirmed: boolean; createdAt: string; read: boolean };
+type Page = { items: Item[]; unread: number; next: string | null; zalo?: Draft[] };
 const baseUrl = process.env.EXPO_PUBLIC_API_URL;
 const call = baseUrl ? createHttpClient(baseUrl, () => new Error('INBOX_UNAVAILABLE'), 'INBOX_UNAVAILABLE') : null;
 
-export function useNotificationInbox(openJob: (jobId: string) => void, openInbox: () => void) {
+export function useNotificationInbox(openJob: (jobId: string) => void, openInbox: () => void, openDraft: (draftId: string, single: boolean) => void = () => undefined) {
   const { user, manager } = useAuth();
   const identity = user ? user.id + ":" + manager.sessionEpoch : null;
   const { t } = usePreferences();
@@ -39,7 +41,7 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
     try {
       const result = await manager.authorized(token => call<Page>('notifications/inbox', 'GET', undefined, token, before ? { before } : undefined));
       if (owner.current !== identity || request !== sequence.current) return;
-      setPage(previous => ({ ...result, owner: identity, items: before && previous?.owner === identity
+      setPage(previous => ({ ...result, owner: identity, zalo: result.zalo ?? (before && previous?.owner === identity ? previous.zalo : undefined), items: before && previous?.owner === identity
         ? [...previous.items, ...result.items.filter(item => !previous.items.some(row => row.id === item.id))] : result.items }));
     } catch {
       if (owner.current === identity && request === sequence.current) setFailed(true);
@@ -92,7 +94,23 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
     }
   };
 
-  const count = current?.unread ?? 0;
+  /** Best effort: the draft opens either way, and a draft that is gone disappears with the reload. */
+  const markDraft = (draftId: string) => {
+    if (!identity || !call) return;
+    setPage(previous => previous?.owner === identity ? { ...previous, zalo: previous.zalo?.map(row => row.draftId === draftId ? { ...row, read: true } : row) } : previous);
+    void manager.authorized(token => call(`notifications/inbox/zalo/${encodeURIComponent(draftId)}/read`, 'POST', {}, token)).catch(() => undefined)
+      .then(() => { if (owner.current === identity) void load(); });
+  };
+
+  const jobReady = t('Document result ready', 'Kết quả tài liệu đã sẵn sàng');
+  const rows = [
+    ...(current?.items ?? []).map(item => ({ id: item.id, createdAt: item.createdAt, read: item.read, icon: 'file-document-outline', title: jobReady,
+      press: () => void mark(`notifications/inbox/${encodeURIComponent(item.id)}/read`, item) })),
+    ...(current?.zalo ?? []).map(item => ({ id: `zalo-${item.draftId}`, createdAt: item.createdAt, read: item.read, icon: 'calendar-outline',
+      title: item.confirmed ? t('Zalo schedule to save', 'Lịch từ Zalo cần lưu') : t('New draft from Zalo', 'Bản nháp mới từ Zalo'),
+      press: () => { markDraft(item.draftId); openDraft(item.draftId, item.count === 1); } })),
+  ].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const count = (current?.unread ?? 0) + (current?.zalo?.filter(item => !item.read).length ?? 0);
   const locale = t('en-US', 'vi-VN');
   const dateLabel = (value: string) => new Date(value).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' });
   const bell = user && <View>
@@ -107,43 +125,42 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
       tintColor={colors.primary} colors={[colors.primary]} />}
     contentContainerStyle={{ flexGrow: 1, padding: 16, paddingBottom: 32, gap: 10, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
     {failed && <View style={{ ...surfaceDepth(dark, 'card'), backgroundColor: colors.surface, borderRadius: 24, padding: 20, gap: 8 }}>
-      {!current?.items.length && <View style={{ alignItems: 'center', paddingVertical: 8 }}>
+      {!rows.length && <View style={{ alignItems: 'center', paddingVertical: 8 }}>
         <ClayIllustration kind="notifications" size={96} />
       </View>}
       <Text accessibilityRole="alert">{t('Could not update notifications.', 'Chưa cập nhật được thông báo.')}</Text>
       <Button icon="refresh" mode="outlined" disabled={busy} onPress={() => void load()}>{t('Try again', 'Thử lại')}</Button></View>}
-    {!current?.items.length && !failed && (busy
+    {!rows.length && !failed && (busy
       ? <ListLoading label={t('Loading notifications…', 'Đang tải thông báo…')} />
       : <View style={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 16, paddingVertical: 32 }}>
         <ClayIllustration kind="notifications" size={160} />
         <Text variant="titleLarge" accessibilityLiveRegion="polite" style={{ textAlign: 'center' }}>{t('No notifications yet.', 'Chưa có thông báo.')}</Text>
         <Text variant="bodyMedium" style={{ textAlign: 'center', color: colors.onSurfaceVariant, maxWidth: 280 }}>
-          {t('Your document results will appear here.', 'Kết quả xử lý tài liệu sẽ hiện ở đây.')}</Text>
+          {t('Document results and Zalo drafts will appear here.', 'Kết quả tài liệu và bản nháp từ Zalo sẽ hiện ở đây.')}</Text>
       </View>)}
-    {!!current?.items.length && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 }}>
+    {!!rows.length && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 }}>
       <Text variant="titleSmall" style={{ flex: 1, color: colors.onSurface }}>{t('Your updates', 'Cập nhật của bạn')}</Text>
       <Text variant="labelMedium" accessibilityLiveRegion="polite" style={{ color: colors.primary,
         backgroundColor: colors.surfaceVariant, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5 }}>
         {count ? t(`${count} unread`, `${count} chưa đọc`) : t('All read', 'Đã đọc hết')}</Text>
     </View>}
-      {current?.items.map((item, index, items) => <Fragment key={item.id}>
+      {rows.map((item, index, items) => <Fragment key={item.id}>
         {(!index || dateLabel(items[index - 1].createdAt) !== dateLabel(item.createdAt)) &&
           <Text accessibilityRole="header" variant="labelLarge" style={{ color: colors.onSurfaceVariant, paddingTop: index ? 14 : 8, paddingBottom: 2 }}>
             {dateLabel(item.createdAt)}</Text>}
         <Pressable accessibilityRole="button" disabled={busy}
         accessibilityState={{ disabled: busy }}
-        accessibilityLabel={item.read ? t('Document result ready, read', 'Kết quả tài liệu đã sẵn sàng, đã đọc')
-          : t('Document result ready, unread', 'Kết quả tài liệu đã sẵn sàng, chưa đọc')}
-        onPress={() => void mark(`notifications/inbox/${encodeURIComponent(item.id)}/read`, item)}
+        accessibilityLabel={`${item.title}, ${item.read ? t('read', 'đã đọc') : t('unread', 'chưa đọc')}`}
+        onPress={item.press}
         style={({ pressed }) => ({ ...surfaceDepth(dark, pressed ? 'field' : 'card'),
           minHeight: 76, padding: 12, borderRadius: 16, flexDirection: 'row', alignItems: 'center', gap: 12,
           opacity: pressed ? .85 : 1, backgroundColor: item.read ? colors.surface : '#334155' })}>
         <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ ...surfaceDepth(dark, 'control'), width: 36, height: 36, borderRadius: 12,
           backgroundColor: item.read ? colors.surfaceVariant : colors.primaryContainer, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon source="file-document-outline" size={20} color={item.read ? colors.onSurfaceVariant : colors.primary} />
+          <Icon source={item.icon} size={20} color={item.read ? colors.onSurfaceVariant : colors.primary} />
         </View>
         <View style={{ flex: 1, gap: 4 }}>
-          <Text variant="titleSmall" style={{ fontWeight: item.read ? '400' : '700', color: item.read ? colors.onSurface : '#FFFFFF' }}>{t('Document result ready', 'Kết quả tài liệu đã sẵn sàng')}</Text>
+          <Text variant="titleSmall" style={{ fontWeight: item.read ? '400' : '700', color: item.read ? colors.onSurface : '#FFFFFF' }}>{item.title}</Text>
           <Text variant="bodySmall" style={{ color: item.read ? colors.onSurfaceVariant : '#E2E8F0' }}>{new Date(item.createdAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</Text>
         </View>
         {!item.read && <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#FFDBB8' }} />}
@@ -151,5 +168,5 @@ export function useNotificationInbox(openJob: (jobId: string) => void, openInbox
       </Pressable></Fragment>)}
       {current?.next && <Button mode="outlined" disabled={busy} onPress={() => void load(current.next!)}>{t('Load more', 'Xem thêm')}</Button>}
   </ScrollView>;
-  return { bell, screen, refresh: load, markPush: (jobId: string) => mark(`notifications/inbox/jobs/${encodeURIComponent(jobId)}/read`) };
+  return { bell, screen, refresh: load, markDraft, markPush: (jobId: string) => mark(`notifications/inbox/jobs/${encodeURIComponent(jobId)}/read`) };
 }

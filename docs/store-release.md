@@ -48,6 +48,8 @@ Ngày 06/10/2026 · Chưa xây dựng hoặc nộp cửa hàng. Danh sách kỹ 
 
 ## Chuẩn bị chung
 
+- [ ] Bản nộp Google Play: nhắc cập nhật phải mở trang Play, không mở link APK. Đổi `UPDATE_URL` trong `apps/mobile/src/features/updates/update-check.ts` và để `/v1/app-release/android` không báo bản mà Play chưa có.
+
 - [ ] Hồ sơ mới: khai báo tên/phone/address/avatar tùy chọn, mục đích đồng bộ tài khoản; chỉ thumbnail, không gửi AI, có xóa. Avatar BE loại EXIF/GPS; Android photo picker không yêu cầu toàn album/vị trí/danh bạ.
 - [ ] FCM: khai báo token thiết bị/dữ liệu SDK và quyền Android 13+, nội dung lock-screen chung; kiểm foreground/background/cold-start/denied/force-stop/token rotation/logout/reset/delete. Không cam kết push đúng giờ hoặc thay polling.
 - [ ] UI kiểm English/Tiếng Việt/dark/light/system, font lớn và bàn phím; policy prototype trong app không thay URL chính sách công khai có liên hệ trước phát hành.

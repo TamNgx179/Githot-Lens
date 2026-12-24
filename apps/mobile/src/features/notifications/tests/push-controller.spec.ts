@@ -34,6 +34,12 @@ describe('PushController', () => {
     expect(f.backend.register).toHaveBeenCalledWith({ installationId: 'install-0123456789abcdef', token: 'synthetic-fcm-token-0123456789' });
   });
 
+  it('sends the app language when registering and refreshing', async () => {
+    const f = fixture({ permission: { granted: true, canAskAgain: true } });
+    await f.controller.enable('vi'); expect(f.backend.register).toHaveBeenLastCalledWith(expect.objectContaining({ language: 'vi' }));
+    await f.controller.refresh(true, undefined, 'en'); expect(f.backend.register).toHaveBeenLastCalledWith(expect.objectContaining({ language: 'en' }));
+  });
+
   it('denied this time vs blocked forever: no token, no registration, no preference change', async () => {
     const denied = fixture({ afterRequest: { granted: false, canAskAgain: true } });
     expect(await denied.controller.enable()).toEqual({ state: 'denied' });
