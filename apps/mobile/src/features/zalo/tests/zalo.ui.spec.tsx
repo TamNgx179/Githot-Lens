@@ -48,9 +48,10 @@ it.each(['unavailable', 'unknown'])('shows nothing in Profile when the feature i
 it('explains how to connect without any code', async () => {
   api.status.mockResolvedValue(unlinked); const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
   await render(wrap(<ZaloConnection />)); await fireEvent.press(await screen.findByRole('button', { name: 'Zalo, Not connected' }));
-  expect(screen.getByText(/Send the Lens bot any message/)).toBeTruthy(); expect(screen.getByText(/privately or by mentioning it in a group, are processed by Zalo, the Lens server and the AI provider/)).toBeTruthy(); expect(screen.getByText(/visible to everyone/)).toBeTruthy(); expect(screen.queryByText(/code/i)).toBeNull();
-  await press('Open Zalo'); expect(open).toHaveBeenCalledWith('https://zalo.me/1');
-  open.mockRejectedValueOnce(new Error('none')); await press('Open Zalo'); expect(await screen.findByText(/Could not open Zalo/)).toBeTruthy();
+  expect(screen.getByText(/Send “hi” to the bot[\s\S]*Tap the link/)).toBeTruthy(); expect(screen.queryByText(/code/i)).toBeNull();
+  await press('Open Zalo'); expect(open.mock.calls).toEqual([['zalo://zaloapp.com/qr/link/1']]);
+  open.mockClear(); open.mockRejectedValueOnce(new Error('no app')); await press('Open Zalo'); await waitFor(() => expect(open.mock.calls).toEqual([['zalo://zaloapp.com/qr/link/1'], ['https://zalo.me/1']])); expect(screen.queryByText(/Could not open Zalo/)).toBeNull();
+  open.mockRejectedValue(new Error('none')); await press('Open Zalo'); expect(await screen.findByText(/Could not open Zalo/)).toBeTruthy();
 });
 it.each([[unlinked, /cannot send the connection link/], [linked, /You can still send schedules/]])('says when the bot cannot answer', async (state, text) => {
   api.status.mockResolvedValue({ ...state, repliesPaused: true }); await render(wrap(<ZaloConnection />)); await fireEvent.press(await screen.findByRole('button', { name: /^Zalo/ })); expect(screen.getByText(text)).toBeTruthy();
@@ -58,7 +59,7 @@ it.each([[unlinked, /cannot send the connection link/], [linked, /You can still 
 let tickets = 0; const opened = () => offerZaloLink('githotlens://zalo-link?t=' + String(++tickets).padStart(32, '0'));
 it('connects only after confirming both accounts and refreshes an open Profile', async () => {
   api.status.mockResolvedValue(unlinked); await render(wrap(<><ZaloConnection /><ZaloLinkPrompt /></>)); await screen.findByRole('button', { name: 'Zalo, Not connected' });
-  await act(async () => opened()); expect(await screen.findByText(/an@example\.com/)).toBeTruthy(); expect(screen.getByText(/Continue only if this is your own Zalo/)).toBeTruthy(); expect(api.link).not.toHaveBeenCalled();
+  await act(async () => opened()); expect(await screen.findByText(/an@example\.com/)).toBeTruthy(); expect(screen.getByText(/Continue only if this is your own Zalo/)).toBeTruthy(); expect(screen.getByText(/processed by Zalo, the Lens server and the AI provider.*everyone sees its replies/)).toBeTruthy(); expect(api.link).not.toHaveBeenCalled();
   api.status.mockResolvedValue(linked); await press('Connect'); expect(api.link).toHaveBeenCalledWith('token', expect.stringMatching(/^0+1$/)); expect(mockShow).toHaveBeenCalledWith('Zalo connected', 'success');
   expect(await screen.findByRole('button', { name: 'Zalo, Connected as An' })).toBeTruthy(); expect(screen.queryByText(/Continue only if/)).toBeNull();
 });

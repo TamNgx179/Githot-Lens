@@ -1,6 +1,8 @@
 import type { RepeatRule } from '../calendar/calendar-options.js';
 import type { ZaloDraft } from './zalo-bot.store.js';
 
+/** Vietnam has no daylight saving time. */
+const clock = (at: Date) => { const iso = new Date(+at + 7 * 3_600_000).toISOString(); return `${iso.slice(11, 16)} ngày ${iso.slice(8, 10)}/${iso.slice(5, 7)}`; };
 /** All fixed bot messages. */
 export const REPLY = {
   link: (url: string) => `Chào bạn! Bấm link này trên điện thoại có Githot Lens để kết nối Zalo của bạn (dùng được trong 10 phút, đừng gửi cho người khác):\n${url}`,
@@ -17,7 +19,9 @@ export const REPLY = {
   tooLong: 'Tin nhắn quá dài. Hãy gửi phần có lịch, tối đa 4000 ký tự.',
   resend: 'Bạn đã kết nối xong. Hãy gửi lại nội dung lịch giúp mình.',
   unavailable: 'Tính năng tạo lịch đang tạm dừng. Hãy thử lại sau.',
-  limited: 'Đã hết lượt trong lúc này. Hãy thử lại sau hoặc tạo lịch trong app Lens.',
+  stillUnclear: 'Mình chưa rõ ngày giờ. Bạn nhắn rõ hơn giúp mình, ví dụ: "11h ngày 24, 25 và 26/12". Phần đã nói mình vẫn nhớ.',
+  limited: 'Đã hết lượt trong lúc này. Hãy thử lại sau, hoặc tự thêm lịch trong mục Lịch của app Lens.',
+  aiUsedUp: (at: Date) => `Đã hết lượt AI của hôm nay (tính chung app Lens và Zalo). Bạn nhắn lại được từ ${clock(at)}. Cần gấp thì tự thêm lịch trong mục Lịch của app.`,
   tooManyDrafts: 'Bạn đang có 50 bản nháp chờ. Mở Lens để duyệt bớt rồi gửi tiếp.',
   tooManyEvents: 'Tin nhắn có quá nhiều sự kiện. Mỗi lần hãy gửi tối đa 5 sự kiện.',
   aiFailed: 'Chưa đọc được lịch từ tin nhắn này. Hãy thử gửi lại sau ít phút.',
