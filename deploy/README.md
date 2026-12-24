@@ -131,6 +131,12 @@ VPS chỉ nhận file đúng SHA-256 và `versionCode` lớn hơn bản đang ph
 
 PR sửa phần build Android chạy build thử bằng khóa tạm, không đọc secret và không đăng.
 
+### App báo có bản mới
+
+Đặt `LENS_DOWNLOAD_DIR=/srv/githot-lens-download` trong compose env. Backend đọc tên file mà `latest.apk` trỏ tới và trả ở `GET /v1/app-release/android`; app thấy `versionCode` lớn hơn thì hiện nhắc và mở link tải. CD đổi link là đủ, không phải sửa số bằng tay. Không đặt biến này thì app không báo gì, deploy vẫn chạy.
+
+Bắt buộc cập nhật: đặt `ANDROID_MIN_VERSION_CODE=<versionCode>` trong backend.env rồi recreate backend. App thấp hơn số đó phải cập nhật mới dùng tiếp. Chỉ dùng khi bản cũ không còn chạy đúng với server. Bản 0.1.6 trở về trước không có phần nhắc này.
+
 ### Quay về bản trước (tuần 5)
 
 Tự động: bản mới không ready sau khi thay thì script deploy quay về image trước (exit 1). Thủ công, khi bản đã thay xong mới lộ lỗi:

@@ -175,6 +175,8 @@ test('production and candidate retain credentials without an APK-directory depen
   for (const file of ['compose.prod.yaml', 'compose.candidate.yaml']) {
     const overlay = readFileSync(new URL(`../../../deploy/${file}`, import.meta.url), 'utf8');
     assert.doesNotMatch(overlay, /LENS_ANDROID_RELEASE_DIR|\/srv\/lens-downloads|\/opt\/githot-lens\/downloads/);
+    // The update notice may read the download folder, but a host without one must still deploy.
+    for (const [, use] of overlay.matchAll(/\$\{LENS_DOWNLOAD_DIR([^}]*)\}/g)) assert.equal(use, ':-./deploy/site');
     assert.match(overlay, /CODEX_AUTH_DIR/);
     assert.match(overlay, /FIREBASE_CREDENTIALS_DIR/);
   }
