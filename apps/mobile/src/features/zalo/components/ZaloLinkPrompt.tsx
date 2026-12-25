@@ -48,7 +48,7 @@ function Prompt({ ticket }: { ticket: string }) {
     {ready && (!problem || retry) && <>
       <Text>Zalo: <Text style={{ fontWeight: '700' }}>{name || t('no name', 'không có tên')}</Text>{'\n'}Lens: <Text style={{ fontWeight: '700' }}>{user!.email}</Text></Text>
       <Text>{t('Continue only if this is your own Zalo.', 'Chỉ tiếp tục nếu đây là Zalo của chính bạn.')}</Text>
-      <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>{t('Messages to the bot are processed by Zalo, the Lens server and the AI provider. In a group, everyone sees its replies.', 'Tin gửi bot được Zalo, máy chủ Lens và nhà cung cấp AI xử lý. Trong nhóm, mọi người đều thấy bot trả lời.')}</Text>
+      <Text variant="bodySmall" style={{ color: colors.onSurfaceVariant }}>{t('Messages to the bot are processed by Zalo, the Lens server and the AI provider. In a group, everyone sees its replies. In your private chat, the bot may mention busy times from your Google Calendar.', 'Tin gửi bot được Zalo, máy chủ Lens và nhà cung cấp AI xử lý. Trong nhóm, mọi người đều thấy bot trả lời. Trong chat riêng, bot có thể nhắc giờ bận trong Google Calendar của bạn.')}</Text>
     </>}
     {text && <Text accessibilityRole="alert" style={{ color: colors.error }}>{text}</Text>}
   </KeyboardSafeDialog>;

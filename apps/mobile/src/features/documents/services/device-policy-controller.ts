@@ -25,7 +25,7 @@ export class DevicePolicyController {
       if (this.safeSince === null) this.safeSince = now;
       if (now - this.safeSince < this.recoveryMs) {
         const held: ProcessingPolicy = {
-          ...next, mode: 'conservative', ocrMaxLongEdge: 1600,
+          ...next, mode: 'conservative', ocrMaxLongEdge: 1600, maxPixelsPerPdfPage: 1300000,
           // Leaving background/thermal pause allows local work at reduced limits.
           releaseResources: false,
         };

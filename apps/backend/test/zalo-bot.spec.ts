@@ -271,6 +271,28 @@ describe('Zalo bot over HTTP, real Mongo replica set and Redis', () => {
     it('warns about a past time and saves it only because the person confirmed it', async () => {
       const { zaloId } = await connected(); script = calls({ ...meeting, date: '2026-01-02' }); expect((await say(zaloId, SENTENCE))[0]).toMatch(/thời gian này đã qua/); await say(zaloId, 'ok'); expect(await jobs('create')).toHaveLength(1);
     });
+    describe('overlap with events already in the calendar', () => {
+      const at = (start: string, end: string, change: any = {}) => ({ summary: 'Khám răng', status: 'confirmed', start: { dateTime: `${DATE}T${start}:00+07:00` }, end: { dateTime: `${DATE}T${end}:00+07:00` }, ...change });
+      let google: any, items: any[]; const query = () => new URL(`https://x.invalid/${google.mock.calls[0][2]}`).searchParams;
+      beforeEach(() => { items = []; jest.spyOn(calendar(), 'access').mockResolvedValue('synthetic'); google = jest.spyOn(calendar().google, 'call').mockImplementation(async () => ({ items })); });
+      afterEach(() => { google.mockRestore(); jest.mocked(calendar().access).mockRestore(); });
+      it('tells the busy time in the private question without the event name, and still saves on OK', async () => {
+        const { zaloId } = await connected(); items = [at('09:30', '10:30'), at('09:45', '11:00', { summary: 'Khác' })];
+        const [asked] = await say(zaloId, SENTENCE); expect(asked).toContain('Lưu ý: trùng giờ với lịch đã có, 09:30–10:30 và 1 lịch khác.'); expect(asked).not.toContain('Khám răng'); expect(query().get('fields')).not.toContain('summary'); expect(asked).toContain('Đúng chưa?');
+        expect(['timeMin', 'timeMax', 'singleEvents'].map(name => query().get(name))).toEqual([`${DATE}T02:00:00.000Z`, `${DATE}T03:00:00.000Z`, 'true']);
+        // The busy time is not sent to the AI with the next message, and not kept in a draft.
+        script = says('Vâng.'); await say(zaloId, 'hmm'); expect(JSON.stringify(aiRequests)).not.toMatch(/trùng giờ|09:30/); expect(JSON.stringify(await store.drafts.find().toArray())).not.toMatch(/trùng giờ|09:30/);
+        await say(zaloId, 'ok'); expect(await jobs('create')).toHaveLength(1);
+      });
+      it('ignores events that only touch, are marked free, cancelled, or last all day', async () => {
+        const { zaloId } = await connected(); items = [at('08:00', '09:00'), at('10:00', '11:00'), at('09:00', '10:00', { transparency: 'transparent' }), at('09:00', '10:00', { status: 'cancelled' }), { summary: 'Lễ', start: { date: DATE }, end: { date: DATE } }];
+        expect((await say(zaloId, SENTENCE))[0]).not.toContain('trùng giờ');
+      });
+      it('asks as usual when Google fails, and never tells a group about other events', async () => {
+        const { zaloId } = await connected(); google.mockRejectedValueOnce(new Error('synthetic outage')); const [asked] = await say(zaloId, SENTENCE); expect(asked).toContain('Đúng chưa?'); expect(asked).not.toContain('trùng giờ');
+        google.mockClear(); items = [at('09:30', '10:30')]; const [group] = await say(zaloId, SENTENCE, { type: 'GROUP', chat: 'group-clash' }); expect(group).toContain('mình hiểu là'); expect(group).not.toMatch(/trùng/i); expect(google).not.toHaveBeenCalled();
+      });
+    });
     it('never calls an unconfirmed event saved and never drafts it too', async () => {
       const { zaloId } = await connected(); outcome = ['unknown']; const [reply] = await agree(zaloId, SENTENCE);
       expect(reply).toContain('Đang lưu vào Google Calendar'); expect(reply).not.toContain('Đã lưu'); expect(await store.drafts.countDocuments()).toBe(0); expect(await say(zaloId, 'hủy lịch')).toEqual([REPLY.notUndone]);

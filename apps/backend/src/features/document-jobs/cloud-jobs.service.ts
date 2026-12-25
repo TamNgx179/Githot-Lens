@@ -300,20 +300,20 @@ export class CloudJobsService implements OnModuleInit {
         if (job.runtimeVersion === 2 && (job.dispatches ?? 0) >= 5) {
           await this.jobs.updateOne({ _id: job._id, generation: job.generation, state: job.state }, { $set: { state: 'failed', error: 'JOB_UNAVAILABLE', outbox: false, cleanupPending: true }, $inc: { stateVersion: 1 } }); continue;
         }
-        // Reserve reconstruction budget before queue I/O; a lost ACK cannot reset it.
+        // Reserve reconstruction budget before queue I/O; a lost ACK cannot reset it. `queued` is written in the
+        // same step: an idle worker can claim the item before queue.add returns, and process() ignores a
+        // dispatch_pending job whose dispatchAt is in the future, which would delay it by the full 60 s.
         const reserved = await this.jobs.updateOne({ _id: job._id, generation: job.generation, state: job.state, dispatchAt: job.dispatchAt },
-          { $set: { dispatchAt: new Date(Date.now() + 60_000) }, ...(job.runtimeVersion === 2 ? { $inc: { dispatches: 1 } } : {}) });
+          { $set: { state: 'queued', dispatchAt: new Date(Date.now() + 60_000) }, $inc: { stateVersion: 1, ...(job.runtimeVersion === 2 ? { dispatches: 1 } : {}) } });
         if (!reserved.modifiedCount) continue;
         try {
           await queue.add(job.kind, { id: job._id, generation: job.generation, execution: job.executions ?? 0 }, { priority: 1, jobId: `document-${job._id}-${job.generation}`, removeOnComplete: true, removeOnFail: true });
         } catch (error) {
           // Same stable queue ID makes a lost add ACK safe to reconcile; budget reservation remains spent.
-          await this.jobs.updateOne({ _id: job._id, generation: job.generation, outbox: true, state: job.state }, { $set: { dispatchAt: new Date() } });
+          await this.jobs.updateOne({ _id: job._id, generation: job.generation, outbox: true, state: 'queued' }, { $set: { state: job.state, dispatchAt: new Date() }, $inc: { stateVersion: 1 } });
           throw error;
         }
-        // Keep durable outbox marker until claim; a crash between add/update cannot lose acceptance.
-        await this.jobs.updateOne({ _id: job._id, generation: job.generation, outbox: true, state: { $in: ['dispatch_pending', 'queued'] } }, {
-          $set: { state: 'queued', dispatchAt: new Date(Date.now() + 60_000) }, $inc: { stateVersion: 1 } });
+        // The outbox marker stays until a worker claims the job; a crash here cannot lose acceptance.
       }
       // At most three waiting document jobs, then promote one Calendar job into the same FIFO priority.
       // Never reinsert an already promoted job at the tail; continual document arrivals must not starve it.

@@ -459,6 +459,15 @@ describe('cloud admission + shared runtime with real Mongo replica set / isolate
     await expect(jobs.result(a.user.id, snapshot.jobId)).rejects.toMatchObject({ status: 410 });
     await jobs.sweep(); expect((await jobs.jobs.findOne({ _id: snapshot.jobId }))?.state).toBe('expired');
   });
+  it('runs a job at once when an idle worker claims it before queue.add returns', async () => {
+    const owner = (await account()).user.id;
+    const { snapshot } = await prepare(owner); await jobs.submit(owner, snapshot.jobId);
+    const eager = { add: async (_kind: string, data: { id: string; generation: number; execution: number }) => { await jobs.process(data.id, async () => {}, data); },
+      getPrioritized: async () => [] } as unknown as Queue;
+    await jobs.dispatch(eager);
+    expect(await jobs.jobs.findOne({ _id: snapshot.jobId })).toMatchObject({ state: 'succeeded', executions: 1, dispatches: 1, outbox: false });
+    expect(handlerCalls).toBe(1);
+  });
   function ragRuntime(embedder = new FakeAiAdapter()) {
     const store = new MongoRagIndexStore(jobs.connection.db!);
     const registry = new DocumentJobHandlerRegistry();

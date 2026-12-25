@@ -11,7 +11,7 @@ import { ChatAdmission, type AttemptOutcome, type AttemptRelease } from './chat-
 import { CHAT_CONFIG, type ChatConfig } from './chat.config.js';
 import { CHAT_LIMITS, type ChatEnvelope, type ChatSourceRef } from './chat.contract.js';
 import { CHAT_RAG_RETRIEVER, CHAT_TOOLS, type ChatRagRetriever, type ChatToolRegistry } from './chat.ports.js';
-import { buildChatMessages, buildRagMessages, CHAT_INSTRUCTIONS, extractCitations, RAG_INSTRUCTIONS } from './chat-prompt.js';
+import { buildChatMessages, buildRagMessages, CHAT_INSTRUCTIONS, extractCitations, noSourceState, RAG_INSTRUCTIONS } from './chat-prompt.js';
 import { CALENDAR_DRAFT_TOOL, CALENDAR_INSTRUCTIONS, groundCalendarDraft, toolDateContext } from './chat-tools.js';
 import type { ChatStreamDto } from './dto/chat-stream.dto.js';
 
@@ -139,14 +139,17 @@ export class ChatService {
       yield frame({ type: 'accepted', provider: info.id, model: info.model });
       const sources: ChatSourceRef[] = retrieval?.status === 'ok' ? retrieval.contexts.map((c) => ({ chunkId: c.chunkId, page: c.page })) : [];
       if (dto.rag && retrieval) {
-        yield frame({ type: 'sources', status: retrieval.status, documentId: dto.rag.documentId, version: dto.rag.version, sources });
         if (retrieval.status === 'insufficient_sources') {
           // BR-26: report missing data; switching to plain chat is the user's explicit choice.
+          yield frame({ type: 'sources', status: 'insufficient_sources', documentId: dto.rag.documentId, version: dto.rag.version, sources: [] });
           yield frame({ type: 'complete', finishReason: 'insufficient_sources', citations: [], invalidCitations: 0 });
           outcome = 'completed';
           return;
         }
       }
+      // Sources are sent once, so they wait until the model shows whether they answer the question.
+      let held = !!dto.rag;
+      const okSources = () => frame({ type: 'sources', status: 'ok', documentId: dto.rag!.documentId, version: dto.rag!.version, sources });
       // Documents must never be able to trigger tools (BR-26), so RAG answers get no tools.
       const tools = dto.rag ? [] : [...this.tools];
       const request: AiRequest = {
@@ -166,6 +169,15 @@ export class ChatService {
           if (!event.text) continue;
           answer += event.text;
           if (answer.length > CHAT_LIMITS.answerChars) throw new ChatFailure('ANSWER_TOO_LONG');
+          if (held) {
+            const state = noSourceState(answer);
+            if (state !== 'answer') continue;
+            held = false;
+            yield okSources();
+            partial = true;
+            yield frame({ type: 'delta', text: answer });
+            continue;
+          }
           partial = true;
           yield frame({ type: 'delta', text: event.text });
         } else if (event.type === 'tool_call') {
@@ -180,6 +192,16 @@ export class ChatService {
         }
       }
       if (!finishReason) throw new ChatFailure('STREAM_INTERRUPTED', !partial);
+      if (held) {
+        if (noSourceState(answer) === 'no_source') {
+          yield frame({ type: 'sources', status: 'insufficient_sources', documentId: dto.rag!.documentId, version: dto.rag!.version, sources: [] });
+          yield frame({ type: 'complete', finishReason: 'insufficient_sources', citations: [], invalidCitations: 0 });
+          outcome = 'completed';
+          return;
+        }
+        yield okSources();
+        if (answer) yield frame({ type: 'delta', text: answer });
+      }
       for (const call of toolCalls) yield frame({ type: 'tool_call', ...call });
       const { citations, invalid } = dto.rag ? extractCitations(answer, sources) : { citations: [], invalid: 0 };
       yield frame({ type: 'complete', finishReason, citations, invalidCitations: invalid });

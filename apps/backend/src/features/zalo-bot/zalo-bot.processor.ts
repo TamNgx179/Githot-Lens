@@ -331,7 +331,9 @@ export class ZaloBotProcessor implements OnModuleInit, WorkerTask {
         draft.ask = { chat: chatId, until, shareWith: [...new Set([...(old?.shareWith ?? []), ...receivers])], shared: emails.length > 0 || old?.shared === true };
       }
       const all = [...kept, ...drafts], over = all.slice(0, -MAX_ASKED), asked = all.slice(-MAX_ASKED).map(row => ({ ...row, ask: { ...row.ask!, until } })), gone = open.filter(row => !asked.some(item => item._id === row._id) && !over.includes(row));
-      const question = ask ? await say(askReply(asked, target.state, now), groupAskReply(asked, inbound.displayName, target.state)) : null;
+      // Only for the private answer; when the person is busy is not told to a group or the AI, nor kept in a draft.
+      const clashes = ask && !inbound.group ? await this.saver.clashes(link._id, target, asked) : undefined;
+      const question = ask ? await say(askReply(asked, target.state, now, clashes), groupAskReply(asked, inbound.displayName, target.state)) : null;
       // No message can or may be spent on asking: the app asks instead, with its own notification.
       if (!question) return { reply: !ask && await this.store.hit(`to-app:${link._id}`, DAY) === 1 ? await say(REPLY.toApp, REPLY.toApp) : null, write: async session => {
         await forget(session); const old = [...open.filter(row => !kept.includes(row)).map(row => row._id)];

@@ -19,6 +19,8 @@ export interface ProcessingPolicy {
   pageConcurrency: 1;
   ocrMaxLongEdge: 1600 | 2400;
   maxPixelsPerPage: 2000000;
+  /** Scanned PDF pages are drawn to size. On ten A4 layouts 1.3 million pixels read as well as 2 million (scripts/dev/ocr-pages.mjs). */
+  maxPixelsPerPdfPage: 1300000 | 2000000;
   checkpointEveryPage: true;
   releaseResources: boolean;
 }
@@ -50,6 +52,7 @@ export function selectDevicePolicy(state: DeviceState): ProcessingPolicy {
     pageConcurrency: 1,
     ocrMaxLongEdge: conservative ? 1600 : 2400,
     maxPixelsPerPage: 2000000,
+    maxPixelsPerPdfPage: conservative ? 1300000 : 2000000,
     checkpointEveryPage: true,
     releaseResources: paused,
   };

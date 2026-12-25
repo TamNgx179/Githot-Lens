@@ -413,6 +413,23 @@ describe('chat RAG orchestration', () => {
     expect(provider.requests).toHaveLength(0);
   });
 
+  it('reports insufficient sources when the model finds no answer in similar text', async () => {
+    const { service } = setup(() => reply(' [[no-', 'source]]', ' thừa'), { retriever: retriever({ status: 'ok', contexts, citationAllowlist: contexts.map(c => c.chunkId) }) });
+    const frames = await collect(service, ragDto);
+    expect(frames.map((f) => f.type)).toEqual(['accepted', 'sources', 'complete']);
+    expect(frames[1]).toMatchObject({ status: 'insufficient_sources', sources: [] });
+    expect(frames.at(-1)).toMatchObject({ finishReason: 'insufficient_sources', citations: [] });
+    expect(JSON.stringify(frames)).not.toContain('no-source');
+  });
+
+  it('keeps the full text when an answer only starts like the no-source marker', async () => {
+    const { service } = setup(() => reply('[[', 'v2:p1:c1]] Tâm', ' phụ trách.'), { retriever: retriever({ status: 'ok', contexts, citationAllowlist: contexts.map(c => c.chunkId) }) });
+    const frames = await collect(service, ragDto);
+    expect(frames.map((f) => f.type)).toEqual(['accepted', 'sources', 'delta', 'delta', 'complete']);
+    expect(frames.filter((f) => f.type === 'delta').map((f) => (f as { text: string }).text).join('')).toBe('[[v2:p1:c1]] Tâm phụ trách.');
+    expect(frames.at(-1)).toMatchObject({ citations: [{ chunkId: 'v2:p1:c1', page: 1 }] });
+  });
+
   it('maps retrieval failures to HTTP errors and releases admission', async () => {
     const cases: [Error, string, number][] = [
       [new RagError('NOT_FOUND', 'x'), 'RAG_INDEX_NOT_FOUND', 404],

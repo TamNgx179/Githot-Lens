@@ -7,6 +7,7 @@ import { usePreferences } from '../../../shared/preferences/PreferencesProvider'
 import { parseDate, type CalendarDraft } from '../model/calendar-model';
 import { nextRepeatDate, type RepeatRule } from '../model/calendar-options';
 import { withRepeatEnd, type DraftReviewNotes } from '../model/draft-review';
+import { suggestTitleMarks } from '../model/title-marks';
 import { repeatLabel } from './EventOptions';
 
 function useDateLabel() {
@@ -39,6 +40,17 @@ export function SourceMismatchNotice({ notes, draft }: { notes?: DraftReviewNote
       onPress={() => setExpanded(value => !value)} style={{ minHeight: 48, justifyContent: 'center' }}>
       <Text variant="bodySmall" numberOfLines={expanded ? undefined : 2} style={{ color, fontStyle: 'italic' }}>“{notes.quote}”</Text>
     </Pressable>}
+  </Notice>;
+}
+
+/** Only for a title the person has not touched. Nothing changes until they press the button. */
+export function TitleMarksNotice({ title, disabled, onApply }: { title: string; disabled?: boolean; onApply(title: string): void }) {
+  const { t } = usePreferences(), theme = useTheme(), suggestion = suggestTitleMarks(title), color = theme.colors.onPrimaryContainer;
+  if (!suggestion) return null;
+  const words = suggestion.changes.map(change => `“${change.from}”`).join(', ');
+  return <Notice>
+    <Text accessibilityLiveRegion="polite" variant="bodySmall" style={{ color }}>{t(`Check the accents in ${words}.`, `Kiểm tra dấu ở ${words}.`)}</Text>
+    <Button mode="outlined" disabled={disabled} onPress={() => onApply(suggestion.title)}>{t(`Change to “${suggestion.title}”`, `Đổi thành “${suggestion.title}”`)}</Button>
   </Notice>;
 }
 

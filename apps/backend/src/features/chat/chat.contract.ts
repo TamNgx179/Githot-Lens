@@ -43,5 +43,8 @@ export const CHAT_LIMITS = Object.freeze({
   maxToolCalls: 5,
 });
 
+/** First output of the model when no retrieved source answers the question. Never sent to clients. */
+export const NO_SOURCE_MARKER = '[[no-source]]';
+
 /** Citation marker the model is instructed to use: `[[v3:p2:c1]]`. */
 export const CITATION_MARKER = /\[\[([A-Za-z0-9:_-]{1,80})\]\]/g;

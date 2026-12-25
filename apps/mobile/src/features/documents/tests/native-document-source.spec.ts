@@ -36,8 +36,15 @@ describe('native document source adapter', () => {
     expect(await native.extractPage(1, policy, signal())).toEqual({ page: 1, text: 'Trang 1', method: 'ocr' });
     await native.release();
     await native.release();
-    expect(calls).toEqual(['inspect:content://picker/doc.pdf:task-00000001', 'extract:task-00000001:1:1600:2000000', 'release:task-00000001']);
+    expect(calls).toEqual(['inspect:content://picker/doc.pdf:task-00000001', 'extract:task-00000001:1:1600:1300000', 'release:task-00000001']);
     await expect(native.extractPage(2, policy, signal())).rejects.toThrow('SOURCE_RELEASED');
+  });
+
+  it('keeps the full pixel budget for photos on a saving device', async () => {
+    const { binding, calls } = fakeBinding({ inspect: async () => ({ kind: 'image', sizeBytes: 1200, pageCount: 1, checksum: CHECKSUM }) });
+    const native = source(binding); await native.inspect(signal());
+    await native.extractPage(1, selectDevicePolicy({ ...standard, totalRamBytes: 3e9 }), signal());
+    expect(calls).toEqual(['extract:task-00000001:1:1600:2000000']);
   });
 
   it('refuses missing native, remote URIs, uninspected and out-of-range pages, and paused policies', async () => {
