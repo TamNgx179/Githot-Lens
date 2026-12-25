@@ -8,6 +8,7 @@ import { jobError } from './cloud-job.contract.js';
 @Injectable()
 export class CloudAvailability implements OnModuleDestroy {
   private redis?: Redis;
+  private connecting?: Promise<void>;
   constructor(private readonly config: CalendarConfig, @Optional() private readonly flags?: FeatureFlagsService) {}
   private async supported() {
     try {
@@ -17,7 +18,9 @@ export class CloudAvailability implements OnModuleDestroy {
           enableOfflineQueue: false, connectTimeout: 2000, commandTimeout: 2000, retryStrategy: () => null });
         this.redis.on('error', () => undefined);
       }
-      if (this.redis.status === 'wait' || this.redis.status === 'end') await this.redis.connect();
+      // Requests arriving during the first connection wait for it instead of reporting the worker as unavailable.
+      if (this.redis.status === 'wait' || this.redis.status === 'end') this.connecting = this.redis.connect().finally(() => { this.connecting = undefined; });
+      if (this.connecting) await this.connecting;
       const [owner, raw] = await this.redis.mget('lens-worker:singleton', 'lens-worker:health');
       return workerPurposes(owner, raw);
     } catch { return []; }

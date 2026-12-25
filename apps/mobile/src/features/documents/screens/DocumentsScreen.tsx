@@ -202,7 +202,7 @@ function DocumentsContent({ service, onSelectedContent, onCreateFromDocument, im
 
   const card = { ...surfaceDepth(theme.dark, 'card'), padding: 16, gap: 12, borderRadius: 20, backgroundColor: theme.colors.surface,
     borderWidth: 1, borderColor: theme.colors.outlineVariant };
-  const completedDocuments = documents.filter(document => document.status === 'ready');
+  const completedDocuments = documents.filter(document => document.status !== 'processing');
   const openDocument = (id: string, action: 'view' | 'use' | 'delete' = 'view') => {
     const document = documents.find(item => item.id === id);
     if (!document || busy) return;
@@ -246,12 +246,17 @@ function DocumentsContent({ service, onSelectedContent, onCreateFromDocument, im
         <View style={{ flex: 1, gap: 3 }}>
           <Text variant="titleMedium" numberOfLines={2}>{document.name}</Text>
           <Text variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
-            {t(document.pages.length === 1 ? '1 page' : `${document.pages.length} pages`, `${document.pages.length} trang`)}
+            {document.status !== 'ready'
+              ? t(`Unfinished, ${document.pages.length} of ${document.pageCount} pages`, `Chưa xong, đã xử lý ${document.pages.length}/${document.pageCount} trang`)
+              : t(document.pages.length === 1 ? '1 page' : `${document.pages.length} pages`, `${document.pages.length} trang`)}
           </Text>
         </View>
         <Icon source={expanded ? 'chevron-up' : 'chevron-down'} size={18} color={theme.colors.onSurfaceVariant} />
       </Pressable>
       {expanded && <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', paddingHorizontal: 10, paddingBottom: 8 }}>
+        {document.status !== 'ready' && importTools && <Button icon="file-restore-outline" contentStyle={{ minHeight: 48 }}
+          onPress={() => { setSelection({ service, id: document.id, page: document.pages[0]?.page ?? 1 }); setFileAccess('resume'); }}>
+          {t('Continue importing', 'Tiếp tục nhập tệp')}</Button>}
         <IconButton icon="eye-outline" accessibilityLabel={t('View document', 'Xem tài liệu')} onPress={() => openDocument(document.id)} />
         <IconButton icon="delete-outline" iconColor={theme.colors.error} accessibilityLabel={t('Delete document', 'Xóa tài liệu')} onPress={() => openDocument(document.id, 'delete')} />
       </View>}

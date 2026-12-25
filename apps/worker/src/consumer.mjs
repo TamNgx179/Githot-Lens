@@ -45,6 +45,13 @@ const ragFirst = setTimeout(ragSweep, 20_000);
 const stop = async () => { if (stopping) return; stopping = true; clearInterval(timer); clearInterval(pushTimer); clearInterval(ragTimer); clearTimeout(ragFirst); await worker.stop(); await app.close(); };
 const timer = setInterval(() => { if (ready && process.send) process.send({ type: 'worker-progress', ...worker.progress }); }, 1000);
 for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { void stop(); });
-if (!await worker.start()) { console.warn('WORKER_NOT_STARTED'); await stop(); process.exitCode = 1; } else ready = true;
+// A killed worker leaves its 45 s singleton lock behind. Wait for that lock to expire instead of exiting:
+// immediate exits would use up the supervisor's replacements in a few seconds and leave no consumer.
+let started = await worker.start();
+for (const deadline = Date.now() + 60_000; !started && !stopping && Date.now() < deadline;) {
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  if (!stopping) started = await worker.start().catch(() => false);
+}
+if (!started) { console.warn('WORKER_NOT_STARTED'); await stop(); process.exitCode = 1; } else ready = true;
 }
 try { await startConsumer(); } catch { console.error('WORKER_BOOTSTRAP_FAILED'); process.exit(1); }
