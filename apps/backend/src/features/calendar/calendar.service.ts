@@ -317,6 +317,17 @@ export class CalendarService implements OnModuleInit {
     // Acknowledge the validated caller spelling: Node/ICU and Android may resolve IANA aliases differently.
     return { items: records.map(record => toCalendarView({ ...record.data, lensColor: this.colorCache?.items.find(color => color.key === record.data.colorId)?.color }, zone)).filter(Boolean), viewTimezone: timezone ?? zone, ...(await this.status(userId)) };
   }
+  /** Times already taken in the chosen calendar within [from, to), read live and without event names. Events marked as free are left out. */
+  async taken(userId: string, from: Date, to: Date): Promise<{ start: Date; end: Date }[]> {
+    const c = await this.current(userId);
+    if (c.status !== 'connected') return [];
+    const query = new URLSearchParams({ timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '20', fields: 'items(status,transparency,start,end)' });
+    const page = await this.google.call(c.quotaIdentity || userId, await this.access(c), `calendars/${encodeURIComponent(c.calendarId!)}/events?${query}`);
+    return (Array.isArray(page.items) ? page.items : []).flatMap((event: any) => {
+      const start = new Date(event?.start?.dateTime ?? NaN), end = new Date(event?.end?.dateTime ?? NaN);
+      return event?.status !== 'cancelled' && event?.transparency !== 'transparent' && +start < +to && +end > +from ? [{ start, end }] : [];
+    });
+  }
   async write(userId: string, dto: CalendarWriteDto) {
     const lastDate = dto.endDate || dto.date;
     if (!validDate(dto.date) || !validDate(lastDate) || dto.date < '2026-01-01' || lastDate > '2100-12-31' || lastDate < dto.date ||

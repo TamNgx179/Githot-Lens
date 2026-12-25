@@ -1,11 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { CalendarService } from '../calendar/calendar.service.js';
+import { CalendarService, wallTime } from '../calendar/calendar.service.js';
 import type { ZaloDraft, ZaloDraftContent } from './zalo-bot.store.js';
 
 /** The bot reads and shows dates as Vietnam time, whatever the time zone of the calendar is. */
 export const ZALO_ZONE = 'Asia/Ho_Chi_Minh';
 const WAIT_MS = 15_000, STEP_MS = 250;
+/** The overlap check is a hint, so it may not hold up the question for long or use much Google quota. */
+const CLASH_WAIT_MS = 4_000, CLASH_ROWS = 5;
+export type Clash = { start: Date; end: Date };
 /** `pending`: accepted but not confirmed by Google yet, so it must not become a draft as well. */
 export type SaveResult = 'saved' | 'pending' | 'refused';
 /** `none`: no Google Calendar in use, so the phone may save it. `paused`: Google needs attention in the app first. */
@@ -34,6 +37,19 @@ export class ZaloCalendarSaver {
     const row = await this.calendar.connections.findOne({ userId, status: { $ne: 'disconnected' } }).select('calendarId generation status').lean();
     if (!row) return { state: 'none' };
     return row.status === 'connected' && row.calendarId ? { state: 'ready', calendarId: row.calendarId, generation: row.generation } : { state: 'paused' };
+  }
+  /** Times already taken at the hour of each waiting schedule. Event names are not read, so they never reach Zalo. Unknown (slow or failing Google) looks like none. */
+  async clashes(userId: string, target: SaveTarget, rows: ZaloDraft[]): Promise<Map<string, Clash[]>> {
+    const found = new Map<string, Clash[]>(); let timer: NodeJS.Timeout | undefined;
+    if (target.state !== 'ready') return found;
+    const timed = rows.filter(({ draft }) => !draft.allDay && draft.start && draft.end && complete(draft)).slice(-CLASH_ROWS);
+    const read = Promise.all(timed.map(async ({ _id, draft }) => {
+      const events = await this.calendar.taken(userId, new Date(wallTime(draft.date, draft.start!, ZALO_ZONE)), new Date(wallTime(draft.endDate ?? draft.date, draft.end!, ZALO_ZONE)));
+      if (events.length) found.set(_id, events);
+    })).catch(() => undefined);
+    await Promise.race([read, new Promise<void>(resolve => { timer = setTimeout(resolve, CLASH_WAIT_MS); })]);
+    clearTimeout(timer);
+    return new Map(found);
   }
   private async settle(userId: string, clientRequestId: string, deadline: number): Promise<SaveResult> {
     for (;;) {

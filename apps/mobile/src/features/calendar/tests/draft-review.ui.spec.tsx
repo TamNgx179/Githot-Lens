@@ -64,6 +64,18 @@ it('shows a source mismatch with its quote without blocking, then removes it aft
   expect(screen.queryByText(/Check the time/)).toBeNull();
   await save(); expect(mockGoogle.submit.mock.calls[0][0]).not.toHaveProperty('review');
 });
+it('suggests misread marks in a proposed title and changes it only on request', async () => {
+  await show(review({ title: 'Gặp cổ vấn' }));
+  expect(screen.getByText(/Check the accents in “cổ vấn”/)).toBeTruthy(); expect(screen.getByLabelText('Title')).toHaveDisplayValue('Gặp cổ vấn');
+  await fireEvent.press(screen.getByRole('button', { name: 'Change to “Gặp cố vấn”' }));
+  expect(screen.getByLabelText('Title')).toHaveDisplayValue('Gặp cố vấn'); expect(screen.queryByText(/Check the accents/)).toBeNull();
+  await save(); expect(mockGoogle.submit).toHaveBeenCalledWith(expect.objectContaining({ title: 'Gặp cố vấn' }));
+});
+it('drops the suggestion once the title is edited and saves an unchanged title as it is', async () => {
+  await show(review({ title: 'Gặp cổ vấn' })); await fireEvent.changeText(screen.getByLabelText('Title'), 'Gặp cổ vấn An');
+  expect(screen.queryByText(/Check the accents/)).toBeNull(); await save();
+  expect(mockGoogle.submit).toHaveBeenCalledWith(expect.objectContaining({ title: 'Gặp cổ vấn An' }));
+});
 it('keeps one event for an unsupported repeat and tells the user', async () => {
   await show(review({}, { warnings: ['RECURRENCE_NEEDS_REVIEW'] }));
   expect(screen.getByText(/Only one event will be created/)).toBeTruthy(); await save();

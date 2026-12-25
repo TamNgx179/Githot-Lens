@@ -10,7 +10,7 @@ import { Button, TextInput } from '../../../shared/components/DepthControls';
 import { randomUUID } from 'expo-crypto';
 import { AppIcon } from '../../../shared/components/AppIcon';
 import { CalendarAgendaControls } from '../components/CalendarAgendaControls';
-import { RepeatEnd, RepeatReviewNotice, RepeatSummary, SourceMismatchNotice } from '../components/DraftReviewNotices';
+import { RepeatEnd, RepeatReviewNotice, RepeatSummary, SourceMismatchNotice, TitleMarksNotice } from '../components/DraftReviewNotices';
 import { LocationField } from '../components/LocationField';
 import { changedLocation, withRepeatEnd, type DraftReviewNotes } from '../model/draft-review';
 import { CalendarOverlapNotice } from '../components/CalendarOverlapNotice';
@@ -99,6 +99,8 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
   const formCalendar = editing ? originCalendar(editing) : draftCalendar;
   const [draft, setDraft] = useState<CalendarDraft>(initialDocument?.draft ?? { title: '', date: today, start: '09:00', end: '10:00' });
   const [notes, setNotes] = useState<DraftReviewNotes | null>(initialDocument?.review ?? null);
+  /** The title as it was proposed; suggestions stop once the person edits it. */
+  const [proposedTitle, setProposedTitle] = useState<string | null>(initialDocument?.draft.title ?? null);
   const initialForm = useRef<ReturnType<typeof formDraftState> | null>(null);
   const prefilledForm = useRef(false), editorIdentity = useRef<string | null>(null);
   const [discardConfirmation, setDiscardConfirmation] = useState(false);
@@ -185,7 +187,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
     consumedReview.current = externalReview;
     initialForm.current = formDraftState(request.draft, {}); prefilledForm.current = true; editorIdentity.current = currentEditorIdentity; setDiscardConfirmation(false);
     setEditing(null); setMutationScope(undefined); setRepeatExpanded(false); setDraftCalendar(null); setCreateTargets({}); setErrors({}); setRequestId(request.requestId);
-    setSelected(request.draft.date || today); setDraft({ ...request.draft }); setNotes(request.review ?? null); explicitColor.current = false; setPane('form');
+    setSelected(request.draft.date || today); setDraft({ ...request.draft }); setNotes(request.review ?? null); setProposedTitle(request.draft.title); explicitColor.current = false; setPane('form');
     onReviewConsumed?.();
   }, [externalReview, save, batchWriting, onReviewConsumed, sourceReady, source, setSource, device.restored, reviewSourceUsable, noticeOwner, pane]);
   useEffect(() => {
@@ -451,7 +453,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
       saveRef.current = pendingSave; setSave(pendingSave); setPane('form'); return;
     }
     Keyboard.dismiss(); setSave(null); saveRef.current = null; setMutationScope(scope); setEditing(event || null); setDraftCalendar(event ? originCalendar(event) : device.binding); setRequestId(randomUUID()); setErrors({});
-    explicitColor.current = false; setReadyPalette(''); setNotes(null); setAlsoUpdate(true);
+    explicitColor.current = false; setReadyPalette(''); setNotes(null); setProposedTitle(null); setAlsoUpdate(true);
     const target = device.binding?.writable ? device.binding : copyOf ? bindings.find(item => item.writable) : undefined;
     const nextTargets: CreateTargets = !event && target ? { [accountKey(target)]: target } : {};
     const nextDraft: CalendarDraft = event ? { title: event.title, date: event.date, endDate: event.allDay ? nextCalendarDate(event.endDate, -1) : event.endDate, start: event.allDay ? '09:00' : event.start, end: event.allDay ? '10:00' : event.end,
@@ -912,6 +914,7 @@ export function CalendarScreen({ externalReview, onReviewConsumed, editorOnly = 
             </Pressable>}
           </View>
           {errors.title && <Text style={{ color: theme.colors.error }}>{fieldError(errors.title)}</Text>}
+          {!editing && draft.title === proposedTitle && <TitleMarksNotice title={draft.title} disabled={Boolean(save)} onApply={title => { setProposedTitle(title); setDraft(previous => ({ ...previous, title })); }} />}
         </View>
         <LocationField ref={locationRef} value={draft.location ?? editing?.location ?? ''} originalLength={editing?.location?.length} disabled={Boolean(save)} error={Boolean(errors.location)}
           unsupported={!canSaveLocation && draft.location !== undefined} onChange={value => setDraft(previous => ({ ...previous, location: changedLocation(value, editing?.location) }))} />

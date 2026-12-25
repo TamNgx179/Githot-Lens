@@ -1,5 +1,6 @@
 import type { RepeatRule } from '../calendar/calendar-options.js';
 import type { ZaloDraft } from './zalo-bot.store.js';
+import type { Clash } from './zalo-calendar.saver.js';
 
 /** Vietnam has no daylight saving time. */
 const clock = (at: Date) => { const iso = new Date(+at + 7 * 3_600_000).toISOString(); return `${iso.slice(11, 16)} ngày ${iso.slice(8, 10)}/${iso.slice(5, 7)}`; };
@@ -52,9 +53,9 @@ const SHARED = 'Ai dùng Lens bằng email có trong tin sẽ nhận bản nháp
 const WHERE = { ready: 'OK để lưu vào Google Calendar', none: 'OK để lưu qua app Lens (chưa kết nối Google Calendar)', paused: 'OK để chuyển sang Lens (Google Calendar cần kết nối lại)' } as const;
 type Target = keyof typeof WHERE;
 
-/** Shows everything that an OK would save. */
-export function askReply(rows: ZaloDraft[], target: Target, now = new Date()): string {
-  return `Mình hiểu ${rows.length > 1 ? `${rows.length} lịch` : 'lịch'} như sau (giờ Việt Nam):\n${list(rows, now)}\n\nĐúng chưa? Trả lời ${WHERE[target]}, HỦY để bỏ, hoặc nhắn phần cần sửa.`;
+/** Shows everything that an OK would save. `clashes` tells when the person is busy, so it is for private chats only. */
+export function askReply(rows: ZaloDraft[], target: Target, now = new Date(), clashes?: Map<string, Clash[]>): string {
+  return `Mình hiểu ${rows.length > 1 ? `${rows.length} lịch` : 'lịch'} như sau (giờ Việt Nam):\n${list(rows, now, clashes)}\n\nĐúng chưa? Trả lời ${WHERE[target]}, HỦY để bỏ, hoặc nhắn phần cần sửa.`;
 }
 /** For a group: only what the sender wrote there, and whose event it is. */
 export function groupAskReply(rows: ZaloDraft[], sender: string | null, target: Target): string {
@@ -74,14 +75,21 @@ export function groupResultReply({ saved, pending, phone, unclear, refused }: Ou
   const count = (rows: ZaloDraft[], title: string) => rows.length ? [`${title}${sender ? ` cho ${groupName(sender)}` : ''}: ${rows.length > 1 ? `${rows.length} lịch` : brief(rows[0])}.`] : [];
   return [...count(saved, 'Đã lưu lịch'), ...count(pending, 'Đang lưu lịch'), ...count([...phone, ...unclear, ...refused], 'Đã chuyển sang Lens, mở app để hoàn tất'), ...(shared ? [SHARED] : [])].join(' ');
 }
-function list(rows: ZaloDraft[], now: Date): string {
+const vietnamTime = (at: Date) => new Date(+at + 7 * 3_600_000).toISOString();
+function clashLine(events: Clash[]): string {
+  const [first] = events, start = vietnamTime(first.start), end = vietnamTime(first.end);
+  const time = start.slice(0, 10) === end.slice(0, 10) ? `${start.slice(11, 16)}–${end.slice(11, 16)}` : `${start.slice(11, 16)} ${vietnamese(start.slice(0, 10))} đến ${end.slice(11, 16)} ${vietnamese(end.slice(0, 10))}`;
+  return `Lưu ý: trùng giờ với lịch đã có, ${time}${events.length > 1 ? ` và ${events.length - 1} lịch khác` : ''}.`;
+}
+function list(rows: ZaloDraft[], now: Date, clashes?: Map<string, Clash[]>): string {
   const cut = (text: string) => text.length > 100 ? `${text.slice(0, 99)}…` : text;
-  return rows.map(({ draft, warnings }) => {
+  return rows.map(({ _id, draft, warnings }) => {
     const day = `${DAYS[new Date(`${draft.date}T12:00:00Z`).getUTCDay()]} ${vietnamese(draft.date)}`;
     const last = draft.endDate && draft.endDate !== draft.date ? ` đến ${vietnamese(draft.endDate)}` : '';
     const time = draft.allDay ? 'cả ngày' : draft.start ? draft.start + (draft.end ? `–${draft.end}` : '') : 'chưa có giờ';
     return [`• ${cut(draft.title)}`, `${day}${last}, ${time}`, ...(draft.location ? [`Địa điểm: ${cut(draft.location)}`] : []),
       ...(draft.recurrence ? [`Lặp: ${repeat(draft.recurrence)}`] : draft.recurrenceNeedsReview ? ['Lặp: cần bạn chọn lại trong Lens'] : []),
+      ...(clashes?.get(_id)?.length ? [clashLine(clashes.get(_id)!)] : []),
       ...(!draft.allDay && !(draft.start && draft.end) ? ['Thiếu giờ: hãy nhắn giờ bắt đầu và kết thúc.'] : []),
       ...(Date.parse(`${draft.endDate ?? draft.date}T${draft.allDay ? '23:59' : draft.end ?? draft.start ?? '23:59'}:00+07:00`) < +now && !draft.recurrence ? ['Lưu ý: thời gian này đã qua.'] : []),
       ...(warnings?.some(code => code === 'DATE_NOT_IN_SOURCE' || code === 'TIME_NOT_IN_SOURCE') ? ['Hãy kiểm tra lại ngày giờ.'] : [])].join('\n');

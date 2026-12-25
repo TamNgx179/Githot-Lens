@@ -73,8 +73,9 @@ export function createNativeDocumentSource(options: NativeSourceOptions): Native
       if (!Number.isInteger(page) || page < 1 || page > inspected.pageCount) throw new DocumentError('INVALID_PAGE');
       // A paused policy means stop, never "extract slowly".
       if (policy.mode === 'paused') throw new DocumentError('DEVICE_PAUSED');
-      const raw = await withAbort(binding, taskId, signal,
-        () => binding.extractPage(taskId, page, policy.ocrMaxLongEdge, policy.maxPixelsPerPage));
+      // A photo is decoded in halves, so a smaller limit could cost it far more detail than a PDF page.
+      const pixels = inspected.kind === 'pdf' ? policy.maxPixelsPerPdfPage : policy.maxPixelsPerPage;
+      const raw = await withAbort(binding, taskId, signal, () => binding.extractPage(taskId, page, policy.ocrMaxLongEdge, pixels));
       if (!raw || typeof raw !== 'object') throw new DocumentError('EXTRACTION_FAILED');
       const value = raw as Record<string, unknown>;
       if (value.page !== page || typeof value.text !== 'string' ||

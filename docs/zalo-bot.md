@@ -119,7 +119,7 @@ Zalo chưa ghi rõ tin nhóm có những trường nào. Để tìm hiểu, đ�
 | Thiếu giờ hoặc quy tắc lặp chưa rõ | Bản nháp trong Lens |
 | Không trả lời trong 30 phút | Bản nháp trong Lens, có thông báo đẩy |
 
-Server không ghi được lịch máy; chỉ app đang mở mới ghi được. Mỗi lịch dùng tối thiểu hai tin trả lời của bot trong hạn mức tháng. Bot chưa cảnh báo trùng lịch.
+Server không ghi được lịch máy; chỉ app đang mở mới ghi được. Mỗi lịch dùng tối thiểu hai tin trả lời của bot trong hạn mức tháng. Trong chat riêng, khi đã kết nối Google Calendar, câu hỏi xác nhận có thêm dòng "trùng giờ với lịch đã có" kèm giờ của lịch đó. Server không đọc tên lịch kia, không gửi giờ bận cho AI và không báo trong nhóm. Google chậm quá 4 giây hoặc lỗi thì bot hỏi như thường. `OK` vẫn lưu.
 
 `HỦY KẾT NỐI` ngắt Zalo khỏi Lens.
 

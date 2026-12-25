@@ -17,8 +17,10 @@ test('low memory, low battery, saver and heat override high RAM', () => {
     const policy = selectDevicePolicy({ ...healthy, ...override });
     assert.equal(policy.mode, 'conservative');
     assert.equal(policy.ocrMaxLongEdge, 1600);
+    assert.equal(policy.maxPixelsPerPdfPage, 1300000);
   }
   assert.equal(selectDevicePolicy({ ...healthy, batteryPercent: 20 }).mode, 'standard');
+  assert.equal(selectDevicePolicy(healthy).maxPixelsPerPdfPage, 2000000);
 });
 
 test('severe and higher thermal levels pause and request resource release', () => {

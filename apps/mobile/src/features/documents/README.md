@@ -60,6 +60,17 @@ Pending: root wiring, development build + real-device run of the native module, 
 
 Import-panel resume retains the picked URI for the mounted batch. After a cold start, root must run `DocumentService.recover()` once after restoring a valid session and before starting new work (not while a foreground processor is active). In Documents, select a partial/paused/failed document and use `Choose original file and resume`. The panel accepts exactly one new picker result and calls checksum-checked resume with the existing document ID. It preserves saved-page counts even when a different file is rejected, never re-extracts completed pages, and never creates another record for this resume. Native source grants and URI readability must be checked on Android; this is foreground processing.
 
+## OCR page measurement
+
+Ten synthetic A4 scans (`androidTest/assets/ocr-pages.json`) are read at three image budgets. Accuracy uses the first round, time the median of the other two. An emulator run takes about ten minutes.
+
+```sh
+adb shell am instrument -w -r -e pages true com.githotlens.documents.test/com.githotlens.documents.DocumentSmokeInstrumentation > ocr.txt
+node scripts/dev/ocr-pages.mjs ocr.txt ocr.json
+```
+
+API 36 emulator, 25/12/2026: words read with every mark 623/638 at 2.0 MP, 622/638 at 1600 px, 623/638 at 1.3 MP; ignoring marks, 638, 637 and 637. Page bitmap 7.99, 7.24 and 5.19 MB; time did not differ (3.7–3.8 s). Saving mode therefore uses 1.3 MP for scanned PDF pages. Of 23 misread event titles, the title suggestion restored 12 and never proposed a wrong word. Physical phones are not measured.
+
 ## Verification
 
 ```sh

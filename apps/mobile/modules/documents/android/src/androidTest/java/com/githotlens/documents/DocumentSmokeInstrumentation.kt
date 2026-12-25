@@ -28,9 +28,11 @@ import java.util.concurrent.TimeUnit
 /** Device-only synthetic smoke tests; no account, network, permissions or private files. */
 class DocumentSmokeInstrumentation : Instrumentation() {
   private var benchmark = false
+  private var pages = false
   private var buildId = "unknown"
   override fun onCreate(arguments: Bundle?) {
     benchmark = arguments?.getString("benchmark") == "true"
+    pages = arguments?.getString("pages") == "true"
     buildId = arguments?.getString("buildId")?.takeIf { Regex("^[a-f0-9]{64}$").matches(it) } ?: "unknown"
     super.onCreate(arguments); start()
   }
@@ -78,6 +80,7 @@ class DocumentSmokeInstrumentation : Instrumentation() {
         .put("buildVersion", buildId)
         .put("totalRamBytes", memoryBytes()).put("batterySavings", JSONObject.NULL).put("thermalSavings", JSONObject.NULL)
         .put("physicalTierAcceptance", "not-run").put("cases", corpus(module))
+      if (pages) report.put("pageRows", OcrPageBenchmark(this, module).run())
       if (benchmark) report.put("rows", benchmarkScan(module, file)) else report.put("rows", JSONArray())
       results.putString("lensReport", report.toString())
       val cases = report.getJSONArray("cases")

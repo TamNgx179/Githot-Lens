@@ -1,0 +1,326 @@
+{
+ "version": 1,
+ "note": "Synthetic pages for on-device OCR measurement. Names and events are invented.",
+ "pages": [
+  {
+   "id": "page-01",
+   "layout": "plain",
+   "heading": "THÔNG BÁO TUẦN 18",
+   "events": [
+    {
+     "title": "Họp nhóm đồ án di động",
+     "date": "06/01/2027",
+     "time": "07:00",
+     "place": "B2-305"
+    },
+    {
+     "title": "Gặp cố vấn học tập",
+     "date": "07/01/2027",
+     "time": "10:30",
+     "place": "E3.1"
+    },
+    {
+     "title": "Nộp báo cáo giữa kỳ",
+     "date": "08/01/2027",
+     "time": "13:00",
+     "place": "Hội trường A"
+    },
+    {
+     "title": "Thuyết trình môn Mạng máy tính",
+     "date": "09/01/2027",
+     "time": "16:30",
+     "place": "C112"
+    }
+   ],
+   "note": "Vui lòng có mặt trước 10 phút và mang theo giấy tờ cần thiết."
+  },
+  {
+   "id": "page-02",
+   "layout": "table",
+   "heading": "THỜI KHÓA BIỂU HỌC KỲ 2",
+   "events": [
+    {
+     "title": "Lập trình di động",
+     "date": "08/01/2027",
+     "time": "08:15",
+     "place": "E3.1"
+    },
+    {
+     "title": "Cơ sở dữ liệu",
+     "date": "09/01/2027",
+     "time": "11:45",
+     "place": "Hội trường A"
+    },
+    {
+     "title": "Kiểm thử phần mềm",
+     "date": "10/01/2027",
+     "time": "14:15",
+     "place": "C112"
+    },
+    {
+     "title": "Thực hành Hệ điều hành",
+     "date": "11/01/2027",
+     "time": "17:45",
+     "place": "phòng 402"
+    }
+   ],
+   "note": "Vui lòng có mặt trước 10 phút và mang theo giấy tờ cần thiết."
+  },
+  {
+   "id": "page-03",
+   "layout": "columns",
+   "heading": "SỰ KIỆN THÁNG 1",
+   "events": [
+    {
+     "title": "Hội thảo nghề nghiệp",
+     "date": "10/01/2027",
+     "time": "09:30",
+     "place": "Hội trường A"
+    },
+    {
+     "title": "Phỏng vấn thực tập",
+     "date": "11/01/2027",
+     "time": "12:00",
+     "place": "C112"
+    },
+    {
+     "title": "Tập huấn cộng tác viên",
+     "date": "12/01/2027",
+     "time": "15:30",
+     "place": "phòng 402"
+    },
+    {
+     "title": "Hiến máu tình nguyện",
+     "date": "13/01/2027",
+     "time": "18:00",
+     "place": "B5.10"
+    }
+   ],
+   "note": "Vui lòng có mặt trước 10 phút và mang theo giấy tờ cần thiết."
+  },
+  {
+   "id": "page-04",
+   "layout": "small",
+   "heading": "PHIẾU HẸN",
+   "events": [
+    {
+     "title": "Tái khám răng hàm mặt",
+     "date": "12/01/2027",
+     "time": "10:45",
+     "place": "C112"
+    },
+    {
+     "title": "Xét nghiệm máu",
+     "date": "13/01/2027",
+     "time": "13:15",
+     "place": "phòng 402"
+    },
+    {
+     "title": "Tiêm chủng mũi nhắc lại",
+     "date": "14/01/2027",
+     "time": "16:45",
+     "place": "B5.10"
+    },
+    {
+     "title": "Khám sức khỏe định kỳ",
+     "date": "15/01/2027",
+     "time": "07:15",
+     "place": "tầng 3"
+    }
+   ],
+   "note": "Vui lòng có mặt trước 10 phút và mang theo giấy tờ cần thiết."
+  },
+  {
+   "id": "page-05",
+   "layout": "serif",
+   "heading": "THƯ MỜI",
+   "events": [
+    {
+     "title": "Lễ tốt nghiệp khóa 2022",
+     "date": "14/01/2027",
+     "time": "11:00",
+     "place": "phòng 402"
+    },
+    {
+     "title": "Đám cưới chị Hồng",
+     "date": "15/01/2027",
+     "time": "14:30",
+     "place": "B5.10"
+    },
+    {
+     "title": "Sinh nhật bé Bống",
+     "date": "16/01/2027",
+     "time": "17:00",
+     "place": "tầng 3"
+    },
+    {
+     "title": "Liên hoan cuối năm",
+     "date": "17/01/2027",
+     "time": "08:30",
+     "place": "sân trường"
+    }
+   ],
+   "note": "Vui lòng có mặt trước 10 phút và mang theo giấy tờ cần thiết."
+  },
+  {
+   "id": "page-06",
+   "layout": "bold",
+   "heading": "LỊCH BẢO VỆ",
+   "events": [
+    {
+     "title": "Bảo vệ khóa luận",
+     "date": "16/01/2027",
+     "time": "12:15",
+     "place": "B5.10"
+    },
+    {
+     "title": "Phản biện đề tài",
+     "date": "17/01/2027",
+     "time": "15:45",
+     "place": "tầng 3"
+    },
+    {
+     "title": "Hội đồng chấm đồ án",
+     "date": "18/01/2027",
+     "time": "18:15",
+     "place": "sân trường"
+    },
+    {
+     "title": "Nộp bản cứng cho thư viện",
+     "date": "19/01/2027",
+     "time": "09:45",
+     "place": "D208"
+    }
+   ],
+   "note": "Vui lòng có mặt trước 10 phút và mang theo giấy tờ cần thiết."
+  },
+  {
+   "id": "page-07",
+   "layout": "receipt",
+   "heading": "GIẤY NHẮC VIỆC",
+   "events": [
+    {
+     "title": "Bảo dưỡng xe máy",
+     "date": "18/01/2027",
+     "time": "13:30",
+     "place": "tầng 3"
+    },
+    {
+     "title": "Đóng tiền điện tháng 12",
+     "date": "19/01/2027",
+     "time": "16:00",
+     "place": "sân trường"
+    },
+    {
+     "title": "Sửa ống nước",
+     "date": "20/01/2027",
+     "time": "07:30",
+     "place": "D208"
+    },
+    {
+     "title": "Giao hàng tủ lạnh",
+     "date": "21/01/2027",
+     "time": "10:00",
+     "place": "cổng số 4"
+    }
+   ],
+   "note": "Vui lòng có mặt trước 10 phút và mang theo giấy tờ cần thiết."
+  },
+  {
+   "id": "page-08",
+   "layout": "tilt",
+   "heading": "KẾ HOẠCH LỚP",
+   "events": [
+    {
+     "title": "Họp phụ huynh lớp 3A",
+     "date": "20/01/2027",
+     "time": "14:45",
+     "place": "sân trường"
+    },
+    {
+     "title": "Kiểm tra học kỳ môn Toán",
+     "date": "21/01/2027",
+     "time": "17:15",
+     "place": "D208"
+    },
+    {
+     "title": "Dã ngoại Củ Chi",
+     "date": "22/01/2027",
+     "time": "08:45",
+     "place": "cổng số 4"
+    },
+    {
+     "title": "Tổng kết phong trào",
+     "date": "23/01/2027",
+     "time": "11:15",
+     "place": "B2-305"
+    }
+   ],
+   "note": "Vui lòng có mặt trước 10 phút và mang theo giấy tờ cần thiết."
+  },
+  {
+   "id": "page-09",
+   "layout": "faint",
+   "heading": "TIẾN ĐỘ DỰ ÁN",
+   "events": [
+    {
+     "title": "Ra mắt sản phẩm mới",
+     "date": "22/01/2027",
+     "time": "15:00",
+     "place": "D208"
+    },
+    {
+     "title": "Ký kết hợp đồng thuê",
+     "date": "23/01/2027",
+     "time": "18:30",
+     "place": "cổng số 4"
+    },
+    {
+     "title": "Nghiệm thu giai đoạn 2",
+     "date": "24/01/2027",
+     "time": "09:00",
+     "place": "B2-305"
+    },
+    {
+     "title": "Bàn giao máy chủ",
+     "date": "25/01/2027",
+     "time": "12:30",
+     "place": "E3.1"
+    }
+   ],
+   "note": "Vui lòng có mặt trước 10 phút và mang theo giấy tờ cần thiết."
+  },
+  {
+   "id": "page-10",
+   "layout": "noise",
+   "heading": "LỊCH TRÌNH CHUYẾN ĐI",
+   "events": [
+    {
+     "title": "Chuyến bay đi Đà Nẵng",
+     "date": "24/01/2027",
+     "time": "16:15",
+     "place": "cổng số 4"
+    },
+    {
+     "title": "Nhận phòng khách sạn",
+     "date": "25/01/2027",
+     "time": "07:45",
+     "place": "B2-305"
+    },
+    {
+     "title": "Tham quan Ngũ Hành Sơn",
+     "date": "26/01/2027",
+     "time": "10:15",
+     "place": "E3.1"
+    },
+    {
+     "title": "Ăn tối cùng gia đình",
+     "date": "27/01/2027",
+     "time": "13:45",
+     "place": "Hội trường A"
+    }
+   ],
+   "note": "Vui lòng có mặt trước 10 phút và mang theo giấy tờ cần thiết."
+  }
+ ]
+}
