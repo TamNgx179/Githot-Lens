@@ -1,0 +1,105 @@
+name: Android AAB (build tay để nộp store)
+# Bấm chạy tay trên main. Build đúng commit đã đưa versionCode hiện tại vào main, nên AAB cùng mã nguồn với APK của phiên bản đó.
+# Chỉ build, ký, kiểm và lưu artifact 7 ngày. Không gửi lên VPS, không đổi link tải.
+# Dùng khóa ký trong environment `android-release` (chỉ nhánh main), xem deploy/README.md mục "APK".
+# PR sửa file này: build thử bằng khóa tạm, không có secret, không lưu file.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/android-aab.yml'
+permissions:
+  contents: read
+concurrency:
+  group: android-aab-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    environment: ${{ github.event_name != 'pull_request' && 'android-release' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Use the commit that released this versionCode
+        if: github.event_name != 'pull_request'
+        run: |
+          commit=$(git log -1 --first-parent --format=%H -- apps/mobile/src/features/updates/android-build.json)
+          [ -n "$commit" ] || { echo "Không tìm thấy commit phát hành"; exit 1; }
+          git checkout --detach "$commit"
+          echo "Build từ $commit"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+      - id: name
+        run: echo "release=$(jq -er '"\(.versionName)-code\(.versionCode)"' apps/mobile/src/features/updates/android-build.json)" >> "$GITHUB_OUTPUT"
+      - name: Throwaway inputs (pull request)
+        if: github.event_name == 'pull_request'
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/upload.keystore" -storetype PKCS12 -storepass throwaway -alias ci-check -keyalg RSA -keysize 2048 -validity 2 -dname CN=ci-check
+          jq -n '{project_info:{project_number:"1",project_id:"ci-check"},client:[{client_info:{mobilesdk_app_id:"1:1:android:1",android_client_info:{package_name:"com.githotlens.app"}},api_key:[{current_key:"ci-check"}]}],configuration_version:"1"}' > "$RUNNER_TEMP/google-services.json"
+          { echo LENS_UPLOAD_STORE_PASSWORD=throwaway; echo LENS_UPLOAD_KEY_ALIAS=ci-check; echo LENS_UPLOAD_KEY_PASSWORD=throwaway; } >> "$GITHUB_ENV"
+      - name: Signing key and Firebase config (release)
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE: ${{ secrets.LENS_UPLOAD_KEYSTORE_BASE64 }}
+          FIREBASE: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          WEB_CLIENT: ${{ secrets.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          [ -n "$KEYSTORE" ] && [ -n "$FIREBASE" ] && [ -n "$WEB_CLIENT" ] || { echo "Environment android-release còn thiếu giá trị"; exit 1; }
+          umask 077
+          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/upload.keystore"
+          printf '%s' "$FIREBASE" > "$RUNNER_TEMP/google-services.json"
+          jq -e '.client[].client_info.android_client_info.package_name == "com.githotlens.app"' "$RUNNER_TEMP/google-services.json" > /dev/null
+      - name: Generate the Android project
+        working-directory: apps/mobile
+        env:
+          GOOGLE_SERVICES_FILE: ${{ runner.temp }}/google-services.json
+        run: npx expo prebuild --platform android --no-install
+      - name: Build the signed AAB
+        working-directory: apps/mobile/android
+        env:
+          NODE_ENV: production
+          EXPO_PUBLIC_API_URL: https://api.lens.githot.io.vn
+          EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || vars.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || 'ci-check' }}
+          LENS_UPLOAD_STORE_FILE: ${{ runner.temp }}/upload.keystore
+          LENS_UPLOAD_STORE_PASSWORD: ${{ secrets.LENS_UPLOAD_STORE_PASSWORD || env.LENS_UPLOAD_STORE_PASSWORD }}
+          LENS_UPLOAD_KEY_ALIAS: ${{ secrets.LENS_UPLOAD_KEY_ALIAS || env.LENS_UPLOAD_KEY_ALIAS }}
+          LENS_UPLOAD_KEY_PASSWORD: ${{ secrets.LENS_UPLOAD_KEY_PASSWORD || env.LENS_UPLOAD_KEY_PASSWORD }}
+        run: ./gradlew :app:bundleRelease --console=plain --no-daemon
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.keystore" "$RUNNER_TEMP/google-services.json"
+      - name: Check 16 KB alignment, package, version and signer
+        env:
+          RELEASE: ${{ steps.name.outputs.release }}
+          # Chứng chỉ của khóa upload (công khai), giống android-apk.yml.
+          SIGNER: ${{ github.event_name != 'pull_request' && '46f0dac02667353e55914005ec8880fbcc8294c5af11170202ad74b47366216e' || '' }}
+        run: |
+          aab="$RUNNER_TEMP/Githot-Lens-$RELEASE.aab"
+          mv apps/mobile/android/app/build/outputs/bundle/release/app-release.aab "$aab"
+          npm run -s release:artifact -- "$aab"
+          unzip -p "$aab" base/manifest/AndroidManifest.xml > "$RUNNER_TEMP/manifest.pb"
+          for text in com.githotlens.app "${RELEASE%-code*}"; do
+            grep -aqF "$text" "$RUNNER_TEMP/manifest.pb" || { echo "Manifest thiếu $text"; exit 1; }
+          done
+          jarsigner -verify "$aab" | grep -qF 'jar verified.' || { echo "Chữ ký AAB không hợp lệ"; exit 1; }
+          signer=$(keytool -printcert -jarfile "$aab" | sed -n 's/^.*SHA256: //p' | tr -d ': ' | tr 'A-F' 'a-f' | sort -u)
+          if [ -z "$signer" ] || [ "$signer" != "${SIGNER:-$signer}" ]; then echo "AAB không ký bằng khóa upload của app"; exit 1; fi
+          sha256sum "$aab" | sed 's# .*/#  #' | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: aab
+          path: ${{ runner.temp }}/Githot-Lens-*.aab
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
