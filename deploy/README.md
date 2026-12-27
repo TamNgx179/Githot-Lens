@@ -131,6 +131,8 @@ VPS chỉ nhận file đúng SHA-256 và `versionCode` lớn hơn bản đang ph
 
 PR sửa phần build Android chạy build thử bằng khóa tạm, không đọc secret và không đăng.
 
+Cần AAB để nộp store: Actions → **Android AAB** (`.github/workflows/android-aab.yml`) → *Run workflow* trên `main`. Workflow build commit đã đưa `versionCode` hiện tại vào `main`, ký cùng khóa upload, kiểm rồi lưu file ở mục *Artifacts* trong 7 ngày. Nó không gửi gì lên VPS và không đổi link tải.
+
 ### App báo có bản mới
 
 Đặt `LENS_DOWNLOAD_DIR=/srv/githot-lens-download` trong compose env. Backend đọc tên file mà `latest.apk` trỏ tới và trả ở `GET /v1/app-release/android`; app thấy `versionCode` lớn hơn thì hiện nhắc và mở link tải. CD đổi link là đủ, không phải sửa số bằng tay. Không đặt biến này thì app không báo gì, deploy vẫn chạy.
